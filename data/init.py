@@ -588,6 +588,18 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
                 "Resource": [
                     f"arn:aws:s3:::{aws_deploy_bucket}/*"
                 ]
+            },
+            {
+                "Sid": "DenyLoggerTableWrite",
+                "Effect": "Deny",
+                "Action": [
+                    "dynamodb:PutItem",
+                    "dynamodb:UpdateItem",
+                    "dynamodb:DeleteItem"
+                ],
+                "Resource": [
+                    f"arn:aws:dynamodb:{aws_region}:{aws_account_id}:table/Crowd_Frame-*_Logger"
+                ]
             }
         ]
     }
@@ -645,11 +657,28 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
             console.print(f"Existing deploy write restrictions: {json.dumps(deploy_policy_existing, indent=2)}")
             console.print(f"Expected deploy write restrictions for {aws_deploy_bucket}: {json.dumps(deploy_policy_expected, indent=2)}")
             raise RuntimeError('Review the shared deploy write restrictions before retrying. CrowdWorkersInteractionPolicy was not updated.')
+        # Stop before replacing a logger write deny already shared by existing tasks.
+        logger_policy_existing = [
+            statement.copy() for statement in policy_document['Statement']
+            if statement.get('Sid') == 'DenyLoggerTableWrite'
+        ]
+        logger_policy_expected = [crowd_workers_policy['Statement'][4].copy()]
+        for statements in [logger_policy_existing, logger_policy_expected]:
+            for statement in statements:
+                for field in ['Action', 'Resource']:
+                    if field in statement:
+                        statement[field] = sorted([statement[field]] if isinstance(statement[field], str) else statement[field])
+        if logger_policy_existing and logger_policy_existing != logger_policy_expected:
+            status.stop()
+            console.print('[yellow]CrowdWorkersInteractionPolicy is shared by all tasks. Logger write restrictions differ.')
+            console.print(f"Existing logger write restrictions: {json.dumps(logger_policy_existing, indent=2)}")
+            console.print(f"Expected logger write restrictions for {aws_region}: {json.dumps(logger_policy_expected, indent=2)}")
+            raise RuntimeError('Review the shared logger write restrictions before retrying. CrowdWorkersInteractionPolicy was not updated.')
         policy_updated = policy_document.copy()
-        # Preserve existing grants; the deploy write deny also overrides bucket policy grants.
+        # Preserve existing grants; explicit denies also override other policy grants.
         policy_updated['Statement'] = [
             statement for statement in policy_document['Statement']
-            if statement.get('Sid') not in ['AllowDatabaseInteraction', 'AllowDatabaseListing', 'DenyDeployBucketWrite']
+            if statement.get('Sid') not in ['AllowDatabaseInteraction', 'AllowDatabaseListing', 'DenyDeployBucketWrite', 'DenyLoggerTableWrite']
         ]
         policy_updated['Statement'].extend(crowd_workers_policy['Statement'][1:])
 
