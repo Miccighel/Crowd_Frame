@@ -2,6 +2,7 @@
 # coding: utf-8
 
 import json
+import base64
 import pprint
 import docker
 import os
@@ -23,7 +24,7 @@ import re
 from mako.template import Template
 from python_on_whales import DockerClient
 from datetime import datetime
-from zipfile import ZipFile
+from zipfile import ZipFile, ZipInfo, BadZipFile
 from distutils.util import strtobool
 from pathlib import Path
 from shutil import copy2
@@ -564,10 +565,29 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
                     "dynamodb:DeleteItem",
                     "dynamodb:GetItem",
                     "dynamodb:Query",
-                    "dynamodb:Scan",
+                    "dynamodb:Scan"
+                ],
+                "Resource": [
+                    f"arn:aws:dynamodb:{aws_region}:{aws_account_id}:table/Crowd_Frame-*"
+                ]
+            },
+            {
+                "Sid": "AllowDatabaseListing",
+                "Effect": "Allow",
+                "Action": [
                     "dynamodb:ListTables"
                 ],
                 "Resource": "*"
+            },
+            {
+                "Sid": "DenyDeployBucketWrite",
+                "Effect": "Deny",
+                "Action": [
+                    "s3:PutObject"
+                ],
+                "Resource": [
+                    f"arn:aws:s3:::{aws_deploy_bucket}/*"
+                ]
             }
         ]
     }
@@ -584,6 +604,74 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
         console.print(f"[yellow]Policy already created[/yellow]")
         policy = iam_client.get_policy(PolicyArn=f"arn:aws:iam::{aws_account_id}:policy/CrowdWorkersInteractionPolicy")
         console.print(f"[green]Policy retrieved[/green], HTTP STATUS CODE: {policy['ResponseMetadata']['HTTPStatusCode']}.")
+
+        policy_version = iam_client.get_policy_version(
+            PolicyArn=policy['Policy']['Arn'],
+            VersionId=policy['Policy']['DefaultVersionId']
+        )
+        policy_document = policy_version['PolicyVersion']['Document']
+        # Stop before replacing DynamoDB permissions shared by existing tasks.
+        database_policy_existing = [
+            statement.copy() for statement in policy_document['Statement']
+            if statement.get('Sid') in ['AllowDatabaseInteraction', 'AllowDatabaseListing']
+        ]
+        database_policy_expected = [statement.copy() for statement in crowd_workers_policy['Statement'][1:3]]
+        for statements in [database_policy_existing, database_policy_expected]:
+            for statement in statements:
+                for field in ['Action', 'Resource']:
+                    if field in statement:
+                        statement[field] = sorted([statement[field]] if isinstance(statement[field], str) else statement[field])
+            statements.sort(key=lambda statement: statement['Sid'])
+        if database_policy_existing != database_policy_expected:
+            status.stop()
+            console.print('[yellow]CrowdWorkersInteractionPolicy is shared by all tasks. DynamoDB permissions differ.')
+            console.print(f"Existing DynamoDB permissions: {json.dumps(database_policy_existing, indent=2)}")
+            console.print(f"Expected DynamoDB permissions for {aws_region}: {json.dumps(database_policy_expected, indent=2)}")
+            raise RuntimeError('Review the shared DynamoDB permissions before retrying. CrowdWorkersInteractionPolicy was not updated.')
+        # Stop before replacing the deploy write deny shared by existing tasks.
+        deploy_policy_existing = [
+            statement.copy() for statement in policy_document['Statement']
+            if statement.get('Sid') == 'DenyDeployBucketWrite'
+        ]
+        deploy_policy_expected = [crowd_workers_policy['Statement'][3].copy()]
+        for statements in [deploy_policy_existing, deploy_policy_expected]:
+            for statement in statements:
+                for field in ['Action', 'Resource']:
+                    if field in statement:
+                        statement[field] = sorted([statement[field]] if isinstance(statement[field], str) else statement[field])
+        if deploy_policy_existing != deploy_policy_expected:
+            status.stop()
+            console.print('[yellow]CrowdWorkersInteractionPolicy is shared by all tasks. Deploy write restrictions differ.')
+            console.print(f"Existing deploy write restrictions: {json.dumps(deploy_policy_existing, indent=2)}")
+            console.print(f"Expected deploy write restrictions for {aws_deploy_bucket}: {json.dumps(deploy_policy_expected, indent=2)}")
+            raise RuntimeError('Review the shared deploy write restrictions before retrying. CrowdWorkersInteractionPolicy was not updated.')
+        policy_updated = policy_document.copy()
+        # Preserve existing grants; the deploy write deny also overrides bucket policy grants.
+        policy_updated['Statement'] = [
+            statement for statement in policy_document['Statement']
+            if statement.get('Sid') not in ['AllowDatabaseInteraction', 'AllowDatabaseListing', 'DenyDeployBucketWrite']
+        ]
+        policy_updated['Statement'].extend(crowd_workers_policy['Statement'][1:])
+
+        if policy_updated != policy_document:
+            policy_versions = iam_client.list_policy_versions(PolicyArn=policy['Policy']['Arn'])['Versions']
+            # IAM allows up to five versions; keep the active version available for rollback.
+            if len(policy_versions) >= 5:
+                policy_versions_inactive = [version for version in policy_versions if not version['IsDefaultVersion']]
+                policy_version_oldest = min(policy_versions_inactive, key=lambda version: version['CreateDate'])
+                iam_client.delete_policy_version(
+                    PolicyArn=policy['Policy']['Arn'],
+                    VersionId=policy_version_oldest['VersionId']
+                )
+            response = iam_client.create_policy_version(
+                PolicyArn=policy['Policy']['Arn'],
+                PolicyDocument=json.dumps(policy_updated),
+                SetAsDefault=True
+            )
+            console.print(f"[green]Policy update completed[/green], HTTP STATUS CODE: {response['ResponseMetadata']['HTTPStatusCode']}.")
+            policy = iam_client.get_policy(PolicyArn=policy['Policy']['Arn'])
+        else:
+            console.print(f"[yellow]Policy already up to date[/yellow]")
     serialize_json(folder_aws_generated_path, f"policy_{policy['Policy']['PolicyName']}.json", policy)
 
     console.print(f"Policy ARN: [cyan underline]{policy['Policy']['Arn']}[/cyan underline]")
@@ -1442,6 +1530,37 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
                 RoleName=name,
                 PolicyArn=f"arn:aws:iam::{aws_account_id}:policy{iam_path}{name}"
             )
+        # Keep the logger timestamp update permission scoped to this region and attribute.
+        logger_update_policy_name = f"LoggerProcessingTimeUpdate-{aws_region}"
+        logger_update_policy = {
+            "Version": "2012-10-17",
+            "Statement": [{
+                "Sid": "AllowLoggerProcessingTimeUpdate",
+                "Effect": "Allow",
+                "Action": ["dynamodb:UpdateItem"],
+                "Resource": [f"arn:aws:dynamodb:{aws_region}:{aws_account_id}:table/Crowd_Frame-*_Logger"],
+                "Condition": {
+                    "ForAllValues:StringEquals": {
+                        "dynamodb:Attributes": ["worker", "sequence", "last_processed_time"]
+                    },
+                    "StringEquals": {"dynamodb:ReturnValues": "NONE"}
+                }
+            }]
+        }
+        try:
+            logger_update_policy_existing = iam_client.get_role_policy(
+                RoleName='LambdaToDynamoDBAndS3', PolicyName=logger_update_policy_name
+            )['PolicyDocument']
+        except iam_client.exceptions.NoSuchEntityException:
+            iam_client.put_role_policy(
+                RoleName='LambdaToDynamoDBAndS3',
+                PolicyName=logger_update_policy_name,
+                PolicyDocument=json.dumps(logger_update_policy)
+            )
+        else:
+            if logger_update_policy_existing != logger_update_policy:
+                raise ValueError(f"Policy {logger_update_policy_name} differs from the expected logger permissions; review it before updating.")
+        serialize_json(folder_aws_generated_path, f"policy_{logger_update_policy_name}.json", logger_update_policy)
         status.stop()
         if policies:
             console.print(f"The following policies were already created {policies}")
@@ -1501,17 +1620,28 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
         status.start()
         status.update('Lambda setup')
         function_name = 'Crowd_Frame-Logger'
+        function_runtime = 'nodejs24.x'
         function_new = False
-        if not os.path.exists(f"{folder_aws_path}index.zip"):
+        with open(f"{folder_aws_path}index.js", 'rb') as f:
+            function_source = f.read()
+        # Keep an unchanged package; file timestamps alone must not trigger an update.
+        try:
+            with ZipFile(f"{folder_aws_path}index.zip") as zipf:
+                function_package_current = zipf.namelist() == ['index.js'] and zipf.read('index.js') == function_source
+        except (FileNotFoundError, BadZipFile):
+            function_package_current = False
+        if not function_package_current:
             with ZipFile(f"{folder_aws_path}index.zip", 'w') as zipf:
-                zipf.write(f"{folder_aws_path}index.js", arcname='index.js')
+                zipf.writestr(ZipInfo('index.js'), function_source)
+        with open(f"{folder_aws_path}index.zip", 'rb') as f:
+            function_code = f.read()
         try:
             response = lambda_client.create_function(
                 FunctionName=function_name,
-                Runtime='nodejs20.x',
+                Runtime=function_runtime,
                 Handler='index.handler',
                 Role=f'arn:aws:iam::{aws_account_id}:role{iam_path}LambdaToDynamoDBAndS3',
-                Code={'ZipFile': open(f"{folder_aws_path}index.zip", 'rb').read()},
+                Code={'ZipFile': function_code},
                 Timeout=20,
                 PackageType='Zip'
             )
@@ -1519,7 +1649,44 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
             serialize_json(folder_aws_generated_path, f"lambda_{function_name}.json", response)
             console.print('[green]Function created.')
         except lambda_client.exceptions.ResourceConflictException as error:
-            console.print(f"[yellow]Function already created.")
+            # Use the setup profile to update existing code without broadening config-user permissions.
+            lambda_update_client = boto3.Session(profile_name=profile_name, region_name=aws_region).client('lambda')
+            response = lambda_update_client.get_function_configuration(FunctionName=function_name)
+            function_code_hash = base64.b64encode(hashlib.sha256(function_code).digest()).decode('ascii')
+            function_code_changed = response['CodeSha256'] != function_code_hash
+            function_runtime_changed = response['Runtime'] != function_runtime
+            if function_code_changed or function_runtime_changed:
+                status.stop()
+                console.print(f"[yellow]Function {function_name} in {aws_region} is shared by all tasks in this region.")
+                if function_code_changed:
+                    console.print(f"Code package differs: online {response['CodeSha256']}, local {function_code_hash}.")
+                if function_runtime_changed:
+                    console.print(f"Runtime differs: online {response['Runtime']}, local {function_runtime}.")
+                if console.input('[yellow]Update the shared function to the local version? [y/N] ').strip().lower() != 'y':
+                    raise RuntimeError('Lambda differs from the local version. Initialization stopped without updating the function.')
+                status.start()
+                if function_runtime_changed:
+                    lambda_update_client.update_function_configuration(
+                        FunctionName=function_name,
+                        Runtime=function_runtime,
+                        RevisionId=response['RevisionId']
+                    )
+                    lambda_update_client.get_waiter('function_updated_v2').wait(FunctionName=function_name)
+                    response = lambda_update_client.get_function_configuration(FunctionName=function_name)
+                if function_code_changed:
+                    lambda_update_client.update_function_code(
+                        FunctionName=function_name,
+                        ZipFile=function_code,
+                        RevisionId=response['RevisionId']
+                    )
+                    lambda_update_client.get_waiter('function_updated_v2').wait(FunctionName=function_name)
+                    response = lambda_update_client.get_function_configuration(FunctionName=function_name)
+                if response['CodeSha256'] != function_code_hash or response['Runtime'] != function_runtime:
+                    raise RuntimeError('Lambda update did not match the local code and runtime. Initialization stopped.')
+                console.print('[green]Function updated to the local code and runtime.')
+            else:
+                console.print(f"[yellow]Function already up to date.")
+            serialize_json(folder_aws_generated_path, f"lambda_{function_name}.json", response)
         status.stop()
 
         status.start()

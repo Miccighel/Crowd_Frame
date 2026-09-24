@@ -977,9 +977,14 @@ with console.status(f"Workers Amount: {len(worker_identifiers)}", spinner="aesth
                                         'type': item['type']['S'],
                                         'time_server': item['server_time']['N'],
                                         'time_client': item['client_time']['N'],
-                                        'details': json.loads(item['details']['S']) if 'S' in item['details'] else None
+                                        'details': json.loads(item['details']['S']) if 'S' in item['details'] else None,
+                                        'event_id': item['sequence']['S'],
+                                        'write_attempt': int(item['write_attempt']['N']) if 'N' in item.get('write_attempt', {}) else None,
+                                        'last_processed_time': int(item['last_processed_time']['N']) if 'N' in item.get('last_processed_time', {}) else None
                                     }
                                     snapshot['logs'].append(data)
+                            # Keep reloaded sessions in event-time order; their counters can restart.
+                            snapshot['logs'].sort(key=lambda log: (float(log['time_client']), int(log['sequence']), float(log['time_server'])))
 
                         if task_key_found:
                             worker_snapshot.append(snapshot)
@@ -3384,7 +3389,10 @@ column_names = [
     "time_server",
     "time_client",
     "time_server_parsed",
-    "time_client_parsed"
+    "time_client_parsed",
+    "event_id",
+    "write_attempt",
+    "last_processed_time"
 ]
 counter = 0
 
@@ -3405,6 +3413,9 @@ if not os.path.exists(df_log_path):
             df_logs_part = pd.DataFrame(columns=column_names)
             if os.path.exists(df_logs_part_path):
                 df_logs_part = pd.read_csv(df_logs_part_path)
+                for column in ['event_id', 'write_attempt', 'last_processed_time']:
+                    if column not in df_logs_part.columns:
+                        df_logs_part[column] = None
 
             existing_snapshot_records = df_logs_part.loc[
                 (df_logs_part['worker_id'] == acl_record['worker_id']) &
@@ -3432,6 +3443,9 @@ if not os.path.exists(df_log_path):
                         'time_client': data_log['time_client'],
                         'time_client_parsed': find_date_string(datetime.fromtimestamp(float(data_log['time_client']) / 1000, timezone('GMT')).strftime('%c')),
                         'type': data_log['type'],
+                        'event_id': data_log.get('event_id'),
+                        'write_attempt': data_log.get('write_attempt'),
+                        'last_processed_time': data_log.get('last_processed_time'),
                     }
 
                     log_details = data_log['details']
@@ -3588,11 +3602,19 @@ if not os.path.exists(df_log_path):
             dataframes_partial.append(partial_df)
     if len(dataframes_partial) > 0:
         dataframe = pd.concat(dataframes_partial, ignore_index=True)
-        empty_cols = [col for col in dataframe.columns if dataframe[col].isnull().all()]
+        for column in ['event_id', 'write_attempt', 'last_processed_time']:
+            if column not in dataframe.columns:
+                dataframe[column] = None
+        for column in ['write_attempt', 'last_processed_time']:
+            dataframe[column] = pd.to_numeric(dataframe[column]).astype('Int64')
+        empty_cols = [col for col in dataframe.columns if col not in ['event_id', 'write_attempt', 'last_processed_time'] and dataframe[col].isnull().all()]
         if len(empty_cols) > 0:
             console.print(f"Dropping unused columns: [yellow]{', '.join(empty_cols)}")
         dataframe.drop(empty_cols, axis=1, inplace=True)
-        dataframe.sort_values(by=['worker_id', 'sequence'], ascending=True, inplace=True)
+        # Sequence numbers are local to a page load; use client time across reloads.
+        for column in ['time_client', 'sequence', 'time_server']:
+            dataframe[column] = pd.to_numeric(dataframe[column])
+        dataframe.sort_values(by=['worker_id', 'time_client', 'sequence', 'time_server'], ascending=True, kind='stable', inplace=True)
         dataframe.to_csv(df_log_path, index=False)
         console.print(f"Log data found: [green]{len(dataframe)}")
         console.print(f"Dataframe shape: {dataframe.shape}")
