@@ -5,6 +5,8 @@ const querystring = require("querystring");
 exports.handler = async (event) => {
     console.log("🚀 Lambda invoked with", event.Records.length, "messages");
 
+    const batchItemFailures = [];
+
     for (const msg of event.Records) {
         let data;
 
@@ -54,8 +56,15 @@ exports.handler = async (event) => {
         // Initialize DynamoDB client
         const dynamodbClient = new DynamoDBClient({ region });
 
-        await writeToDB(data, seq, 1, dynamodbClient);
+        try {
+            await writeToDB(data, seq, 1, dynamodbClient);
+        } catch (error) {
+            console.error(`❌ Failed to write log ${msg.messageId}:`, error.name);
+            batchItemFailures.push({ itemIdentifier: msg.messageId });
+        }
     }
+
+    return { batchItemFailures };
 };
 
 async function writeToDB(data, seq, tryNum, dynamodbClient) {
@@ -99,7 +108,8 @@ async function writeToDB(data, seq, tryNum, dynamodbClient) {
             console.warn(`🔁 Retrying (Attempt ${tryNum + 1})...`);
             await writeToDB(data, seq, tryNum + 1, dynamodbClient);
         } else {
-            console.error("⛔ Max retry limit reached. Skipping.");
+            console.error("⛔ Log write failed.");
+            throw error;
         }
     }
 }

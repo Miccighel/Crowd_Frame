@@ -1592,22 +1592,44 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
 
         queue = {}
         queue_name = "Crowd_Frame-Queue"
+        function_name = 'Crowd_Frame-Logger'
+        dead_letter_queue_name = f"{queue_name}-DLQ"
+        try:
+            dead_letter_queue = sqs_client.get_queue_url(
+                QueueName=dead_letter_queue_name, QueueOwnerAWSAccountId=aws_account_id
+            )
+        except sqs_client.exceptions.QueueDoesNotExist:
+            dead_letter_queue = sqs_client.create_queue(
+                QueueName=dead_letter_queue_name,
+                Attributes={'MessageRetentionPeriod': '1209600'}
+            )
+        dead_letter_attributes = sqs_client.get_queue_attributes(
+            QueueUrl=dead_letter_queue['QueueUrl'], AttributeNames=['All']
+        )['Attributes']
+        if int(dead_letter_attributes['MessageRetentionPeriod']) != 1209600:
+            raise RuntimeError(f"Queue {dead_letter_queue_name} has a different retention period; review it before updating.")
+        redrive_policy = {
+            'deadLetterTargetArn': dead_letter_attributes['QueueArn'],
+            'maxReceiveCount': '5'
+        }
         queue_new = False
-        if 'QueueUrls' not in sqs_client.list_queues(QueueNamePrefix=queue_name):
+        try:
+            queue = sqs_client.get_queue_url(QueueName=queue_name, QueueOwnerAWSAccountId=aws_account_id)
+        except sqs_client.exceptions.QueueDoesNotExist:
             with open(f"{folder_aws_path}policy/SQSPolicy.json") as f:
                 policy_document = json.dumps(json.load(f))
             queue = sqs_client.create_queue(
                 QueueName=queue_name,
                 Attributes={
                     'Policy': policy_document,
-                    'VisibilityTimeout': '120'
+                    'VisibilityTimeout': '120',
+                    'RedrivePolicy': json.dumps(redrive_policy)
                 }
             )
             queue_new = True
             status.stop()
             console.print("Queue created")
         else:
-            queue = sqs_client.get_queue_url(QueueName=queue_name, QueueOwnerAWSAccountId=aws_account_id)
             status.stop()
             console.print("Queue already created")
         attributes = sqs_client.get_queue_attributes(
@@ -1615,11 +1637,53 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
             AttributeNames=['All']
         )
         queue['Attributes'] = attributes['Attributes']
+        if int(queue['Attributes'].get('MessageRetentionPeriod', '345600')) >= 1209600:
+            raise RuntimeError(f"Queue {queue_name} must retain messages for less time than its dead-letter queue.")
+        if 'RedrivePolicy' in queue['Attributes']:
+            redrive_policy_existing = json.loads(queue['Attributes']['RedrivePolicy'])
+            if redrive_policy_existing.get('deadLetterTargetArn') != redrive_policy['deadLetterTargetArn'] or str(redrive_policy_existing.get('maxReceiveCount')) != redrive_policy['maxReceiveCount']:
+                raise RuntimeError(f"Queue {queue_name} has different dead-letter settings; review them before updating.")
+        else:
+            # Use the setup profile to configure the shared queue without broadening config-user permissions.
+            sqs_update_client = boto3.Session(profile_name=profile_name, region_name=aws_region).client('sqs')
+            sqs_update_client.set_queue_attributes(
+                QueueUrl=queue['QueueUrl'],
+                Attributes={'RedrivePolicy': json.dumps(redrive_policy)}
+            )
+        for attempt in range(30):
+            queue['Attributes'] = sqs_client.get_queue_attributes(
+                QueueUrl=queue['QueueUrl'], AttributeNames=['All']
+            )['Attributes']
+            redrive_policy_current = json.loads(queue['Attributes'].get('RedrivePolicy', '{}'))
+            if redrive_policy_current.get('deadLetterTargetArn') == redrive_policy['deadLetterTargetArn'] and str(redrive_policy_current.get('maxReceiveCount')) == redrive_policy['maxReceiveCount']:
+                break
+            time.sleep(2)
+        else:
+            raise RuntimeError(f"Queue {queue_name} did not enable its dead-letter queue.")
         serialize_json(folder_aws_generated_path, f"queue_{queue_name}.json", queue)
+
+        # Enable individual SQS failures before publishing updated Lambda code.
+        source_mappings = lambda_client.list_event_source_mappings(
+            EventSourceArn=queue['Attributes']['QueueArn'], FunctionName=function_name
+        )['EventSourceMappings']
+        for mapping in source_mappings:
+            if mapping.get('FunctionResponseTypes', []) != ['ReportBatchItemFailures']:
+                lambda_client.update_event_source_mapping(
+                    UUID=mapping['UUID'], FunctionResponseTypes=['ReportBatchItemFailures']
+                )
+                for attempt in range(30):
+                    updated_mappings = lambda_client.list_event_source_mappings(
+                        EventSourceArn=queue['Attributes']['QueueArn'], FunctionName=function_name
+                    )['EventSourceMappings']
+                    updated_mapping = next((item for item in updated_mappings if item['UUID'] == mapping['UUID']), None)
+                    if updated_mapping and updated_mapping.get('FunctionResponseTypes') == ['ReportBatchItemFailures'] and updated_mapping['State'] in ['Enabled', 'Disabled']:
+                        break
+                    time.sleep(2)
+                else:
+                    raise RuntimeError(f"Event source mapping {mapping['UUID']} did not enable individual SQS failures.")
 
         status.start()
         status.update('Lambda setup')
-        function_name = 'Crowd_Frame-Logger'
         function_runtime = 'nodejs24.x'
         function_new = False
         with open(f"{folder_aws_path}index.js", 'rb') as f:
@@ -1691,7 +1755,9 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
 
         status.start()
         status.update('Event source mapping between queue and lambda setup')
-        source_mappings = lambda_client.list_event_source_mappings(EventSourceArn=queue['Attributes']['QueueArn'])
+        source_mappings = lambda_client.list_event_source_mappings(
+            EventSourceArn=queue['Attributes']['QueueArn'], FunctionName=function_name
+        )
         if queue_new or function_new or len(source_mappings['EventSourceMappings']) <= 0:
             for mapping in source_mappings['EventSourceMappings']:
                 lambda_client.delete_event_source_mapping(UUID=mapping['UUID'])
@@ -1700,6 +1766,7 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
                 EventSourceArn=queue['Attributes']['QueueArn'],
                 FunctionName=function_name,
                 Enabled=True,
+                FunctionResponseTypes=['ReportBatchItemFailures'],
             )
             console.print(f"[green]Event source mapping between {queue_name} and {function_name} created.")
             serialize_json(folder_aws_generated_path, f"lambda_event_source_mapping_{response['UUID']}.json", response)
