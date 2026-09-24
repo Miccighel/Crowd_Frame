@@ -121,14 +121,27 @@ export class ActionLogger {
         const body = new URLSearchParams();
         body.set("MessageBody", JSON.stringify(payload)); // Must be a string
 
-        this.http.post(
-            endpoint,
-            body.toString(), // Ensure URL-encoded format
-            {
-                responseType: "text",
-                headers: new HttpHeaders().set("Content-Type", "application/x-www-form-urlencoded") // Required by SQS
-            }
-        ).subscribe();
+        const send = (attempt: number) => {
+            this.http.post(
+                endpoint,
+                body.toString(), // Ensure URL-encoded format
+                {
+                    responseType: "text",
+                    headers: new HttpHeaders().set("Content-Type", "application/x-www-form-urlencoded") // Required by SQS
+                }
+            ).subscribe({
+                error: error => {
+                    // Other failures may have reached SQS, so retry only explicit throttling.
+                    if (error.status === 429 && attempt < 2) {
+                        setTimeout(() => send(attempt + 1), 500 * (attempt + 1));
+                    } else {
+                        console.warn("[ActionLogger] Failed to send log (sequence, status):", payload.sequence, error.status);
+                    }
+                }
+            });
+        };
+
+        send(0);
     }
 
     /**
