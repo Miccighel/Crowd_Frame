@@ -1889,6 +1889,27 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
             log_route,
         )
 
+        # Limit logging traffic without changing the other API routes.
+        log_route_throttling = {"ThrottlingRateLimit": 500.0, "ThrottlingBurstLimit": 1000}
+        default_route_settings = api_stage.get('DefaultRouteSettings', {})
+        for setting, limit in log_route_throttling.items():
+            if setting in default_route_settings and default_route_settings[setting] < limit:
+                raise RuntimeError(f"The default API throttling is stricter than {api_route_name}; review it before updating.")
+        route_settings = api_stage.get('RouteSettings', {}).copy()
+        log_route_settings = route_settings.get(api_route_name, {}).copy()
+        for setting, limit in log_route_throttling.items():
+            if setting in log_route_settings and log_route_settings[setting] != limit:
+                raise RuntimeError(f"Existing {api_route_name} throttling differs; review it before updating.")
+        if any(setting not in log_route_settings for setting in log_route_throttling):
+            log_route_settings.update(log_route_throttling)
+            route_settings[api_route_name] = log_route_settings
+            api_gateway_client.update_stage(
+                ApiId=api_gateway['ApiId'], StageName="$default", RouteSettings=route_settings
+            )
+            api_stage = api_gateway_client.get_stage(ApiId=api_gateway['ApiId'], StageName="$default")
+            serialize_json(folder_aws_generated_path, f"api_gateway_{api_gateway_name}_stage_default.json", api_stage)
+            console.print(f"[green]Throttling configured for {api_route_name}[/green]")
+
         # Derive the API Gateway /log endpoint for the frontend
         endpoint = f"{api_stage_endpoint}/log"
 
