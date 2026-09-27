@@ -6,7 +6,7 @@ import {NgOptimizedImage} from '@angular/common';
 import {MatProgressSpinnerModule} from '@angular/material/progress-spinner';
 
 import {NgxUiLoaderModule} from 'ngx-ui-loader';
-import {CountdownModule} from 'ngx-countdown';
+import {CountdownComponent} from 'ngx-countdown';
 import {NgxFileHelpersModule} from 'ngx-file-helpers';
 import {NgbModule} from '@ng-bootstrap/ng-bootstrap';
 import {AngularEditorModule} from '@kolkov/angular-editor';
@@ -142,7 +142,7 @@ function initActionLogger(actionLogger: ActionLogger): () => Observable<any> {
         ReactiveFormsModule,
         AngularEditorModule,
         ColorPickerDirective,
-        CountdownModule,
+        CountdownComponent,
         NgOptimizedImage,
         NgbModule,
         NgxFileHelpersModule,

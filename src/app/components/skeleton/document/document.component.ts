@@ -3,11 +3,13 @@
 /* Angular Core */
 import {
   AfterViewInit,
+  afterNextRender,
   ChangeDetectorRef,
   Component,
   ElementRef,
   EventEmitter,
   Input,
+  Injector,
   OnDestroy,
   OnInit,
   Output,
@@ -25,7 +27,7 @@ import {MatProgressBar} from '@angular/material/progress-bar';
 import {MatDialog} from '@angular/material/dialog';
 
 /* External Libs */
-import {CountdownComponent} from 'ngx-countdown';
+import {CountdownComponent, CountdownConfig} from 'ngx-countdown';
 
 /* Services */
 import {SectionService} from '../../../services/section.service';
@@ -103,6 +105,7 @@ export class DocumentComponent implements OnInit, AfterViewInit, OnDestroy {
     assessmentFormsAdditional!: UntypedFormGroup[];
 
     countdownInterval = 0;
+    countdownConfig!: CountdownConfig;
 
     /* ------------------------------------------------------
      * NEW: Cache latest pairwise selection form per document
@@ -114,6 +117,7 @@ export class DocumentComponent implements OnInit, AfterViewInit, OnDestroy {
 
     constructor(
         private cdr: ChangeDetectorRef,
+        private injector: Injector,
         public sectionService: SectionService,
         public utilsService: UtilsService,
         private titleService: Title,
@@ -130,6 +134,12 @@ export class DocumentComponent implements OnInit, AfterViewInit, OnDestroy {
 
     ngOnInit(): void {
         this.document = this.task.documents[this.documentIndex];
+        this.countdownConfig = {
+            demand: true,
+            leftTime: this.task.documentsCountdownTime[this.documentIndex],
+            format: 'mm:ss',
+            notify: 0
+        };
         this.assessmentFormsAdditional = this.documentsFormsAdditional[this.documentIndex];
 
         /* restore flags for post-assessment */
@@ -156,7 +166,7 @@ export class DocumentComponent implements OnInit, AfterViewInit, OnDestroy {
     }
 
     ngAfterViewInit(): void {
-        this.startOrPromptCountdown();
+        afterNextRender(() => this.startOrPromptCountdown(), {injector: this.injector});
         if (this.task.settings.countdown_modality && this.countdownProgressBar) {
             this.countdownProgressBar.value =
                 (this.task.documentsCountdownTime[this.documentIndex] /

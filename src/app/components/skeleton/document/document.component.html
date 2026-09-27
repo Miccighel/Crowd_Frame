@@ -43,10 +43,7 @@
                         <mat-card-content class="card-content">
                             <div class="time-left">
                                 <countdown #countdownElement
-                                           [config]="{ demand: true,
-                                     leftTime: task.documentsCountdownTime[documentIndex],
-                                     format: 'mm:ss',
-                                     notify: 0 }"
+                                           [config]="countdownConfig"
                                            (event)="handleCountdown($event)">
                                 </countdown>
                             </div>

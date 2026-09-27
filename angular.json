@@ -55,6 +55,7 @@
             "architect": {
                 "build": {
                     "builder": "@angular/build:application",
+                    "defaultConfiguration": "production",
                     "options": {
                         "aot": true,
                         "allowedCommonJsDependencies": [
@@ -79,7 +80,7 @@
                         "tsConfig": "tsconfig.app.json",
                         "styles": [
                             "src/styles.scss",
-                            "node_modules/@kolkov/angular-editor/themes/default.scss"
+                            "src/.generated/angular-editor/default.scss"
                         ],
                         "scripts": [],
                         "assets": [
@@ -87,7 +88,7 @@
                             "src/assets",
                             {
                                 "glob": "**/*",
-                                "input": "node_modules/@kolkov/angular-editor/assets/icons",
+                                "input": "src/.generated/angular-editor/icons",
                                 "output": "assets/ae-icons/"
                             }
                         ],
@@ -113,7 +114,7 @@
                                     "inlineCritical": true
                                 },
                                 "fonts": {
-                                    "inline": true
+                                    "inline": false
                                 }
                             },
                             "outputHashing": "all",
@@ -139,7 +140,7 @@
                                     "inlineCritical": true
                                 },
                                 "fonts": {
-                                    "inline": true
+                                    "inline": false
                                 }
                             },
                             "outputHashing": "all",
@@ -163,7 +164,7 @@
                     "builder": "@angular/build:dev-server",
                     "defaultConfiguration": "development",
                     "options": {
-                        "proxyConfig": "src/proxy.conf.mjs",
+                        "proxyConfig": "proxy.conf.json",
                         "buildTarget": "Crowd_Frame:build"
                     },
                     "configurations": {
@@ -184,7 +185,16 @@
                 "extract-i18n": {
                     "builder": "@angular/build:extract-i18n",
                     "options": {
-                        "buildTarget": "Crowd_Frame:build"
+                        "buildTarget": "Crowd_Frame:build:development"
+                    }
+                },
+                "lint": {
+                    "builder": "@angular-eslint/builder:lint",
+                    "options": {
+                        "lintFilePatterns": [
+                            "src/**/*.ts",
+                            "src/**/*.html"
+                        ]
                     }
                 }
             }

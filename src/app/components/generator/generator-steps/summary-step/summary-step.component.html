@@ -26,7 +26,11 @@
                 <pre><code>{{ previews.questionnaires.expanded ? previews.questionnaires.full : previews.questionnaires.short }}</code></pre>
                 <div class="mb-12">
                     <button mat-button (click)="toggleExpand('questionnaires')">
-                        <span i18n>{{ previews.questionnaires.expanded ? 'Show less' : 'Show more' }}</span>
+                        @if (previews.questionnaires.expanded) {
+                            <span i18n>Show less</span>
+                        } @else {
+                            <span i18n>Show more</span>
+                        }
                     </button>
                     <button mat-button (click)="copyFull(previews.questionnaires.full)">
                         <span i18n>Copy full</span>
@@ -39,7 +43,11 @@
                 <pre><code>{{ previews.dimensions.expanded ? previews.dimensions.full : previews.dimensions.short }}</code></pre>
                 <div class="mb-12">
                     <button mat-button (click)="toggleExpand('dimensions')">
-                        <span i18n>{{ previews.dimensions.expanded ? 'Show less' : 'Show more' }}</span>
+                        @if (previews.dimensions.expanded) {
+                            <span i18n>Show less</span>
+                        } @else {
+                            <span i18n>Show more</span>
+                        }
                     </button>
                     <button mat-button (click)="copyFull(previews.dimensions.full)">
                         <span i18n>Copy full</span>
@@ -52,7 +60,11 @@
                 <pre><code>{{ previews.general.expanded ? previews.general.full : previews.general.short }}</code></pre>
                 <div class="mb-12">
                     <button mat-button (click)="toggleExpand('general')">
-                        <span i18n>{{ previews.general.expanded ? 'Show less' : 'Show more' }}</span>
+                        @if (previews.general.expanded) {
+                            <span i18n>Show less</span>
+                        } @else {
+                            <span i18n>Show more</span>
+                        }
                     </button>
                     <button mat-button (click)="copyFull(previews.general.full)">
                         <span i18n>Copy full</span>
@@ -65,7 +77,11 @@
                 <pre><code>{{ previews.evaluation.expanded ? previews.evaluation.full : previews.evaluation.short }}</code></pre>
                 <div class="mb-12">
                     <button mat-button (click)="toggleExpand('evaluation')">
-                        <span i18n>{{ previews.evaluation.expanded ? 'Show less' : 'Show more' }}</span>
+                        @if (previews.evaluation.expanded) {
+                            <span i18n>Show less</span>
+                        } @else {
+                            <span i18n>Show more</span>
+                        }
                     </button>
                     <button mat-button (click)="copyFull(previews.evaluation.full)">
                         <span i18n>Copy full</span>
@@ -78,7 +94,11 @@
                 <pre><code>{{ previews.search.expanded ? previews.search.full : previews.search.short }}</code></pre>
                 <div class="mb-12">
                     <button mat-button (click)="toggleExpand('search')">
-                        <span i18n>{{ previews.search.expanded ? 'Show less' : 'Show more' }}</span>
+                        @if (previews.search.expanded) {
+                            <span i18n>Show less</span>
+                        } @else {
+                            <span i18n>Show more</span>
+                        }
                     </button>
                     <button mat-button (click)="copyFull(previews.search.full)">
                         <span i18n>Copy full</span>
@@ -91,7 +111,11 @@
                 <pre><code>{{ previews.task.expanded ? previews.task.full : previews.task.short }}</code></pre>
                 <div class="mb-12">
                     <button mat-button (click)="toggleExpand('task')">
-                        <span i18n>{{ previews.task.expanded ? 'Show less' : 'Show more' }}</span>
+                        @if (previews.task.expanded) {
+                            <span i18n>Show less</span>
+                        } @else {
+                            <span i18n>Show more</span>
+                        }
                     </button>
                     <button mat-button (click)="copyFull(previews.task.full)">
                         <span i18n>Copy full</span>
@@ -104,7 +128,11 @@
                 <pre><code>{{ previews.workers.expanded ? previews.workers.full : previews.workers.short }}</code></pre>
                 <div class="mb-12">
                     <button mat-button (click)="toggleExpand('workers')">
-                        <span i18n>{{ previews.workers.expanded ? 'Show less' : 'Show more' }}</span>
+                        @if (previews.workers.expanded) {
+                            <span i18n>Show less</span>
+                        } @else {
+                            <span i18n>Show more</span>
+                        }
                     </button>
                     <button mat-button (click)="copyFull(previews.workers.full)">
                         <span i18n>Copy full</span>
@@ -117,7 +145,11 @@
                 <pre><code>{{ previews.hits.expanded ? previews.hits.full : previews.hits.short }}</code></pre>
                 <div class="mb-12">
                     <button mat-button (click)="toggleExpand('hits')">
-                        <span i18n>{{ previews.hits.expanded ? 'Show less' : 'Show more' }}</span>
+                        @if (previews.hits.expanded) {
+                            <span i18n>Show less</span>
+                        } @else {
+                            <span i18n>Show more</span>
+                        }
                     </button>
                     <button mat-button (click)="copyFull(previews.hits.full)">
                         <span i18n>Copy full</span>

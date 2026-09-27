@@ -1152,7 +1152,7 @@ export class SkeletonComponent implements OnInit, OnDestroy {
 
         /* Restart countdown on the first document (if present) */
         if (this.task.settings.countdownTime >= 0 &&
-            this.documentComponent?.[0]?.countdown?.left! > 0) {
+            this.documentComponent?.[0]?.countdown?.i().value! > 0) {
             this.documentComponent[0].countdown.resume();
         }
 
@@ -1532,7 +1532,7 @@ export class SkeletonComponent implements OnInit, OnDestroy {
                         Number(
                             this.documentComponent
                                 ?.get(completedElementIndex)
-                                .countdown.i.value
+                                .countdown.i().value
                         ) / 1000
                     );
 
@@ -1651,7 +1651,7 @@ export class SkeletonComponent implements OnInit, OnDestroy {
         if (currentDocumentData.elementType === "S" && !this.task.countdownsExpired[currentDocumentData.elementIndex] && this.task.countdownsStarted[currentDocumentData.elementIndex]) {
             const currentCountdown = getCountdown(currentDocumentData.elementIndex);
             /* Tolerance is added to avoid equality edge cases on begin/resume. */
-            const remaining = currentCountdown.i.value / 1000;
+            const remaining = currentCountdown.i().value / 1000;
             const total = this.task.documentsCountdownTime[currentDocumentData.elementIndex];
             const nearStart = Math.abs(remaining - total) <= 0.25; // ~250ms tolerance
             if (nearStart) currentCountdown.begin();

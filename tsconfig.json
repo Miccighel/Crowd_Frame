@@ -6,7 +6,6 @@
      * - Keeps non-strict TypeScript checks for compatibility with the existing codebase
      * ============================================================================= */
 
-    "$schema": "./node_modules/@angular-devkit/build-angular/tsconfig.schema.json",
     "compilerOptions": {
         /* ========= PATHS & OUTPUT ========= */
         "outDir": "./dist/out-tsc",

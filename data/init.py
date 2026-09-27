@@ -21,6 +21,7 @@ import warnings
 import requests
 import filecmp
 import re
+import mimetypes
 from mako.template import Template
 from python_on_whales import DockerClient
 from datetime import datetime
@@ -3448,6 +3449,26 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
         env=node_env,
     )
 
+    build_styles_file = folder_build_result_path / "styles.css"
+    if not build_styles_file.exists():
+        raise RuntimeError(f"styles.css not found after Angular build in {folder_build_result_path}")
+    shutil.copy2(build_styles_file, Path(folder_build_deploy_path) / "styles.css")
+
+    if not (folder_build_result_path / "assets" / "ae-icons" / "icons.svg").is_file():
+        raise RuntimeError(f"Editor icons not found after Angular build in {folder_build_result_path}")
+    static_asset_paths = []
+    static_folder_names = ("assets", "media")
+    for folder_name in static_folder_names:
+        build_folder = folder_build_result_path / folder_name
+        if build_folder.is_dir():
+            for asset_file in build_folder.rglob("*"):
+                if asset_file.is_file():
+                    relative_path = asset_file.relative_to(folder_build_result_path)
+                    deploy_file = Path(folder_build_deploy_path) / relative_path
+                    deploy_file.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(asset_file, deploy_file)
+                    static_asset_paths.append(relative_path)
+
     # ------------------------------------------------------------------
     # Merge JS assets with esbuild
     # ------------------------------------------------------------------
@@ -3591,6 +3612,11 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
     copy(f"{folder_build_deploy_path}scripts.js", f"{folder_tasks_batch_deploy_path}scripts.js", "Javascript Assets")
     copy(f"{folder_build_deploy_path}styles.css", f"{folder_tasks_batch_deploy_path}styles.css", "CSS Styles")
     copy(f"{folder_build_deploy_path}index.html", f"{folder_tasks_batch_deploy_path}index.html", "Task Homepage")
+    for relative_path in static_asset_paths:
+        deploy_file = Path(folder_build_deploy_path) / relative_path
+        task_file = Path(folder_tasks_batch_deploy_path) / relative_path
+        task_file.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(deploy_file, task_file)
 
     console.print(f"Copying files for [blue underline on white]{folder_build_env_path}[/blue underline on white] folder")
     copy(f"{folder_build_env_path}environment.ts", f"{folder_tasks_batch_env_path}environment.ts", "Dev Environment")
@@ -3762,19 +3788,32 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
         "text/html",
         "public-read",
     )
+    for relative_path in static_asset_paths:
+        asset_file = Path(folder_tasks_batch_deploy_path) / relative_path
+        asset_key = relative_path.as_posix()
+        upload(
+            str(asset_file),
+            aws_deploy_bucket,
+            f"{s3_deploy_path}{asset_key}",
+            "Static Assets",
+            mimetypes.guess_type(asset_file.name)[0] or "application/octet-stream",
+            "public-read",
+        )
 
     if "results_retrieved" in search_engine_config and len(search_engine_config["results_retrieved"]) > 0:
         console.rule(f"{step_index} - Invalidating Contents on Cloudfront distribution")
         step_index = step_index + 1
 
-        paths = {
-            "Quantity": 3,
-            "Items": [
-                f"/{task_name}/{batch_name}/styles.css",
-                f"/{task_name}/{batch_name}/scripts.js",
-                f"/{task_name}/{batch_name}/index.html",
-            ],
-        }
+        invalidation_items = [
+            f"/{task_name}/{batch_name}/styles.css",
+            f"/{task_name}/{batch_name}/scripts.js",
+            f"/{task_name}/{batch_name}/index.html",
+        ]
+        invalidation_items.extend(
+            f"/{task_name}/{batch_name}/{relative_path.as_posix()}"
+            for relative_path in static_asset_paths
+        )
+        paths = {"Quantity": len(invalidation_items), "Items": invalidation_items}
 
         cloudfront_client.create_invalidation(
             DistributionId=distribution["Id"],

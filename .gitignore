@@ -21,6 +21,7 @@ testem.log
 /.sass-cache/
 /.connect.lock
 .cache/
+/src/.generated/angular-editor/
 .yarn/cache/
 
 # --- Python bytecode ---
@@ -48,6 +49,7 @@ Thumbs.db
 !.vscode/extensions.json
 
 # --- Yarn (Berry/modern) ---
+.pnp.*
 .yarn/*
 !.yarn/patches/
 !.yarn/plugins/

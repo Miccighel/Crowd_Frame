@@ -1,4 +1,4 @@
-<?xml version='1.0' encoding='utf8'?>
+<?xml version='1.0' encoding='UTF-8'?>
 <xliff xmlns="urn:oasis:names:tc:xliff:document:1.2" version="1.2">
   <file source-language="en" datatype="plaintext" original="ng2.template">
     <body>
@@ -16,6 +16,7 @@
           <context context-type="sourcefile">.yarn/__virtual__/@ng-bootstrap-ng-bootstrap-virtual-c780a949d0/0/cache/@ng-bootstrap-ng-bootstrap-npm-15.1.2-04c5208d16-4638e289bf.zip/node_modules/src/ngb-config.ts</context>
           <context context-type="linenumber">13</context>
         </context-group>
+        <target>HH</target>
       </trans-unit>
       <trans-unit id="ngb.toast.close-aria" datatype="html">
         <source>Close</source>
@@ -31,6 +32,7 @@
           <context context-type="sourcefile">.yarn/__virtual__/@ng-bootstrap-ng-bootstrap-virtual-c780a949d0/0/cache/@ng-bootstrap-ng-bootstrap-npm-15.1.2-04c5208d16-4638e289bf.zip/node_modules/src/ngb-config.ts</context>
           <context context-type="linenumber">13</context>
         </context-group>
+        <target>««</target>
       </trans-unit>
       <trans-unit id="ngb.datepicker.select-month" datatype="html">
         <source>Select month</source>
@@ -42,6 +44,7 @@
           <context context-type="sourcefile">.yarn/__virtual__/@ng-bootstrap-ng-bootstrap-virtual-c780a949d0/0/cache/@ng-bootstrap-ng-bootstrap-npm-15.1.2-04c5208d16-4638e289bf.zip/node_modules/src/ngb-config.ts</context>
           <context context-type="linenumber">13</context>
         </context-group>
+        <target>Seleziona mese</target>
       </trans-unit>
       <trans-unit id="ngb.datepicker.previous-month" datatype="html">
         <source>Previous month</source>
@@ -53,6 +56,7 @@
           <context context-type="sourcefile">.yarn/__virtual__/@ng-bootstrap-ng-bootstrap-virtual-c780a949d0/0/cache/@ng-bootstrap-ng-bootstrap-npm-15.1.2-04c5208d16-4638e289bf.zip/node_modules/src/ngb-config.ts</context>
           <context context-type="linenumber">13</context>
         </context-group>
+        <target>Mese precedente</target>
       </trans-unit>
       <trans-unit id="ngb.progressbar.value" datatype="html">
         <source>
@@ -62,6 +66,7 @@
           <context context-type="sourcefile">.yarn/__virtual__/@ng-bootstrap-ng-bootstrap-virtual-c780a949d0/0/cache/@ng-bootstrap-ng-bootstrap-npm-15.1.2-04c5208d16-4638e289bf.zip/node_modules/src/ngb-config.ts</context>
           <context context-type="linenumber">13</context>
         </context-group>
+        <target><x id="INTERPOLATION" /></target>
       </trans-unit>
       <trans-unit id="ngb.carousel.slide-number" datatype="html">
         <source> Slide <x xmlns="urn:oasis:names:tc:xliff:document:1.2" id="INTERPOLATION"/> of <x xmlns="urn:oasis:names:tc:xliff:document:1.2" id="INTERPOLATION_1"/> </source>
@@ -69,6 +74,7 @@
           <context context-type="sourcefile">.yarn/__virtual__/@ng-bootstrap-ng-bootstrap-virtual-c780a949d0/0/cache/@ng-bootstrap-ng-bootstrap-npm-15.1.2-04c5208d16-4638e289bf.zip/node_modules/src/ngb-config.ts</context>
           <context context-type="linenumber">13</context>
         </context-group>
+        <target> Diapositiva <x id="INTERPOLATION" /> di <x id="INTERPOLATION_1" /> </target>
       </trans-unit>
       <trans-unit id="ngb.timepicker.hours" datatype="html">
         <source>Hours</source>
@@ -76,6 +82,7 @@
           <context context-type="sourcefile">.yarn/__virtual__/@ng-bootstrap-ng-bootstrap-virtual-c780a949d0/0/cache/@ng-bootstrap-ng-bootstrap-npm-15.1.2-04c5208d16-4638e289bf.zip/node_modules/src/ngb-config.ts</context>
           <context context-type="linenumber">13</context>
         </context-group>
+        <target>Ore</target>
       </trans-unit>
       <trans-unit id="ngb.pagination.previous" datatype="html">
         <source>«</source>
@@ -83,6 +90,7 @@
           <context context-type="sourcefile">.yarn/__virtual__/@ng-bootstrap-ng-bootstrap-virtual-c780a949d0/0/cache/@ng-bootstrap-ng-bootstrap-npm-15.1.2-04c5208d16-4638e289bf.zip/node_modules/src/ngb-config.ts</context>
           <context context-type="linenumber">13</context>
         </context-group>
+        <target>«</target>
       </trans-unit>
       <trans-unit id="ngb.carousel.previous" datatype="html">
         <source>Previous</source>
@@ -90,6 +98,7 @@
           <context context-type="sourcefile">.yarn/__virtual__/@ng-bootstrap-ng-bootstrap-virtual-c780a949d0/0/cache/@ng-bootstrap-ng-bootstrap-npm-15.1.2-04c5208d16-4638e289bf.zip/node_modules/src/ngb-config.ts</context>
           <context context-type="linenumber">13</context>
         </context-group>
+        <target>Precedente</target>
       </trans-unit>
       <trans-unit id="ngb.timepicker.MM" datatype="html">
         <source>MM</source>
@@ -97,6 +106,7 @@
           <context context-type="sourcefile">.yarn/__virtual__/@ng-bootstrap-ng-bootstrap-virtual-c780a949d0/0/cache/@ng-bootstrap-ng-bootstrap-npm-15.1.2-04c5208d16-4638e289bf.zip/node_modules/src/ngb-config.ts</context>
           <context context-type="linenumber">13</context>
         </context-group>
+        <target>MM</target>
       </trans-unit>
       <trans-unit id="ngb.pagination.next" datatype="html">
         <source>»</source>
@@ -104,6 +114,7 @@
           <context context-type="sourcefile">.yarn/__virtual__/@ng-bootstrap-ng-bootstrap-virtual-c780a949d0/0/cache/@ng-bootstrap-ng-bootstrap-npm-15.1.2-04c5208d16-4638e289bf.zip/node_modules/src/ngb-config.ts</context>
           <context context-type="linenumber">13</context>
         </context-group>
+        <target>»</target>
       </trans-unit>
       <trans-unit id="ngb.datepicker.select-year" datatype="html">
         <source>Select year</source>
@@ -115,6 +126,7 @@
           <context context-type="sourcefile">.yarn/__virtual__/@ng-bootstrap-ng-bootstrap-virtual-c780a949d0/0/cache/@ng-bootstrap-ng-bootstrap-npm-15.1.2-04c5208d16-4638e289bf.zip/node_modules/src/ngb-config.ts</context>
           <context context-type="linenumber">13</context>
         </context-group>
+        <target>Seleziona anno</target>
       </trans-unit>
       <trans-unit id="ngb.datepicker.next-month" datatype="html">
         <source>Next month</source>
@@ -126,6 +138,7 @@
           <context context-type="sourcefile">.yarn/__virtual__/@ng-bootstrap-ng-bootstrap-virtual-c780a949d0/0/cache/@ng-bootstrap-ng-bootstrap-npm-15.1.2-04c5208d16-4638e289bf.zip/node_modules/src/ngb-config.ts</context>
           <context context-type="linenumber">13</context>
         </context-group>
+        <target>Mese successivo</target>
       </trans-unit>
       <trans-unit id="ngb.carousel.next" datatype="html">
         <source>Next</source>
@@ -141,6 +154,7 @@
           <context context-type="sourcefile">.yarn/__virtual__/@ng-bootstrap-ng-bootstrap-virtual-c780a949d0/0/cache/@ng-bootstrap-ng-bootstrap-npm-15.1.2-04c5208d16-4638e289bf.zip/node_modules/src/ngb-config.ts</context>
           <context context-type="linenumber">13</context>
         </context-group>
+        <target>Minuti</target>
       </trans-unit>
       <trans-unit id="ngb.pagination.last" datatype="html">
         <source>»»</source>
@@ -148,6 +162,7 @@
           <context context-type="sourcefile">.yarn/__virtual__/@ng-bootstrap-ng-bootstrap-virtual-c780a949d0/0/cache/@ng-bootstrap-ng-bootstrap-npm-15.1.2-04c5208d16-4638e289bf.zip/node_modules/src/ngb-config.ts</context>
           <context context-type="linenumber">13</context>
         </context-group>
+        <target>»»</target>
       </trans-unit>
       <trans-unit id="ngb.timepicker.increment-hours" datatype="html">
         <source>Increment hours</source>
@@ -155,6 +170,7 @@
           <context context-type="sourcefile">.yarn/__virtual__/@ng-bootstrap-ng-bootstrap-virtual-c780a949d0/0/cache/@ng-bootstrap-ng-bootstrap-npm-15.1.2-04c5208d16-4638e289bf.zip/node_modules/src/ngb-config.ts</context>
           <context context-type="linenumber">13</context>
         </context-group>
+        <target>Aumenta le ore</target>
       </trans-unit>
       <trans-unit id="ngb.pagination.first-aria" datatype="html">
         <source>First</source>
@@ -162,6 +178,7 @@
           <context context-type="sourcefile">.yarn/__virtual__/@ng-bootstrap-ng-bootstrap-virtual-c780a949d0/0/cache/@ng-bootstrap-ng-bootstrap-npm-15.1.2-04c5208d16-4638e289bf.zip/node_modules/src/ngb-config.ts</context>
           <context context-type="linenumber">13</context>
         </context-group>
+        <target>Prima</target>
       </trans-unit>
       <trans-unit id="ngb.pagination.previous-aria" datatype="html">
         <source>Previous</source>
@@ -169,6 +186,7 @@
           <context context-type="sourcefile">.yarn/__virtual__/@ng-bootstrap-ng-bootstrap-virtual-c780a949d0/0/cache/@ng-bootstrap-ng-bootstrap-npm-15.1.2-04c5208d16-4638e289bf.zip/node_modules/src/ngb-config.ts</context>
           <context context-type="linenumber">13</context>
         </context-group>
+        <target>Precedente</target>
       </trans-unit>
       <trans-unit id="ngb.timepicker.decrement-hours" datatype="html">
         <source>Decrement hours</source>
@@ -176,6 +194,7 @@
           <context context-type="sourcefile">.yarn/__virtual__/@ng-bootstrap-ng-bootstrap-virtual-c780a949d0/0/cache/@ng-bootstrap-ng-bootstrap-npm-15.1.2-04c5208d16-4638e289bf.zip/node_modules/src/ngb-config.ts</context>
           <context context-type="linenumber">13</context>
         </context-group>
+        <target>Diminuisci le ore</target>
       </trans-unit>
       <trans-unit id="ngb.pagination.next-aria" datatype="html">
         <source>Next</source>
@@ -191,6 +210,7 @@
           <context context-type="sourcefile">.yarn/__virtual__/@ng-bootstrap-ng-bootstrap-virtual-c780a949d0/0/cache/@ng-bootstrap-ng-bootstrap-npm-15.1.2-04c5208d16-4638e289bf.zip/node_modules/src/ngb-config.ts</context>
           <context context-type="linenumber">13</context>
         </context-group>
+        <target>Aumenta i minuti</target>
       </trans-unit>
       <trans-unit id="ngb.pagination.last-aria" datatype="html">
         <source>Last</source>
@@ -198,6 +218,7 @@
           <context context-type="sourcefile">.yarn/__virtual__/@ng-bootstrap-ng-bootstrap-virtual-c780a949d0/0/cache/@ng-bootstrap-ng-bootstrap-npm-15.1.2-04c5208d16-4638e289bf.zip/node_modules/src/ngb-config.ts</context>
           <context context-type="linenumber">13</context>
         </context-group>
+        <target>Ultima</target>
       </trans-unit>
       <trans-unit id="ngb.timepicker.decrement-minutes" datatype="html">
         <source>Decrement minutes</source>
@@ -205,6 +226,7 @@
           <context context-type="sourcefile">.yarn/__virtual__/@ng-bootstrap-ng-bootstrap-virtual-c780a949d0/0/cache/@ng-bootstrap-ng-bootstrap-npm-15.1.2-04c5208d16-4638e289bf.zip/node_modules/src/ngb-config.ts</context>
           <context context-type="linenumber">13</context>
         </context-group>
+        <target>Diminuisci i minuti</target>
       </trans-unit>
       <trans-unit id="ngb.timepicker.SS" datatype="html">
         <source>SS</source>
@@ -212,6 +234,7 @@
           <context context-type="sourcefile">.yarn/__virtual__/@ng-bootstrap-ng-bootstrap-virtual-c780a949d0/0/cache/@ng-bootstrap-ng-bootstrap-npm-15.1.2-04c5208d16-4638e289bf.zip/node_modules/src/ngb-config.ts</context>
           <context context-type="linenumber">13</context>
         </context-group>
+        <target>SS</target>
       </trans-unit>
       <trans-unit id="ngb.timepicker.seconds" datatype="html">
         <source>Seconds</source>
@@ -219,6 +242,7 @@
           <context context-type="sourcefile">.yarn/__virtual__/@ng-bootstrap-ng-bootstrap-virtual-c780a949d0/0/cache/@ng-bootstrap-ng-bootstrap-npm-15.1.2-04c5208d16-4638e289bf.zip/node_modules/src/ngb-config.ts</context>
           <context context-type="linenumber">13</context>
         </context-group>
+        <target>Secondi</target>
       </trans-unit>
       <trans-unit id="ngb.timepicker.increment-seconds" datatype="html">
         <source>Increment seconds</source>
@@ -226,6 +250,7 @@
           <context context-type="sourcefile">.yarn/__virtual__/@ng-bootstrap-ng-bootstrap-virtual-c780a949d0/0/cache/@ng-bootstrap-ng-bootstrap-npm-15.1.2-04c5208d16-4638e289bf.zip/node_modules/src/ngb-config.ts</context>
           <context context-type="linenumber">13</context>
         </context-group>
+        <target>Aumenta i secondi</target>
       </trans-unit>
       <trans-unit id="ngb.timepicker.decrement-seconds" datatype="html">
         <source>Decrement seconds</source>
@@ -233,6 +258,7 @@
           <context context-type="sourcefile">.yarn/__virtual__/@ng-bootstrap-ng-bootstrap-virtual-c780a949d0/0/cache/@ng-bootstrap-ng-bootstrap-npm-15.1.2-04c5208d16-4638e289bf.zip/node_modules/src/ngb-config.ts</context>
           <context context-type="linenumber">13</context>
         </context-group>
+        <target>Diminuisci i secondi</target>
       </trans-unit>
       <trans-unit id="ngb.timepicker.PM" datatype="html">
         <source>
@@ -242,6 +268,7 @@
           <context context-type="sourcefile">.yarn/__virtual__/@ng-bootstrap-ng-bootstrap-virtual-c780a949d0/0/cache/@ng-bootstrap-ng-bootstrap-npm-15.1.2-04c5208d16-4638e289bf.zip/node_modules/src/ngb-config.ts</context>
           <context context-type="linenumber">13</context>
         </context-group>
+        <target><x id="INTERPOLATION" /></target>
       </trans-unit>
       <trans-unit id="ngb.timepicker.AM" datatype="html">
         <source>
@@ -2553,6 +2580,2825 @@
           <context context-type="linenumber">50</context>
         </context-group>
         <target>Inizia</target>
+      </trans-unit>
+      <trans-unit id="5612475436746144202" datatype="html">
+        <source>Step #2: Dimensions</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/dimensions-step/dimensions-step.component.html</context>
+          <context context-type="linenumber">6,7</context>
+        </context-group>
+        <target>Fase #2: Dimensioni</target>
+
+      </trans-unit>
+      <trans-unit id="156537184053973533" datatype="html">
+        <source>Second, define all Dimensions here</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/dimensions-step/dimensions-step.component.html</context>
+          <context context-type="linenumber">7,9</context>
+        </context-group>
+        <target>Definisci tutte le dimensioni</target>
+
+      </trans-unit>
+      <trans-unit id="801511044046681189" datatype="html">
+        <source>Dimension</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/dimensions-step/dimensions-step.component.html</context>
+          <context context-type="linenumber">18,19</context>
+        </context-group>
+        <target>Dimensione</target>
+
+      </trans-unit>
+      <trans-unit id="8953033926734869941" datatype="html">
+        <source>Name</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/dimensions-step/dimensions-step.component.html</context>
+          <context context-type="linenumber">27,28</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/question-item.component.html</context>
+          <context context-type="linenumber">10,11</context>
+        </context-group>
+        <target>Nome</target>
+
+      </trans-unit>
+      <trans-unit id="2486569147924141060" datatype="html">
+        <source>Name Pretty</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/dimensions-step/dimensions-step.component.html</context>
+          <context context-type="linenumber">34,35</context>
+        </context-group>
+        <target>Nome Visualizzato</target>
+
+      </trans-unit>
+      <trans-unit id="4902817035128594900" datatype="html">
+        <source>Description</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/dimensions-step/dimensions-step.component.html</context>
+          <context context-type="linenumber">42,43</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/dimensions-step/dimensions-step.component.html</context>
+          <context context-type="linenumber">218,219</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/questionnaire-step.component.html</context>
+          <context context-type="linenumber">99,100</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">53,54</context>
+        </context-group>
+        <target>Descrizione</target>
+
+      </trans-unit>
+      <trans-unit id="2384026219516877038" datatype="html">
+        <source>Example</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/dimensions-step/dimensions-step.component.html</context>
+          <context context-type="linenumber">46,47</context>
+        </context-group>
+        <target>Esempio</target>
+
+      </trans-unit>
+      <trans-unit id="6730022470760103614" datatype="html">
+        <source>Gold Dimension</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/dimensions-step/dimensions-step.component.html</context>
+          <context context-type="linenumber">53,56</context>
+        </context-group>
+        <target>Dimensione Gold</target>
+
+      </trans-unit>
+      <trans-unit id="3385244726449750497" datatype="html">
+        <source>Justification</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/dimensions-step/dimensions-step.component.html</context>
+          <context context-type="linenumber">60,62</context>
+        </context-group>
+        <target>Giustificazione</target>
+
+      </trans-unit>
+      <trans-unit id="6162693758764653365" datatype="html">
+        <source>Text</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/dimensions-step/dimensions-step.component.html</context>
+          <context context-type="linenumber">68,69</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/dimensions-step/dimensions-step.component.html</context>
+          <context context-type="linenumber">123,124</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/dimensions-step/dimensions-step.component.html</context>
+          <context context-type="linenumber">287,288</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/instructions-evaluation-step/instructions-evaluation-step.component.html</context>
+          <context context-type="linenumber">42,43</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/question-item.component.html</context>
+          <context context-type="linenumber">46,47</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/document/elements/annotator-options/annotator-options.component.html</context>
+          <context context-type="linenumber">104,105</context>
+        </context-group>
+        <target>Testo</target>
+
+      </trans-unit>
+      <trans-unit id="8888987174073993776" datatype="html">
+        <source>Minimum Words</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/dimensions-step/dimensions-step.component.html</context>
+          <context context-type="linenumber">75,76</context>
+        </context-group>
+        <target>Parole Minime</target>
+
+      </trans-unit>
+      <trans-unit id="8308045076391224954" datatype="html">
+        <source>Url</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/dimensions-step/dimensions-step.component.html</context>
+          <context context-type="linenumber">89,91</context>
+        </context-group>
+        <target>Url</target>
+
+      </trans-unit>
+      <trans-unit id="4816216590591222133" datatype="html">
+        <source>Enabled</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/dimensions-step/dimensions-step.component.html</context>
+          <context context-type="linenumber">93,94</context>
+        </context-group>
+        <target>Abilitato</target>
+
+      </trans-unit>
+      <trans-unit id="545262897541079418" datatype="html">
+        <source>Add Instruction</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/dimensions-step/dimensions-step.component.html</context>
+          <context context-type="linenumber">95,96</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/dimensions-step/dimensions-step.component.html</context>
+          <context context-type="linenumber">259,260</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/instructions-evaluation-step/instructions-evaluation-step.component.html</context>
+          <context context-type="linenumber">92,97</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/instructions-general-step/instructions-general-step.component.html</context>
+          <context context-type="linenumber">49,54</context>
+        </context-group>
+        <target>Aggiungi Istruzione</target>
+
+      </trans-unit>
+      <trans-unit id="4077520913910941990" datatype="html">
+        <source>Label</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/dimensions-step/dimensions-step.component.html</context>
+          <context context-type="linenumber">103,104</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/dimensions-step/dimensions-step.component.html</context>
+          <context context-type="linenumber">211,212</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/dimensions-step/dimensions-step.component.html</context>
+          <context context-type="linenumber">267,268</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/instructions-evaluation-step/instructions-evaluation-step.component.html</context>
+          <context context-type="linenumber">22,23</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/questionnaire-step.component.html</context>
+          <context context-type="linenumber">153,154</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">413,414</context>
+        </context-group>
+        <target>Etichetta</target>
+
+      </trans-unit>
+      <trans-unit id="6838559377527923778" datatype="html">
+        <source>Caption</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/dimensions-step/dimensions-step.component.html</context>
+          <context context-type="linenumber">113,114</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/dimensions-step/dimensions-step.component.html</context>
+          <context context-type="linenumber">277,278</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/instructions-evaluation-step/instructions-evaluation-step.component.html</context>
+          <context context-type="linenumber">32,33</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/instructions-evaluation-step/instructions-evaluation-step.component.html</context>
+          <context context-type="linenumber">68,69</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/instructions-general-step/instructions-general-step.component.html</context>
+          <context context-type="linenumber">25,26</context>
+        </context-group>
+        <target>Didascalia</target>
+
+      </trans-unit>
+      <trans-unit id="1371553127733924023" datatype="html">
+        <source>Scale</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/dimensions-step/dimensions-step.component.html</context>
+          <context context-type="linenumber">139,142</context>
+        </context-group>
+        <target>Scala</target>
+
+      </trans-unit>
+      <trans-unit id="8650499415827640724" datatype="html">
+        <source>Type</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/dimensions-step/dimensions-step.component.html</context>
+          <context context-type="linenumber">148,149</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/dimensions-step/dimensions-step.component.html</context>
+          <context context-type="linenumber">313,314</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/question-item.component.html</context>
+          <context context-type="linenumber">20,21</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/questionnaire-step.component.html</context>
+          <context context-type="linenumber">57,58</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">382,383</context>
+        </context-group>
+        <target>Tipo</target>
+
+      </trans-unit>
+      <trans-unit id="616563018195645398" datatype="html">
+        <source>Multiple Selection</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/dimensions-step/dimensions-step.component.html</context>
+          <context context-type="linenumber">165,166</context>
+        </context-group>
+        <target>Selezione Multipla</target>
+
+      </trans-unit>
+      <trans-unit id="1571736586383450200" datatype="html">
+        <source>Minimum</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/dimensions-step/dimensions-step.component.html</context>
+          <context context-type="linenumber">177,178</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/dimensions-step/dimensions-step.component.html</context>
+          <context context-type="linenumber">249,250</context>
+        </context-group>
+        <target>Minimo</target>
+
+      </trans-unit>
+      <trans-unit id="4174451733672669864" datatype="html">
+        <source>Maximum</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/dimensions-step/dimensions-step.component.html</context>
+          <context context-type="linenumber">184,185</context>
+        </context-group>
+        <target>Massimo</target>
+
+      </trans-unit>
+      <trans-unit id="8980375993935541237" datatype="html">
+        <source>Step</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/dimensions-step/dimensions-step.component.html</context>
+          <context context-type="linenumber">191,192</context>
+        </context-group>
+        <target>Step</target>
+
+      </trans-unit>
+      <trans-unit id="1876443452125120376" datatype="html">
+        <source>Add Mapping</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/dimensions-step/dimensions-step.component.html</context>
+          <context context-type="linenumber">203,205</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/questionnaire-step.component.html</context>
+          <context context-type="linenumber">144,147</context>
+        </context-group>
+        <target>Aggiungi Mapping</target>
+
+      </trans-unit>
+      <trans-unit id="6555318547274416232" datatype="html">
+        <source>Value</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/dimensions-step/dimensions-step.component.html</context>
+          <context context-type="linenumber">225,226</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/questionnaire-step.component.html</context>
+          <context context-type="linenumber">165,166</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/document/dimension/dimension.component.html</context>
+          <context context-type="linenumber">558,559</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/questionnaire/questionnaire.component.html</context>
+          <context context-type="linenumber">117,118</context>
+        </context-group>
+        <target>Valore</target>
+
+      </trans-unit>
+      <trans-unit id="6443989206535650720" datatype="html">
+        <source>Remove Mapping</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/dimensions-step/dimensions-step.component.html</context>
+          <context context-type="linenumber">234,235</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/questionnaire-step.component.html</context>
+          <context context-type="linenumber">182,183</context>
+        </context-group>
+        <target>Rimuovi Mapping</target>
+
+      </trans-unit>
+      <trans-unit id="657310079267053935" datatype="html">
+        <source>Style</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/dimensions-step/dimensions-step.component.html</context>
+          <context context-type="linenumber">304,306</context>
+        </context-group>
+        <target>Stile</target>
+
+      </trans-unit>
+      <trans-unit id="1172866303261737245" datatype="html">
+        <source>Position</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/dimensions-step/dimensions-step.component.html</context>
+          <context context-type="linenumber">326,327</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/questionnaire-step.component.html</context>
+          <context context-type="linenumber">78,79</context>
+        </context-group>
+        <target>Posizione</target>
+
+      </trans-unit>
+      <trans-unit id="642093017171576305" datatype="html">
+        <source>Orientation</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/dimensions-step/dimensions-step.component.html</context>
+          <context context-type="linenumber">339,340</context>
+        </context-group>
+        <target>Orientamento</target>
+
+      </trans-unit>
+      <trans-unit id="7001672491998511416" datatype="html">
+        <source>Separator</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/dimensions-step/dimensions-step.component.html</context>
+          <context context-type="linenumber">352,353</context>
+        </context-group>
+        <target>Separatore</target>
+
+      </trans-unit>
+      <trans-unit id="4465085913683915434" datatype="html">
+        <source>True</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/dimensions-step/dimensions-step.component.html</context>
+          <context context-type="linenumber">355,356</context>
+        </context-group>
+        <target>Vero</target>
+
+      </trans-unit>
+      <trans-unit id="3800326155195149498" datatype="html">
+        <source>False</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/dimensions-step/dimensions-step.component.html</context>
+          <context context-type="linenumber">358,359</context>
+        </context-group>
+        <target>Falso</target>
+
+      </trans-unit>
+      <trans-unit id="114168994128366728" datatype="html">
+        <source>Remove Dimension</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/dimensions-step/dimensions-step.component.html</context>
+          <context context-type="linenumber">371,373</context>
+        </context-group>
+        <target>Rimuovi Dimensione</target>
+      </trans-unit>
+      <trans-unit id="9043230934879562588" datatype="html">
+        <source>Add Dimension</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/dimensions-step/dimensions-step.component.html</context>
+          <context context-type="linenumber">381,386</context>
+        </context-group>
+        <target>Aggiungi Dimensione</target>
+
+      </trans-unit>
+      <trans-unit id="8890553633144307762" datatype="html">
+        <source>Back</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/dimensions-step/dimensions-step.component.html</context>
+          <context context-type="linenumber">389,390</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/instructions-evaluation-step/instructions-evaluation-step.component.html</context>
+          <context context-type="linenumber">100,101</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/instructions-general-step/instructions-general-step.component.html</context>
+          <context context-type="linenumber">57,58</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/search-engine-step/search-engine-step.component.html</context>
+          <context context-type="linenumber">79,81</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">261,264</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">588,589</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/worker-checks-step/worker-checks-step.component.html</context>
+          <context context-type="linenumber">113,114</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/document/document.component.html</context>
+          <context context-type="linenumber">147,150</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/questionnaire/questionnaire.component.html</context>
+          <context context-type="linenumber">294,296</context>
+        </context-group>
+        <target>Indietro</target>
+
+      </trans-unit>
+      <trans-unit id="3885497195825665706" datatype="html">
+        <source>Next</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/dimensions-step/dimensions-step.component.html</context>
+          <context context-type="linenumber">390,394</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/instructions-evaluation-step/instructions-evaluation-step.component.html</context>
+          <context context-type="linenumber">101,105</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/instructions-general-step/instructions-general-step.component.html</context>
+          <context context-type="linenumber">58,62</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/questionnaire-step.component.html</context>
+          <context context-type="linenumber">216,219</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/search-engine-step/search-engine-step.component.html</context>
+          <context context-type="linenumber">82,86</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">589,593</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/worker-checks-step/worker-checks-step.component.html</context>
+          <context context-type="linenumber">114,118</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/document/document.component.html</context>
+          <context context-type="linenumber">159,162</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/questionnaire/questionnaire.component.html</context>
+          <context context-type="linenumber">306,308</context>
+        </context-group>
+        <target>Avanti</target>
+
+      </trans-unit>
+      <trans-unit id="7826792502758818090" datatype="html">
+        <source>Step #4: Evaluation Instructions</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/instructions-evaluation-step/instructions-evaluation-step.component.html</context>
+          <context context-type="linenumber">4,5</context>
+        </context-group>
+        <target>Step #4: Istruzioni di Valutazione</target>
+
+      </trans-unit>
+      <trans-unit id="4974504736895095517" datatype="html">
+        <source>Fourth, define all the evaluation instructions here</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/instructions-evaluation-step/instructions-evaluation-step.component.html</context>
+          <context context-type="linenumber">5,7</context>
+        </context-group>
+        <target>Definisci tutte le istruzioni di valutazione</target>
+
+      </trans-unit>
+      <trans-unit id="7618280416108842340" datatype="html">
+        <source>Element</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/instructions-evaluation-step/instructions-evaluation-step.component.html</context>
+          <context context-type="linenumber">12,15</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/document/document.component.html</context>
+          <context context-type="linenumber">29,30</context>
+        </context-group>
+        <target>Elemento</target>
+
+      </trans-unit>
+      <trans-unit id="7773100272791883083" datatype="html">
+        <source>Element Instructions</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/instructions-evaluation-step/instructions-evaluation-step.component.html</context>
+          <context context-type="linenumber">17,19</context>
+        </context-group>
+        <target>Istruzioni (Elemento)</target>
+
+      </trans-unit>
+      <trans-unit id="5200647034853049117" datatype="html">
+        <source>Instruction</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/instructions-evaluation-step/instructions-evaluation-step.component.html</context>
+          <context context-type="linenumber">59,60</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/instructions-general-step/instructions-general-step.component.html</context>
+          <context context-type="linenumber">16,17</context>
+        </context-group>
+        <target>Istruzione</target>
+
+      </trans-unit>
+      <trans-unit id="6332637139568885592" datatype="html">
+        <source>Remove Instruction</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/instructions-evaluation-step/instructions-evaluation-step.component.html</context>
+          <context context-type="linenumber">82,85</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/instructions-general-step/instructions-general-step.component.html</context>
+          <context context-type="linenumber">39,41</context>
+        </context-group>
+        <target>Rimuovi Istruzione</target>
+
+      </trans-unit>
+      <trans-unit id="2426448944356778242" datatype="html">
+        <source>Step #3: General Instructions</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/instructions-general-step/instructions-general-step.component.html</context>
+          <context context-type="linenumber">4,5</context>
+        </context-group>
+        <target>Step #3: Instructioni Generali</target>
+
+      </trans-unit>
+      <trans-unit id="2573347015799136835" datatype="html">
+        <source>Third, define all the general instructions here</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/instructions-general-step/instructions-general-step.component.html</context>
+          <context context-type="linenumber">5,7</context>
+        </context-group>
+        <target>Definisci tutte le istruzioni generali</target>
+
+      </trans-unit>
+      <trans-unit id="4444753420973870540" datatype="html">
+        <source>Name is required.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/question-item.component.html</context>
+          <context context-type="linenumber">14,17</context>
+        </context-group>
+        <target>Il nome è obbligatorio.</target>
+      </trans-unit>
+      <trans-unit id="2612866030645252275" datatype="html">
+        <source>Type is required.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/question-item.component.html</context>
+          <context context-type="linenumber">31,34</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/questionnaire-step.component.html</context>
+          <context context-type="linenumber">69,71</context>
+        </context-group>
+        <target>Il tipo è obbligatorio.</target>
+      </trans-unit>
+      <trans-unit id="5673883495693182635" datatype="html">
+        <source>Remove Question</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/question-item.component.html</context>
+          <context context-type="linenumber">38,43</context>
+        </context-group>
+        <target>Rimuovi Domanda</target>
+
+      </trans-unit>
+      <trans-unit id="791319533940855861" datatype="html">
+        <source>Text is required.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/question-item.component.html</context>
+          <context context-type="linenumber">50,53</context>
+        </context-group>
+        <target>Il testo è obbligatorio.</target>
+      </trans-unit>
+      <trans-unit id="7045123878111147511" datatype="html">
+        <source>Required</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/question-item.component.html</context>
+          <context context-type="linenumber">57,62</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">360,362</context>
+        </context-group>
+        <target>Obbligatorio</target>
+
+      </trans-unit>
+      <trans-unit id="8012125356475148869" datatype="html">
+        <source>Show Detail</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/question-item.component.html</context>
+          <context context-type="linenumber">66,70</context>
+        </context-group>
+        <target>Mostra dettagli</target>
+      </trans-unit>
+      <trans-unit id="5697118500114691629" datatype="html">
+        <source>Allow Free Text</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/question-item.component.html</context>
+          <context context-type="linenumber">72,77</context>
+        </context-group>
+        <target>Consenti testo libero</target>
+      </trans-unit>
+      <trans-unit id="5930034474342533000" datatype="html">
+        <source>Add Answer</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/question-item.component.html</context>
+          <context context-type="linenumber">82,85</context>
+        </context-group>
+        <target>Aggiungi Risposta</target>
+
+      </trans-unit>
+      <trans-unit id="4669216542007588508" datatype="html">
+        <source>Answer</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/question-item.component.html</context>
+          <context context-type="linenumber">88,89</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/questionnaire/questionnaire.component.html</context>
+          <context context-type="linenumber">133,134</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/questionnaire/questionnaire.component.html</context>
+          <context context-type="linenumber">239,240</context>
+        </context-group>
+        <target>Risposta</target>
+
+      </trans-unit>
+      <trans-unit id="6988472977308079740" datatype="html">
+        <source>Answer text is required.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/question-item.component.html</context>
+          <context context-type="linenumber">93,95</context>
+        </context-group>
+        <target>Il testo della risposta è obbligatorio.</target>
+      </trans-unit>
+      <trans-unit id="6253781649838712131" datatype="html">
+        <source>Remove Answer</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/question-item.component.html</context>
+          <context context-type="linenumber">104,107</context>
+        </context-group>
+        <target>Rimuovi Risposta</target>
+
+      </trans-unit>
+      <trans-unit id="343700456908004306" datatype="html">
+        <source>Repeat this question</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/question-item.component.html</context>
+          <context context-type="linenumber">116,120</context>
+        </context-group>
+        <target>Ripeti questa domanda</target>
+      </trans-unit>
+      <trans-unit id="5421076199587087589" datatype="html">
+        <source>Times</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/question-item.component.html</context>
+          <context context-type="linenumber">122,123</context>
+        </context-group>
+        <target>Volte</target>
+      </trans-unit>
+      <trans-unit id="8552614602982501060" datatype="html">
+        <source>Times is required when repeat is enabled.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/question-item.component.html</context>
+          <context context-type="linenumber">126,128</context>
+        </context-group>
+        <target>Il numero di ripetizioni è obbligatorio quando la ripetizione è abilitata.</target>
+      </trans-unit>
+      <trans-unit id="1109081884864645246" datatype="html">
+        <source>Times must be at least 1.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/question-item.component.html</context>
+          <context context-type="linenumber">129,132</context>
+        </context-group>
+        <target>Il numero di ripetizioni deve essere almeno 1.</target>
+      </trans-unit>
+      <trans-unit id="4274650051878735587" datatype="html">
+        <source>Target (upstream question)</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/question-item.component.html</context>
+          <context context-type="linenumber">137,139</context>
+        </context-group>
+        <target>Target (domanda precedente)</target>
+      </trans-unit>
+      <trans-unit id="7268568988585389706" datatype="html">
+        <source>Target is required when dependency is enabled.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/question-item.component.html</context>
+          <context context-type="linenumber">147,150</context>
+        </context-group>
+        <target>Il target è obbligatorio quando la dipendenza è abilitata.</target>
+      </trans-unit>
+      <trans-unit id="88705615228719631" datatype="html">
+        <source>Dependant on Target&apos;s Value</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/question-item.component.html</context>
+          <context context-type="linenumber">154,158</context>
+        </context-group>
+        <target>Dipende dal valore del target</target>
+      </trans-unit>
+      <trans-unit id="720505416033760543" datatype="html">
+        <source>Needed Value</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/question-item.component.html</context>
+          <context context-type="linenumber">160,161</context>
+        </context-group>
+        <target>Valore richiesto</target>
+      </trans-unit>
+      <trans-unit id="6840791017770063804" datatype="html">
+        <source>Needed value is required when dependency is enabled.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/question-item.component.html</context>
+          <context context-type="linenumber">164,167</context>
+        </context-group>
+        <target>Il valore richiesto è obbligatorio quando la dipendenza è abilitata.</target>
+      </trans-unit>
+      <trans-unit id="276750517821315449" datatype="html">
+        <source>Add Sub-Question</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/question-item.component.html</context>
+          <context context-type="linenumber">178,181</context>
+        </context-group>
+        <target>Aggiungi sottodomanda</target>
+      </trans-unit>
+      <trans-unit id="4123051631755209197" datatype="html">
+        <source>Step #1: Questionnaires</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/questionnaire-step.component.html</context>
+          <context context-type="linenumber">6,7</context>
+        </context-group>
+        <target>Step #1: Questionari</target>
+
+      </trans-unit>
+      <trans-unit id="7276397203296382122" datatype="html">
+        <source>First, define all Questionnaires here</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/questionnaire-step.component.html</context>
+          <context context-type="linenumber">7,10</context>
+        </context-group>
+        <target>Definisci tutti i questionari qui</target>
+
+      </trans-unit>
+      <trans-unit id="4988713656062693611" datatype="html">
+        <source>Questionnaire</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/questionnaire-step.component.html</context>
+          <context context-type="linenumber">19,20</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/questionnaire/questionnaire.component.html</context>
+          <context context-type="linenumber">15,17</context>
+        </context-group>
+        <target>Questionario</target>
+
+      </trans-unit>
+      <trans-unit id="3025074829221121968" datatype="html">
+        <source>Position is required.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/questionnaire-step.component.html</context>
+          <context context-type="linenumber">90,92</context>
+        </context-group>
+        <target>La posizione è obbligatoria.</target>
+      </trans-unit>
+      <trans-unit id="1566365205918825818" datatype="html">
+        <source>Allow Back</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/questionnaire-step.component.html</context>
+          <context context-type="linenumber">107,109</context>
+        </context-group>
+        <target>Consenti Indietro</target>
+
+      </trans-unit>
+      <trans-unit id="5081962522961732453" datatype="html">
+        <source>Add Question</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/questionnaire-step.component.html</context>
+          <context context-type="linenumber">120,123</context>
+        </context-group>
+        <target>Aggiungi Domanda</target>
+
+      </trans-unit>
+      <trans-unit id="7261423764013404753" datatype="html">
+        <source>Label is required.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/questionnaire-step.component.html</context>
+          <context context-type="linenumber">158,159</context>
+        </context-group>
+        <target>L'etichetta è obbligatoria.</target>
+      </trans-unit>
+      <trans-unit id="6221844583762420614" datatype="html">
+        <source>Value is required.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/questionnaire-step.component.html</context>
+          <context context-type="linenumber">170,171</context>
+        </context-group>
+        <target>Il valore è obbligatorio.</target>
+      </trans-unit>
+      <trans-unit id="4434270945481296197" datatype="html">
+        <source>Remove Questionnaire</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/questionnaire-step.component.html</context>
+          <context context-type="linenumber">197,199</context>
+        </context-group>
+        <target>Rimuovi Questionario</target>
+
+      </trans-unit>
+      <trans-unit id="3220619949601212227" datatype="html">
+        <source>Add Questionnaire</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/questionnaire-step.component.html</context>
+          <context context-type="linenumber">206,210</context>
+        </context-group>
+        <target>Aggiungi Questionario</target>
+
+      </trans-unit>
+      <trans-unit id="5149047394850346512" datatype="html">
+        <source>Step #5: Search Engine Configuration</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/search-engine-step/search-engine-step.component.html</context>
+          <context context-type="linenumber">7,8</context>
+        </context-group>
+        <target>Step #5: Configurazione motore di ricerca</target>
+
+      </trans-unit>
+      <trans-unit id="8876148301101877244" datatype="html">
+        <source>Fifth, define the Search Engine Configuration here</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/search-engine-step/search-engine-step.component.html</context>
+          <context context-type="linenumber">8,10</context>
+        </context-group>
+        <target>Definisci la configurazione del motore di ricerca</target>
+
+      </trans-unit>
+      <trans-unit id="9155608366859514313" datatype="html">
+        <source>Source</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/search-engine-step/search-engine-step.component.html</context>
+          <context context-type="linenumber">18,19</context>
+        </context-group>
+        <target>Sorgente</target>
+
+      </trans-unit>
+      <trans-unit id="8860032900200541259" datatype="html">
+        <source>Add Domain To Filter</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/search-engine-step/search-engine-step.component.html</context>
+          <context context-type="linenumber">42,45</context>
+        </context-group>
+        <target>Aggiungi domini da filtrare</target>
+
+      </trans-unit>
+      <trans-unit id="966975180773840600" datatype="html">
+        <source>Domain</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/search-engine-step/search-engine-step.component.html</context>
+          <context context-type="linenumber">51,52</context>
+        </context-group>
+        <target>Dominio</target>
+
+      </trans-unit>
+      <trans-unit id="491930065780353303" datatype="html">
+        <source>Remove Domain</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/search-engine-step/search-engine-step.component.html</context>
+          <context context-type="linenumber">63,65</context>
+        </context-group>
+        <target>Rimuovi dominio</target>
+
+      </trans-unit>
+      <trans-unit id="116420468022287183" datatype="html">
+        <source>Step #8: Summary</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">3,4</context>
+        </context-group>
+        <target>Step #8: Riassunto</target>
+
+      </trans-unit>
+      <trans-unit id="3323839373061952082" datatype="html">
+        <source>Finally, check your results here</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">4,7</context>
+        </context-group>
+        <target>Controlla e verifica la tua configurazione</target>
+
+      </trans-unit>
+      <trans-unit id="5547301191128157808" datatype="html">
+        <source>Show JSON previews</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">17,21</context>
+        </context-group>
+        <target>Mostra anteprime JSON</target>
+      </trans-unit>
+      <trans-unit id="8203584005053193113" datatype="html">
+        <source>Step #1 - Questionnaires</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">25,26</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">166</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">168</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">221</context>
+        </context-group>
+        <target>Step #1 - Questionari</target>
+      </trans-unit>
+      <trans-unit id="3517550046701184661" datatype="html">
+        <source>Show less</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">30,32</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">47,49</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">64,66</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">81,83</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">98,100</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">115,117</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">132,134</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">149,151</context>
+        </context-group>
+        <target>Mostra meno</target>
+      </trans-unit>
+      <trans-unit id="7215101881367554791" datatype="html">
+        <source>Show more</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">32,35</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">49,52</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">66,69</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">83,86</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">100,103</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">117,120</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">134,137</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">151,154</context>
+        </context-group>
+        <target>Mostra di più</target>
+      </trans-unit>
+      <trans-unit id="3733901529385548458" datatype="html">
+        <source>Copy full</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">36,40</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">53,57</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">70,74</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">87,91</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">104,108</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">121,125</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">138,142</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">155,159</context>
+        </context-group>
+        <target>Copia tutto</target>
+      </trans-unit>
+      <trans-unit id="6498891472933137104" datatype="html">
+        <source>Step #2 - Dimensions</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">42,43</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">172</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">174</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">226</context>
+        </context-group>
+        <target>Step #2 - Dimensioni</target>
+      </trans-unit>
+      <trans-unit id="5182082999166031165" datatype="html">
+        <source>Step #3 - General Instructions</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">59,60</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">178</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">180</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">231</context>
+        </context-group>
+        <target>Step #3 - Istruzioni generali</target>
+      </trans-unit>
+      <trans-unit id="1343647015565769084" datatype="html">
+        <source>Step #4 - Evaluation Instructions</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">76,77</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">184</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">186</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">236</context>
+        </context-group>
+        <target>Step #4 - Istruzioni di valutazione</target>
+      </trans-unit>
+      <trans-unit id="1742213446903636661" datatype="html">
+        <source>Step #5 - Search Engine</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">93,94</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">190</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">192</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">241</context>
+        </context-group>
+        <target>Step #5 - Motore di ricerca</target>
+      </trans-unit>
+      <trans-unit id="401356839572808567" datatype="html">
+        <source>Step #6 - Task Settings</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">110,111</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">196</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">198</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">246</context>
+        </context-group>
+        <target>Step #6 - Impostazioni task</target>
+      </trans-unit>
+      <trans-unit id="4806084144774671902" datatype="html">
+        <source>Step #7 - Worker Checks</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">127,128</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">202</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">204</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">251</context>
+        </context-group>
+        <target>Step #7 - Controlli worker</target>
+      </trans-unit>
+      <trans-unit id="7418353230198579675" datatype="html">
+        <source>Hits Overview</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">144,145</context>
+        </context-group>
+        <target>Panoramica HIT</target>
+      </trans-unit>
+      <trans-unit id="958317956220132264" datatype="html">
+        <source>Validity Check</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">163,165</context>
+        </context-group>
+        <target>Controllo di validità</target>
+      </trans-unit>
+      <trans-unit id="3878543995923799007" datatype="html">
+        <source>valid</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">166,168</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">172,174</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">178,180</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">184,186</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">190,192</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">196,198</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">202,204</context>
+        </context-group>
+        <target>valido</target>
+
+      </trans-unit>
+      <trans-unit id="7640664565182744014" datatype="html">
+        <source>invalid</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">168,171</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">174,177</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">180,183</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">186,189</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">192,195</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">198,201</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">204,206</context>
+        </context-group>
+        <target>non valido</target>
+
+      </trans-unit>
+      <trans-unit id="4073306185878077677" datatype="html">
+        <source>Upload Path</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">208,211</context>
+        </context-group>
+        <target>Percorso di caricamento</target>
+      </trans-unit>
+      <trans-unit id="5200940735464873024" datatype="html">
+        <source>Upload Result</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">217,219</context>
+        </context-group>
+        <target>Esito upload</target>
+
+      </trans-unit>
+      <trans-unit id="499559862355067864" datatype="html">
+        <source>configuration uploaded at path:</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">221,222</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">226,227</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">231,232</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">236,237</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">241,242</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">246,247</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">251,252</context>
+        </context-group>
+        <target>configurazione caricata al path:</target>
+
+      </trans-unit>
+      <trans-unit id="6932865105766151309" datatype="html">
+        <source>Upload</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">269,273</context>
+        </context-group>
+        <target>Carica</target>
+
+      </trans-unit>
+      <trans-unit id="2740831890339580810" datatype="html">
+        <source>Start Over</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/summary-step/summary-step.component.html</context>
+          <context context-type="linenumber">275,279</context>
+        </context-group>
+        <target>Ricomincia</target>
+
+      </trans-unit>
+      <trans-unit id="6562452290225835535" datatype="html">
+        <source>Step #6: Task Settings</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">6,7</context>
+        </context-group>
+        <target>Step #6: Impostazioni task</target>
+
+      </trans-unit>
+      <trans-unit id="1081267083530735690" datatype="html">
+        <source>Sixth, define all Task Settings here</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">7,9</context>
+        </context-group>
+        <target>Definisci le impostazioni del task</target>
+
+      </trans-unit>
+      <trans-unit id="9059183582775395876" datatype="html">
+        <source>Modality</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">18,19</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">489,490</context>
+        </context-group>
+        <target>Modalità</target>
+
+      </trans-unit>
+      <trans-unit id="7500561252577573653" datatype="html">
+        <source>Allowed Tries</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">41,42</context>
+        </context-group>
+        <target>Tentativi consentiti</target>
+
+      </trans-unit>
+      <trans-unit id="3515244130117902444" datatype="html">
+        <source>Time Check Amount</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">48,49</context>
+        </context-group>
+        <target>Tempo a disposizione</target>
+
+      </trans-unit>
+      <trans-unit id="8263715337153607759" datatype="html">
+        <source>Time Assessment</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">63,64</context>
+        </context-group>
+        <target>Tempo totale per la valutazione (secondi)</target>
+
+      </trans-unit>
+      <trans-unit id="4179729186277279252" datatype="html">
+        <source>Logger</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">75,78</context>
+        </context-group>
+        <target>Abilita logger</target>
+
+      </trans-unit>
+      <trans-unit id="6945596645986319563" datatype="html">
+        <source>Logging server URL</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">80,81</context>
+        </context-group>
+        <target>URL per endpoint personalizzato</target>
+
+      </trans-unit>
+      <trans-unit id="9037534911513149290" datatype="html">
+        <source>events</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">95,97</context>
+        </context-group>
+        <target>eventi</target>
+
+      </trans-unit>
+      <trans-unit id="4733307402565258070" datatype="html">
+        <source>Documents</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">121,123</context>
+        </context-group>
+        <target>Elementi</target>
+
+      </trans-unit>
+      <trans-unit id="5576714314338611307" datatype="html">
+        <source>Select documents file</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">130,133</context>
+        </context-group>
+        <target>Seleziona file elementi</target>
+
+      </trans-unit>
+      <trans-unit id="689425319760942278" datatype="html">
+        <source>your_file.json</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">134,136</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">314,316</context>
+        </context-group>
+        <target>tuo_file.json</target>
+
+      </trans-unit>
+      <trans-unit id="3450462157552695102" datatype="html">
+        <source>invalid file</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">137,139</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">317,319</context>
+        </context-group>
+        <target>file invalido</target>
+
+      </trans-unit>
+      <trans-unit id="4817091336998962369" datatype="html">
+        <source>Filename: </source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">141,142</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">321,322</context>
+        </context-group>
+        <target>Nome file: </target>
+      </trans-unit>
+      <trans-unit id="7902177955490754397" datatype="html">
+        <source>, Documents detected: </source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">142,143</context>
+        </context-group>
+        <target>, Documenti rilevati: </target>
+      </trans-unit>
+      <trans-unit id="105001688073302373" datatype="html">
+        <source>, Filesize: </source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">143,145</context>
+        </context-group>
+        <target>, Dimensione file: </target>
+      </trans-unit>
+      <trans-unit id="5636754133018483309" datatype="html">
+        <source>Minimum documents repetitions in hits</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">170,171</context>
+        </context-group>
+        <target>Ripetizioni minime di ciascun elemento negli HITs</target>
+
+      </trans-unit>
+      <trans-unit id="5117826486913690742" datatype="html">
+        <source>Number of values: </source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">189,190</context>
+        </context-group>
+        <target>Numero di valori: </target>
+      </trans-unit>
+      <trans-unit id="3451412497616316425" datatype="html">
+        <source>Use as category</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">201,202</context>
+        </context-group>
+        <target>Usa come categoria</target>
+
+      </trans-unit>
+      <trans-unit id="7582153185675520556" datatype="html">
+        <source>Unbalanced attribute</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">205,207</context>
+        </context-group>
+        <target>Attributi non bilanciati</target>
+
+      </trans-unit>
+      <trans-unit id="3402872816061059684" datatype="html">
+        <source>Worker assignments</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">211,212</context>
+        </context-group>
+        <target>Assegnamenti a worker</target>
+
+      </trans-unit>
+      <trans-unit id="6709530232529932628" datatype="html">
+        <source>Check selection</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">230,232</context>
+        </context-group>
+        <target>Verifica selezione</target>
+
+      </trans-unit>
+      <trans-unit id="2423765069658425211" datatype="html">
+        <source>Reset selection</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">237,239</context>
+        </context-group>
+        <target>Reimposta selezione</target>
+
+      </trans-unit>
+      <trans-unit id="6673304188975395577" datatype="html">
+        <source>Error in the worker assignment typed values. Please, review your selection.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">245,247</context>
+        </context-group>
+        <target>Errore negli assegnamenti per worker. Per favore, controlla la tua selezione.</target>
+
+      </trans-unit>
+      <trans-unit id="4304172493592803012" datatype="html">
+        <source>Workers number</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">260,261</context>
+        </context-group>
+        <target>Numero worker</target>
+
+      </trans-unit>
+      <trans-unit id="8702327746051959978" datatype="html">
+        <source>Send request to the solver</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">274,276</context>
+        </context-group>
+        <target>Invia richiesta al solver</target>
+
+      </trans-unit>
+      <trans-unit id="5418677056851672352" datatype="html">
+        <source>Solver is offline</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">280,282</context>
+        </context-group>
+        <target>Solver offline</target>
+
+      </trans-unit>
+      <trans-unit id="5305179093869034066" datatype="html">
+        <source>Hits &amp; Attributes</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">301,303</context>
+        </context-group>
+        <target>HITs e Attributi</target>
+
+      </trans-unit>
+      <trans-unit id="4342816001787152961" datatype="html">
+        <source>Select Hits File</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">310,313</context>
+        </context-group>
+        <target>Seleziona file HITs</target>
+
+      </trans-unit>
+      <trans-unit id="551237366407301141" datatype="html">
+        <source>Hits detected: </source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">322,323</context>
+        </context-group>
+        <target>HIT rilevati: </target>
+      </trans-unit>
+      <trans-unit id="2825138054428417555" datatype="html">
+        <source>Filesize: </source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">323,325</context>
+        </context-group>
+        <target>Dimensione file: </target>
+      </trans-unit>
+      <trans-unit id="3884626826259330179" datatype="html">
+        <source>This JSON file does not contain any valid hit. Please, review your selection.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">333,335</context>
+        </context-group>
+        <target>questo file JSON non contiene HITs validi. Per favore, verifica.</target>
+
+      </trans-unit>
+      <trans-unit id="8461842260159597706" datatype="html">
+        <source>Show</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">352,355</context>
+        </context-group>
+        <target>Mostra</target>
+
+      </trans-unit>
+      <trans-unit id="7658375927478136371" datatype="html">
+        <source>Enable Annotations</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">356,359</context>
+        </context-group>
+        <target>Abilita annotazioni</target>
+
+      </trans-unit>
+      <trans-unit id="5060740185760713036" datatype="html">
+        <source>Annotator</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">372,375</context>
+        </context-group>
+        <target>Abilita annotazione</target>
+
+      </trans-unit>
+      <trans-unit id="5062748859416382894" datatype="html">
+        <source>Add Option</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">402,405</context>
+        </context-group>
+        <target>Aggiungi opzione</target>
+
+      </trans-unit>
+      <trans-unit id="1940795472694597040" datatype="html">
+        <source>Remove Option</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">437,439</context>
+        </context-group>
+        <target>Rimuovi opzione</target>
+
+      </trans-unit>
+      <trans-unit id="1460904851395753057" datatype="html">
+        <source>Countdown</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">454,457</context>
+        </context-group>
+        <target>Countdown</target>
+
+      </trans-unit>
+      <trans-unit id="8497528947328199741" datatype="html">
+        <source>Time</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">459,460</context>
+        </context-group>
+        <target>Tempo</target>
+
+      </trans-unit>
+      <trans-unit id="7779249123661446825" datatype="html">
+        <source>Behavior</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">467,468</context>
+        </context-group>
+        <target>Comportamento</target>
+
+      </trans-unit>
+      <trans-unit id="5059635034506051846" datatype="html">
+        <source>Additional Times</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">483,487</context>
+        </context-group>
+        <target>Aggiungi tempi</target>
+
+      </trans-unit>
+      <trans-unit id="1650073357556875190" datatype="html">
+        <source>Attribute</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">507,508</context>
+        </context-group>
+        <target>Per attributo</target>
+
+      </trans-unit>
+      <trans-unit id="3770720991666708134" datatype="html">
+        <source>Add Message</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">555,558</context>
+        </context-group>
+        <target>Aggiungi messaggio</target>
+
+      </trans-unit>
+      <trans-unit id="8066608938393600549" datatype="html">
+        <source>Message</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">567,568</context>
+        </context-group>
+        <target>Messaggio</target>
+
+      </trans-unit>
+      <trans-unit id="8166669873241190227" datatype="html">
+        <source>Remove Message</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">574,576</context>
+        </context-group>
+        <target>Rimuovi messaggio</target>
+
+      </trans-unit>
+      <trans-unit id="2011495320614787449" datatype="html">
+        <source>Step #7: Worker Checks</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/worker-checks-step/worker-checks-step.component.html</context>
+          <context context-type="linenumber">4,5</context>
+        </context-group>
+        <target>Step #7: Controlli Worker</target>
+
+      </trans-unit>
+      <trans-unit id="1714097541080670580" datatype="html">
+        <source>Seventh, define all Worker Checks here</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/worker-checks-step/worker-checks-step.component.html</context>
+          <context context-type="linenumber">5,8</context>
+        </context-group>
+        <target>Definisci i controlli relativi ai worker</target>
+
+      </trans-unit>
+      <trans-unit id="4251066041269971873" datatype="html">
+        <source>Enable Worker Blacklist</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/worker-checks-step/worker-checks-step.component.html</context>
+          <context context-type="linenumber">13,16</context>
+        </context-group>
+        <target>Abilita blacklist di worker</target>
+
+      </trans-unit>
+      <trans-unit id="3531698433472544727" datatype="html">
+        <source>Add the IDs to consider</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/worker-checks-step/worker-checks-step.component.html</context>
+          <context context-type="linenumber">18,21</context>
+        </context-group>
+        <target>Aggiungi gli ID da considerare</target>
+      </trans-unit>
+      <trans-unit id="2427678056925384564" datatype="html">
+        <source>Worker IDs Blacklisted</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/worker-checks-step/worker-checks-step.component.html</context>
+          <context context-type="linenumber">22,23</context>
+        </context-group>
+        <target>Worker IDs inseriti nella blacklist</target>
+
+      </trans-unit>
+      <trans-unit id="503445309622982213" datatype="html">
+        <source>cancel</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/worker-checks-step/worker-checks-step.component.html</context>
+          <context context-type="linenumber">27,29</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/worker-checks-step/worker-checks-step.component.html</context>
+          <context context-type="linenumber">51,53</context>
+        </context-group>
+        <target>cancella</target>
+
+      </trans-unit>
+      <trans-unit id="3838223265851401850" datatype="html">
+        <source>Use SPACE, comma, or Enter. Allowed: letters, numbers, “-”, “_”.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/worker-checks-step/worker-checks-step.component.html</context>
+          <context context-type="linenumber">38,42</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/worker-checks-step/worker-checks-step.component.html</context>
+          <context context-type="linenumber">62,66</context>
+        </context-group>
+        <target>Usa SPAZIO, virgola o Invio. Caratteri consentiti: lettere, numeri, “-”, “_”.</target>
+      </trans-unit>
+      <trans-unit id="7962896973844825027" datatype="html">
+        <source>Worker IDs Whitelisted</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/worker-checks-step/worker-checks-step.component.html</context>
+          <context context-type="linenumber">46,47</context>
+        </context-group>
+        <target>Worker IDs inseriti nella whitelist</target>
+
+      </trans-unit>
+      <trans-unit id="674501541309826733" datatype="html">
+        <source>Batches</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/worker-checks-step/worker-checks-step.component.html</context>
+          <context context-type="linenumber">69,71</context>
+        </context-group>
+        <target>Batches</target>
+
+      </trans-unit>
+      <trans-unit id="6252070156626006029" datatype="html">
+        <source>None</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/worker-checks-step/worker-checks-step.component.html</context>
+          <context context-type="linenumber">95,96</context>
+        </context-group>
+        <target>Nessuno</target>
+      </trans-unit>
+      <trans-unit id="8352962266652288744" datatype="html">
+        <source>Blacklist</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/worker-checks-step/worker-checks-step.component.html</context>
+          <context context-type="linenumber">96,97</context>
+        </context-group>
+        <target>Blacklist</target>
+      </trans-unit>
+      <trans-unit id="6847012349231440909" datatype="html">
+        <source>Whitelist</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/worker-checks-step/worker-checks-step.component.html</context>
+          <context context-type="linenumber">97,98</context>
+        </context-group>
+        <target>Whitelist</target>
+      </trans-unit>
+      <trans-unit id="1434327601231025030" datatype="html">
+        <source>Questionnaires</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator.component.html</context>
+          <context context-type="linenumber">6,7</context>
+        </context-group>
+        <target>Questionari</target>
+
+      </trans-unit>
+      <trans-unit id="3392114061661490939" datatype="html">
+        <source>Dimensions</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator.component.html</context>
+          <context context-type="linenumber">13,14</context>
+        </context-group>
+        <target>Dimensioni</target>
+
+      </trans-unit>
+      <trans-unit id="2614969312014982001" datatype="html">
+        <source>General Instructions</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator.component.html</context>
+          <context context-type="linenumber">21,23</context>
+        </context-group>
+        <target>Istruzioni Generali</target>
+
+      </trans-unit>
+      <trans-unit id="5848096719983606890" datatype="html">
+        <source>Evaluation Instructions</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator.component.html</context>
+          <context context-type="linenumber">31,33</context>
+        </context-group>
+        <target>Istruzioni di Valutazione</target>
+
+      </trans-unit>
+      <trans-unit id="7806834865188289592" datatype="html">
+        <source>Search Engine</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator.component.html</context>
+          <context context-type="linenumber">41,42</context>
+        </context-group>
+        <target>Motore di Ricerca</target>
+
+      </trans-unit>
+      <trans-unit id="646242993248357589" datatype="html">
+        <source>Task Settings</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator.component.html</context>
+          <context context-type="linenumber">47,49</context>
+        </context-group>
+        <target>Impostazioni Task</target>
+
+      </trans-unit>
+      <trans-unit id="1566689185435576775" datatype="html">
+        <source>Worker Checks</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator.component.html</context>
+          <context context-type="linenumber">57,59</context>
+        </context-group>
+        <target>Controlli Worker</target>
+
+      </trans-unit>
+      <trans-unit id="4739818603756173797" datatype="html">
+        <source>Summary</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator.component.html</context>
+          <context context-type="linenumber">68,70</context>
+        </context-group>
+        <target>Riassunto</target>
+
+      </trans-unit>
+      <trans-unit id="6419461358763545429" datatype="html">
+        <source>Initialization</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator.component.html</context>
+          <context context-type="linenumber">90,91</context>
+        </context-group>
+        <target>Inizializzazione</target>
+
+      </trans-unit>
+      <trans-unit id="5896623720033494810" datatype="html">
+        <source>in progress...</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator.component.html</context>
+          <context context-type="linenumber">91,93</context>
+        </context-group>
+        <target>elaborando...</target>
+
+      </trans-unit>
+      <trans-unit id="5834780181397311898" datatype="html">
+        <source>Clone</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator.component.html</context>
+          <context context-type="linenumber">103,104</context>
+        </context-group>
+        <target>Clona</target>
+
+      </trans-unit>
+      <trans-unit id="3511006219048535813" datatype="html">
+        <source>a deployed batch</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator.component.html</context>
+          <context context-type="linenumber">104,106</context>
+        </context-group>
+        <target>una batch dispiegata</target>
+
+      </trans-unit>
+      <trans-unit id="3674275371141891328" datatype="html">
+        <source>Select configuration</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator.component.html</context>
+          <context context-type="linenumber">113,115</context>
+        </context-group>
+        <target>Seleziona configurazione</target>
+
+      </trans-unit>
+      <trans-unit id="1648124095989306905" datatype="html">
+        <source>whitelist</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator.component.html</context>
+          <context context-type="linenumber">125,127</context>
+        </context-group>
+        <target>whitelist</target>
+      </trans-unit>
+      <trans-unit id="6337666564238912305" datatype="html">
+        <source>blacklist</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator.component.html</context>
+          <context context-type="linenumber">128,130</context>
+        </context-group>
+        <target>blacklist</target>
+      </trans-unit>
+      <trans-unit id="2550433604205835731" datatype="html">
+        <source>No other batches detected</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator.component.html</context>
+          <context context-type="linenumber">138,142</context>
+        </context-group>
+        <target>Nessuna batch individuata</target>
+
+      </trans-unit>
+      <trans-unit id="8700121026680200191" datatype="html">
+        <source>Clear</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator.component.html</context>
+          <context context-type="linenumber">143,148</context>
+        </context-group>
+        <target>Pulisci</target>
+
+      </trans-unit>
+      <trans-unit id="89478727615429357" datatype="html">
+        <source>TO BE IMPLEMENTED</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/document/dimension/dimension.component.html</context>
+          <context context-type="linenumber">281,283</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/document/dimension/dimension.component.html</context>
+          <context context-type="linenumber">591,593</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/document/dimension/dimension.component.html</context>
+          <context context-type="linenumber">629,632</context>
+        </context-group>
+        <target>DA IMPLEMENTARE</target>
+
+      </trans-unit>
+      <trans-unit id="2501969335659826225" datatype="html">
+        <source>This field is required</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/document/dimension/dimension.component.html</context>
+          <context context-type="linenumber">417,419</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/document/dimension/dimension.component.html</context>
+          <context context-type="linenumber">518,519</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/document/dimension/dimension.component.html</context>
+          <context context-type="linenumber">546,547</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/document/dimension/dimension.component.html</context>
+          <context context-type="linenumber">567,568</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/document/dimension/justification-field/justification-field.component.html</context>
+          <context context-type="linenumber">15,17</context>
+        </context-group>
+        <target>Questo campo è obbligatorio</target>
+
+      </trans-unit>
+      <trans-unit id="4031024577866702871" datatype="html">
+        <source>Selected value:</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/document/dimension/dimension.component.html</context>
+          <context context-type="linenumber">530,531</context>
+        </context-group>
+        <target>Valore selezionato:</target>
+      </trans-unit>
+      <trans-unit id="4615532265152928593" datatype="html">
+        <source>Value has to be a number (whole or decimal)</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/document/dimension/dimension.component.html</context>
+          <context context-type="linenumber">572,573</context>
+        </context-group>
+        <target>Il valore deve essere un numero (intero o decimale)</target>
+      </trans-unit>
+      <trans-unit id="1562688993835603171" datatype="html">
+        <source>Numbers must use dot as decimal separator</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/document/dimension/dimension.component.html</context>
+          <context context-type="linenumber">577,578</context>
+        </context-group>
+        <target>Usa il punto come separatore decimale</target>
+      </trans-unit>
+      <trans-unit id="7304853325347784778" datatype="html">
+        <source>Value has to be greater than</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/document/dimension/dimension.component.html</context>
+          <context context-type="linenumber">582,583</context>
+        </context-group>
+        <target>Il valore deve essere maggiore di</target>
+      </trans-unit>
+      <trans-unit id="8365912817231201540" datatype="html">
+        <source>This justification must have at least <x id="INTERPOLATION" equiv-text="{{ minWords }}"/> words.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/document/dimension/justification-field/justification-field.component.html</context>
+          <context context-type="linenumber">19,20</context>
+        </context-group>
+        <target>Questa giustificazione deve contenere almeno <x id="INTERPOLATION" equiv-text="{{ minWords }}" /> parole.</target>
+      </trans-unit>
+      <trans-unit id="3601152791418301380" datatype="html">
+        <source>You cannot use the selected search-engine URL as part of the justification.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/document/dimension/justification-field/justification-field.component.html</context>
+          <context context-type="linenumber">24,28</context>
+        </context-group>
+        <target>Non puoi usare l'URL selezionato nel motore di ricerca come parte della giustificazione.</target>
+      </trans-unit>
+      <trans-unit id="1473635030596766447" datatype="html">
+        <source>words</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/document/dimension/justification-field/justification-field.component.html</context>
+          <context context-type="linenumber">34,37</context>
+        </context-group>
+        <target>parole</target>
+
+      </trans-unit>
+      <trans-unit id="4525657056381194757" datatype="html">
+        <source>This is a summary of the document: <x id="START_TAG_STRONG" ctype="x-strong" equiv-text="&lt;strong&gt;"/><x id="INTERPOLATION" equiv-text="{{ this.preRetrievedResult.pageName }}"/><x id="CLOSE_TAG_STRONG" ctype="x-strong" equiv-text="&lt;/strong&gt;"/></source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/document/dimension/search-engine/pre-retrieved-result-summary/pre-retrieved-result-summary.component.html</context>
+          <context context-type="linenumber">16,17</context>
+        </context-group>
+        <target>Questo è un riassunto del documento: <x id="START_TAG_STRONG" ctype="x-strong" equiv-text="&lt;strong&gt;" /><x id="INTERPOLATION" equiv-text="{{ this.preRetrievedResult.pageName }}" /><x id="CLOSE_TAG_STRONG" ctype="x-strong" equiv-text="&lt;/strong&gt;" /></target>
+      </trans-unit>
+      <trans-unit id="7819314041543176992" datatype="html">
+        <source>Close</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/document/dimension/search-engine/pre-retrieved-result-summary/pre-retrieved-result-summary.component.html</context>
+          <context context-type="linenumber">24,27</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/instructions/instructions-dialog.component.html</context>
+          <context context-type="linenumber">17,21</context>
+        </context-group>
+        <target>Chiudi</target>
+
+      </trans-unit>
+      <trans-unit id="239235910681747328" datatype="html">
+        <source>Insert your query</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/document/dimension/search-engine/search-engine-body/search-engine-body.component.html</context>
+          <context context-type="linenumber">11,12</context>
+        </context-group>
+        <target>Inserisci la tua query</target>
+
+      </trans-unit>
+      <trans-unit id="4580988005648117665" datatype="html">
+        <source>Search</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/document/dimension/search-engine/search-engine-body/search-engine-body.component.html</context>
+          <context context-type="linenumber">21,25</context>
+        </context-group>
+        <target>
+                    Cerca
+                </target>
+
+      </trans-unit>
+      <trans-unit id="3127557592726752513" datatype="html">
+        <source><x id="INTERPOLATION" equiv-text="{{ estimatedMatches | number }}"/> estimated matches found</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/document/dimension/search-engine/search-engine-body/search-engine-body.component.html</context>
+          <context context-type="linenumber">29</context>
+        </context-group>
+        <target>Trovate circa <x id="INTERPOLATION" equiv-text="{{ estimatedMatches | number }}" /> corrispondenze</target>
+      </trans-unit>
+      <trans-unit id="7075187724913723182" datatype="html">
+        <source><x id="INTERPOLATION" equiv-text="{{ estimatedMatches | number }}"/> matches found</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/document/dimension/search-engine/search-engine-body/search-engine-body.component.html</context>
+          <context context-type="linenumber">54</context>
+        </context-group>
+        <target>Trovate <x id="INTERPOLATION" equiv-text="{{ estimatedMatches | number }}" /> corrispondenze</target>
+      </trans-unit>
+      <trans-unit id="1809784245937302829" datatype="html">
+        <source>Please select (or copy &amp; paste) one of the URLs shown above.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/document/dimension/search-engine/search-engine.component.html</context>
+          <context context-type="linenumber">43,45</context>
+        </context-group>
+        <target>Per favore selezione (o copia/incolla) una delle URLs mostrate sopra.</target>
+
+      </trans-unit>
+      <trans-unit id="8453116875470014853" datatype="html">
+        <source><x id="INTERPOLATION" equiv-text="{{ task.documents[documentIndex].params[&apos;task_type&apos;] }}"/> Task Failed:</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/document/document.component.html</context>
+          <context context-type="linenumber">10,11</context>
+        </context-group>
+        <target>Task <x id="INTERPOLATION" equiv-text="{{ task.documents[documentIndex].params['task_type'] }}" /> non riuscito:</target>
+      </trans-unit>
+      <trans-unit id="187187500641108332" datatype="html">
+        <source><x id="INTERPOLATION" equiv-text="{{ task.showMessageFailGoldCheck[documentIndex] }}"/></source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/document/document.component.html</context>
+          <context context-type="linenumber">14,15</context>
+        </context-group>
+        <target><x id="INTERPOLATION" equiv-text="{{ task.showMessageFailGoldCheck[documentIndex] }}" /></target>
+      </trans-unit>
+      <trans-unit id="65984904390749158" datatype="html">
+        <source>Finish</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/document/document.component.html</context>
+          <context context-type="linenumber">170,173</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/questionnaire/questionnaire.component.html</context>
+          <context context-type="linenumber">315,317</context>
+        </context-group>
+        <target>Concludi</target>
+
+      </trans-unit>
+      <trans-unit id="2960086197954522042" datatype="html">
+        <source>The content has been hidden as the time expired.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/document/elements/annotator-options/annotator-options.component.html</context>
+          <context context-type="linenumber">10,15</context>
+        </context-group>
+        <target>Il contenuto è stato nascosto perché il tempo è scaduto.</target>
+      </trans-unit>
+      <trans-unit id="6249401204310506114" datatype="html">
+        <source>Annotation</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/document/elements/annotator-options/annotator-options.component.html</context>
+          <context context-type="linenumber">105,106</context>
+        </context-group>
+        <target>Annotazione</target>
+
+      </trans-unit>
+      <trans-unit id="3193976279273491157" datatype="html">
+        <source>Actions</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/document/elements/annotator-options/annotator-options.component.html</context>
+          <context context-type="linenumber">106,108</context>
+        </context-group>
+        <target>Azioni</target>
+
+      </trans-unit>
+      <trans-unit id="7022070615528435141" datatype="html">
+        <source>Delete</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/document/elements/annotator-options/annotator-options.component.html</context>
+          <context context-type="linenumber">116,118</context>
+        </context-group>
+        <target>Cancella</target>
+
+      </trans-unit>
+      <trans-unit id="7360204594547844824" datatype="html">
+        <source>Select the most appropriate element</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/document/elements/element-pairwise/element-pairwise.component.html</context>
+          <context context-type="linenumber">5,7</context>
+        </context-group>
+        <target>Seleziona l'elemento più appropriato</target>
+      </trans-unit>
+      <trans-unit id="7859335313063788023" datatype="html">
+        <source>Element <x id="INTERPOLATION" equiv-text="{{ [&apos;A&apos;, &apos;B&apos;][j] || (j + 1) }}"/></source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/document/elements/element-pairwise/element-pairwise.component.html</context>
+          <context context-type="linenumber">28,29</context>
+        </context-group>
+        <target>Elemento <x id="INTERPOLATION" equiv-text="{{ ['A', 'B'][j] || (j + 1) }}" /></target>
+      </trans-unit>
+      <trans-unit id="6803056193771418896" datatype="html">
+        <source> Click to play or pause the video </source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/document/elements/element-pointwise/document-video/document-video.component.html</context>
+          <context context-type="linenumber">51,55</context>
+        </context-group>
+        <target> Fai clic per avviare o mettere in pausa il video </target>
+      </trans-unit>
+      <trans-unit id="2322424187536273509" datatype="html">
+        <source> The content has been hidden as the time expired. </source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/document/elements/element-pointwise/element-pointwise.component.html</context>
+          <context context-type="linenumber">41,46</context>
+        </context-group>
+        <target> Il contenuto è stato nascosto perché il tempo è scaduto. </target>
+      </trans-unit>
+      <trans-unit id="9184701421352205119" datatype="html">
+        <source>Continue Your Assessment</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/document/elements/element-pointwise/element-pointwise.component.html</context>
+          <context context-type="linenumber">137,140</context>
+        </context-group>
+        <target>Continua la valutazione</target>
+      </trans-unit>
+      <trans-unit id="2021591843055240526" datatype="html">
+        <source>Show Instructions</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/instructions/instructions-dialog.component.html</context>
+          <context context-type="linenumber">3,6</context>
+        </context-group>
+        <target>Mostra Istruzioni</target>
+
+      </trans-unit>
+      <trans-unit id="8725533507294904464" datatype="html">
+        <source>NO RETAKES</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/instructions/instructions-dialog.component.html</context>
+          <context context-type="linenumber">6,10</context>
+        </context-group>
+        <target>NESSUN TENTATIVI AGGIUNTIVO</target>
+
+      </trans-unit>
+      <trans-unit id="1283548394844963689" datatype="html">
+        <source>Connection Issue</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">7,9</context>
+        </context-group>
+        <target>Problema di connessione</target>
+      </trans-unit>
+      <trans-unit id="8501042621582667984" datatype="html">
+        <source>Submission Successful</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">10,12</context>
+        </context-group>
+        <target>Esperimento Completato</target>
+
+      </trans-unit>
+      <trans-unit id="2816273689838473139" datatype="html">
+        <source>Submission Already Completed</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">13,15</context>
+        </context-group>
+        <target>Lavoro già completato</target>
+
+      </trans-unit>
+      <trans-unit id="9134954840538652619" datatype="html">
+        <source>Submission Failed</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">16,18</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">19,21</context>
+        </context-group>
+        <target>Invio fallito</target>
+
+      </trans-unit>
+      <trans-unit id="5990985542460014971" datatype="html">
+        <source>Task Overbooked</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">22,24</context>
+        </context-group>
+        <target>Overbooking del task</target>
+      </trans-unit>
+      <trans-unit id="7568796221546415686" datatype="html">
+        <source>Time Expired</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">25,27</context>
+        </context-group>
+        <target>Tempo Scaduto</target>
+
+      </trans-unit>
+      <trans-unit id="211336218919169179" datatype="html">
+        <source>Task Completed</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">28,30</context>
+        </context-group>
+        <target>Esperimento completato</target>
+
+      </trans-unit>
+      <trans-unit id="9081463435738465430" datatype="html">
+        <source>Blocked</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">31,33</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">34,36</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">37,39</context>
+        </context-group>
+        <target>Bloccato</target>
+      </trans-unit>
+      <trans-unit id="2265927908075032710" datatype="html">
+        <source>Not Eligible</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">40,42</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">43,46</context>
+        </context-group>
+        <target>Non idoneo</target>
+      </trans-unit>
+      <trans-unit id="6864734161501967721" datatype="html">
+        <source>Unknown Issue</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">46,51</context>
+        </context-group>
+        <target>Problema sconosciuto</target>
+
+      </trans-unit>
+      <trans-unit id="2287228661051462235" datatype="html">
+        <source>There appears to be a connectivity error between your device and our server. Please report the issue including the status code below and wait for further instructions.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">60,63</context>
+        </context-group>
+        <target>Sembra esserci un problema di connessione tra il tuo dispositivo e il nostro server. Segnala il problema includendo il codice di stato qui sotto e attendi ulteriori istruzioni.</target>
+      </trans-unit>
+      <trans-unit id="5178360509984505495" datatype="html">
+        <source>Your submission was received successfully.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">65,68</context>
+        </context-group>
+        <target>Il tuo invio è stato ricevuto correttamente.</target>
+      </trans-unit>
+      <trans-unit id="2543566164841343958" datatype="html">
+        <source>The task started on </source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">70,71</context>
+        </context-group>
+        <target>Il task è iniziato il </target>
+      </trans-unit>
+      <trans-unit id="5068414438647338029" datatype="html">
+        <source> and was completed on </source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">72,73</context>
+        </context-group>
+        <target> ed è stato completato il </target>
+      </trans-unit>
+      <trans-unit id="7686417481171360424" datatype="html">
+        <source>Only one submission per worker is allowed. Payment will be processed shortly. If not already, you can still finalize your submission on the platform.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">74,77</context>
+        </context-group>
+        <target>È consentito un solo invio per worker. Il pagamento verrà elaborato a breve. Se non l'hai già fatto, puoi ancora completare la procedura sulla piattaforma.</target>
+      </trans-unit>
+      <trans-unit id="7254234350063233182" datatype="html">
+        <source>Your responses did not pass one or more quality checks. You still have </source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">79,81</context>
+        </context-group>
+        <target>Le tue risposte non hanno superato uno o più controlli di qualità. Ti restano ancora </target>
+      </trans-unit>
+      <trans-unit id="5779536608158200469" datatype="html">
+        <source> attempt(s) available. Reset the task to try again.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">81,84</context>
+        </context-group>
+        <target> possibilità di riprovare. Reimposta il task per tentare di nuovo.</target>
+      </trans-unit>
+      <trans-unit id="7456506851401237138" datatype="html">
+        <source>Your responses did not meet the required quality. Please return this assignment. Thank you for your time, and feel free to join future tasks.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">86,89</context>
+        </context-group>
+        <target>Le tue risposte non hanno raggiunto il livello di qualità richiesto. Restituisci l'assegnazione. Grazie per il tempo dedicato; puoi partecipare ai prossimi task.</target>
+      </trans-unit>
+      <trans-unit id="5209996270536333131" datatype="html">
+        <source>All tasks are currently assigned. A worker still has time to finish. Please check back after the nearest expiry:</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">91,92</context>
+        </context-group>
+        <target>Tutti i task sono attualmente assegnati. Un worker ha ancora tempo per completarne uno. Riprova dopo la scadenza più vicina:</target>
+      </trans-unit>
+      <trans-unit id="5017250945089920087" datatype="html">
+        <source>The allotted time expired on </source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">97,98</context>
+        </context-group>
+        <target>Il tempo a disposizione è scaduto il </target>
+      </trans-unit>
+      <trans-unit id="2550961520018383465" datatype="html">
+        <source>The assignment has been reassigned. Please return the assignment on the original platform.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">99,102</context>
+        </context-group>
+        <target>L'assegnazione è stata riassegnata. Restituiscila sulla piattaforma originale.</target>
+      </trans-unit>
+      <trans-unit id="4706945497694003714" datatype="html">
+        <source>All tasks were completed by other workers and the platform over-recruited. Please return the task to the original platform. We apologize for the inconvenience.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">105,108</context>
+        </context-group>
+        <target>Tutti i task sono stati completati da altri worker e la piattaforma ha reclutato più persone del necessario. Restituisci il task sulla piattaforma originale. Ci scusiamo per l'inconveniente.</target>
+      </trans-unit>
+      <trans-unit id="8639937445503982005" datatype="html">
+        <source>This task can be completed only once and cannot be reopened if the browser tab is closed. Please return the assignment on the original platform.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">110,113</context>
+        </context-group>
+        <target>Questo task può essere completato una sola volta e non può essere riaperto se chiudi la scheda del browser. Restituisci l'assegnazione sulla piattaforma originale.</target>
+      </trans-unit>
+      <trans-unit id="92126239063469152" datatype="html">
+        <source>You cannot participate again in this task. Please return the assignment on the original platform.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">115,119</context>
+        </context-group>
+        <target>Non puoi partecipare nuovamente a questo task. Restituisci l'assegnazione sulla piattaforma originale.</target>
+      </trans-unit>
+      <trans-unit id="525863714690860348" datatype="html">
+        <source>You have participated previously and we are recruiting only new workers. Please return the assignment on the original platform.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">122,126</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">129,132</context>
+        </context-group>
+        <target>Hai già partecipato e stiamo reclutando solo nuovi worker. Restituisci l'assegnazione sulla piattaforma originale.</target>
+      </trans-unit>
+      <trans-unit id="5983145305263220649" datatype="html">
+        <source>An unexpected issue occurred. Please report it and include the status code below.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">134,138</context>
+        </context-group>
+        <target>Si è verificato un problema inatteso. Segnalalo includendo il codice di stato qui sotto.</target>
+      </trans-unit>
+      <trans-unit id="2662644497259948010" datatype="html">
+        <source>Comment</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">144,145</context>
+        </context-group>
+        <target>Commento</target>
+
+      </trans-unit>
+      <trans-unit id="7413360526228696765" datatype="html">
+        <source>You may leave a single comment to help us improve the task.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">147,150</context>
+        </context-group>
+        <target>Puoi lasciare un solo commento per aiutarci a migliorare il task.</target>
+      </trans-unit>
+      <trans-unit id="4286150394084260636" datatype="html">
+        <source>Please write at least <x id="INTERPOLATION" equiv-text="{{ wordsRequired }}"/> words.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">163,164</context>
+        </context-group>
+        <target>Scrivi almeno <x id="INTERPOLATION" equiv-text="{{ wordsRequired }}" /> parole.</target>
+      </trans-unit>
+      <trans-unit id="6490688569532630280" datatype="html">
+        <source>Send</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">177,180</context>
+        </context-group>
+        <target>Invia</target>
+
+      </trans-unit>
+      <trans-unit id="2643704698877661121" datatype="html">
+        <source>Thank you.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">181,184</context>
+        </context-group>
+        <target>Grazie.</target>
+      </trans-unit>
+      <trans-unit id="8028661480644603872" datatype="html">
+        <source>Submission Instructions</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">191,192</context>
+        </context-group>
+        <target>Istruzioni</target>
+
+      </trans-unit>
+      <trans-unit id="1423993336782858649" datatype="html">
+        <source>Copy the output token below and paste it on the platform to complete your work.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">198,200</context>
+        </context-group>
+        <target>Copia il token di output qui sotto e incollalo sulla piattaforma per completare il lavoro.</target>
+      </trans-unit>
+      <trans-unit id="8761241917926247403" datatype="html">
+        <source>Copy the tokens below and paste them on the platform to complete your work.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">204,205</context>
+        </context-group>
+        <target>Copia i token qui sotto e incollali sulla piattaforma per completare il lavoro.</target>
+      </trans-unit>
+      <trans-unit id="9125457904020780359" datatype="html">
+        <source>Token Input:</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">205,206</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">222,223</context>
+        </context-group>
+        <target>Token di input:</target>
+      </trans-unit>
+      <trans-unit id="1054446004751450141" datatype="html">
+        <source>Token Output:</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">206,208</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">223,225</context>
+        </context-group>
+        <target>Token di output:</target>
+      </trans-unit>
+      <trans-unit id="5994810149559817188" datatype="html">
+        <source>Use the button below to be redirected to Prolific and complete your submission.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">211,213</context>
+        </context-group>
+        <target>Usa il pulsante qui sotto per andare su Prolific e completare l'invio.</target>
+      </trans-unit>
+      <trans-unit id="8384225360105280028" datatype="html">
+        <source>Complete</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">215,218</context>
+        </context-group>
+        <target>Completa</target>
+
+      </trans-unit>
+      <trans-unit id="4231057860112520698" datatype="html">
+        <source>This task was not published on a platform. Please copy and keep your tokens.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">221,222</context>
+        </context-group>
+        <target>Questo task non è stato pubblicato su una piattaforma. Copia e conserva i tuoi token.</target>
+      </trans-unit>
+      <trans-unit id="2769060751172681531" datatype="html">
+        <source>Task Reset</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">233,234</context>
+        </context-group>
+        <target>Reimposta</target>
+
+      </trans-unit>
+      <trans-unit id="5431558626998116735" datatype="html">
+        <source>Click the button to reset your current submission. Your previous inputs will be preserved.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">236,239</context>
+        </context-group>
+        <target>Fai clic sul pulsante per reimpostare l'invio corrente. Le risposte precedenti saranno conservate.</target>
+      </trans-unit>
+      <trans-unit id="7808756054397155068" datatype="html">
+        <source>Reset</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">245,248</context>
+        </context-group>
+        <target>Reimposta</target>
+      </trans-unit>
+      <trans-unit id="5332616318662045347" datatype="html">
+        <source>Additional Messages</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">254,255</context>
+        </context-group>
+        <target>Messaggi aggiuntivi</target>
+
+      </trans-unit>
+      <trans-unit id="5232612337793700634" datatype="html">
+        <source>Status Code</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">266,267</context>
+        </context-group>
+        <target>Codice di stato</target>
+
+      </trans-unit>
+      <trans-unit id="4884554818805247641" datatype="html">
+        <source>If you contact support, include this status code:</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/outcome/outcome-section.component.html</context>
+          <context context-type="linenumber">270,272</context>
+        </context-group>
+        <target>Se contatti l'assistenza, includi questo codice di stato:</target>
+      </trans-unit>
+      <trans-unit id="8721403858474879461" datatype="html">
+        <source>Please select an option.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/questionnaire/questionnaire.component.html</context>
+          <context context-type="linenumber">60,62</context>
+        </context-group>
+        <target>Seleziona un'opzione.</target>
+      </trans-unit>
+      <trans-unit id="1417693714872528491" datatype="html">
+        <source>This field is required.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/questionnaire/questionnaire.component.html</context>
+          <context context-type="linenumber">78,80</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/questionnaire/questionnaire.component.html</context>
+          <context context-type="linenumber">138,140</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/questionnaire/questionnaire.component.html</context>
+          <context context-type="linenumber">151,153</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/questionnaire/questionnaire.component.html</context>
+          <context context-type="linenumber">243,245</context>
+        </context-group>
+        <target>Questo campo è obbligatorio.</target>
+      </trans-unit>
+      <trans-unit id="6274296642892327080" datatype="html">
+        <source>Enter a value between</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/questionnaire/questionnaire.component.html</context>
+          <context context-type="linenumber">82,83</context>
+        </context-group>
+        <target>Inserisci un valore compreso tra</target>
+      </trans-unit>
+      <trans-unit id="3929281485914893910" datatype="html">
+        <source>and</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/questionnaire/questionnaire.component.html</context>
+          <context context-type="linenumber">84,85</context>
+        </context-group>
+        <target>e</target>
+      </trans-unit>
+      <trans-unit id="8575895917807110034" datatype="html">
+        <source>Selected:</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/questionnaire/questionnaire.component.html</context>
+          <context context-type="linenumber">104,105</context>
+        </context-group>
+        <target>Selezionato:</target>
+      </trans-unit>
+      <trans-unit id="8830513578990203175" datatype="html">
+        <source>Please select at least one option.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/questionnaire/questionnaire.component.html</context>
+          <context context-type="linenumber">110,112</context>
+        </context-group>
+        <target>Seleziona almeno un'opzione.</target>
+      </trans-unit>
+      <trans-unit id="405107897543070418" datatype="html">
+        <source>Please select a value.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/questionnaire/questionnaire.component.html</context>
+          <context context-type="linenumber">125,127</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/questionnaire/questionnaire.component.html</context>
+          <context context-type="linenumber">279,281</context>
+        </context-group>
+        <target>Seleziona un valore.</target>
+      </trans-unit>
+      <trans-unit id="4768749765465246664" datatype="html">
+        <source>Email</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/questionnaire/questionnaire.component.html</context>
+          <context context-type="linenumber">146,147</context>
+        </context-group>
+        <target>Email</target>
+      </trans-unit>
+      <trans-unit id="2446227100022235850" datatype="html">
+        <source>Please enter a valid email address.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/questionnaire/questionnaire.component.html</context>
+          <context context-type="linenumber">154,156</context>
+        </context-group>
+        <target>Inserisci un indirizzo email valido.</target>
+      </trans-unit>
+      <trans-unit id="8693603235657020323" datatype="html">
+        <source>Other</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/questionnaire/questionnaire.component.html</context>
+          <context context-type="linenumber">165,166</context>
+        </context-group>
+        <target>Altro</target>
+
+      </trans-unit>
+      <trans-unit id="5162686434580248853" datatype="html">
+        <source>Start</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/skeleton.component.html</context>
+          <context context-type="linenumber">46,48</context>
+        </context-group>
+        <target>Inizia</target>
+
       </trans-unit>
     </body>
   </file>
