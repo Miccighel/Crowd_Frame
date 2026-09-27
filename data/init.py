@@ -1693,9 +1693,12 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
         serialize_json(folder_aws_generated_path, f"queue_{queue_name}.json", queue)
 
         # Enable individual SQS failures before publishing updated Lambda code.
-        source_mappings = lambda_client.list_event_source_mappings(
-            EventSourceArn=queue['Attributes']['QueueArn'], FunctionName=function_name
-        )['EventSourceMappings']
+        try:
+            source_mappings = lambda_client.list_event_source_mappings(
+                EventSourceArn=queue['Attributes']['QueueArn'], FunctionName=function_name
+            )['EventSourceMappings']
+        except lambda_client.exceptions.ResourceNotFoundException:
+            source_mappings = []
         for mapping in source_mappings:
             if mapping.get('FunctionResponseTypes', []) != ['ReportBatchItemFailures']:
                 lambda_client.update_event_source_mapping(
