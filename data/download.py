@@ -177,6 +177,13 @@ os.makedirs(folder_result_path, exist_ok=True)
 os.makedirs(models_path, exist_ok=True)
 os.makedirs(resources_path, exist_ok=True)
 os.makedirs(data_path, exist_ok=True)
+refresh_logs = False
+if os.path.exists(df_log_path):
+    with open(df_log_path, newline='') as file:
+        log_columns_existing = next(csv.reader(file), [])
+    refresh_logs = any(column not in log_columns_existing for column in ['event_id', 'write_attempt', 'last_processed_time'])
+    if refresh_logs and batch_prefix:
+        raise RuntimeError('Set batch_prefix to an empty value to update the task-wide logs cache.')
 if enable_crawling:
     os.makedirs(crawling_path, exist_ok=True)
     os.makedirs(crawling_path_source, exist_ok=True)
@@ -627,6 +634,61 @@ for table_acl in task_acl_tables:
                 worker_user_agents_batches[worker_id][user_agent].append(batch_name)
 console.print(f"Unique worker identifiers found: [green]{len(worker_identifiers)}")
 
+if not refresh_logs:
+    for worker_id in worker_identifiers:
+        worker_snapshot_path = f"result/{task_name}/Data/{worker_id}.json"
+        if os.path.exists(worker_snapshot_path):
+            worker_snapshot = read_json(worker_snapshot_path)
+            if any(
+                any(column not in log for column in ['event_id', 'write_attempt', 'last_processed_time'])
+                for snapshot in worker_snapshot if snapshot.get('source_data') in task_data_tables
+                for log in snapshot.get('logs', [])
+            ):
+                refresh_logs = True
+                break
+if refresh_logs:
+    if batch_prefix:
+        raise RuntimeError('Set batch_prefix to an empty value to update the task-wide logs cache.')
+    if not task_log_tables and os.path.exists(df_log_path):
+        with open(df_log_path, newline='') as file:
+            cached_log_rows = csv.reader(file)
+            next(cached_log_rows, None)
+            if next(cached_log_rows, None) is not None:
+                raise RuntimeError('Logger tables are not available. Cached logs were left unchanged.')
+    console.print('[yellow]Older log cache found. Refreshing Logger data and workers_logs.csv.')
+
+def fetch_worker_logs(worker_id, log_data_source):
+    logs = []
+    if log_data_source:
+        paginator = dynamo_db.get_paginator('query')
+        for page in paginator.paginate(
+            TableName=log_data_source,
+            KeyConditionExpression="worker = :worker",
+            ExpressionAttributeValues={
+                ":worker": {'S': worker_id}
+            }, Select='ALL_ATTRIBUTES'
+        ):
+            for item in page['Items']:
+                data = {
+                    'worker': item['worker']['S'],
+                    'task': item['task']['S'],
+                    'batch': item['batch']['S'],
+                    'unit_id': item['unitId']['S'] if 'unitId' in item else None,
+                    'sequence': item['sequence']['S'].split("_")[1],
+                    'type': item['type']['S'],
+                    'time_server': item['server_time']['N'],
+                    'time_client': item['client_time']['N'],
+                    'details': json.loads(item['details']['S']) if 'S' in item['details'] else None,
+                    'event_id': item['sequence']['S'],
+                    'write_attempt': int(item['write_attempt']['N']) if 'N' in item.get('write_attempt', {}) else None,
+                    'last_processed_time': int(item['last_processed_time']['N']) if 'N' in item.get('last_processed_time', {}) else None
+                }
+                logs.append(data)
+        # Keep reloaded sessions in event-time order; their counters can restart.
+        logs.sort(key=lambda log: (float(log['time_client']), int(log['sequence']), float(log['time_server'])))
+    return logs
+
+
 worker_counter = 0
 worker_snapshots_with_data_counter = 0
 worker_snapshots_without_data_counter = 0
@@ -958,40 +1020,40 @@ with console.status(f"Workers Amount: {len(worker_identifiers)}", spinner="aesth
                                     snapshot['uag']['info'][ua_current][snapshot['task']['batch_name']] = worker_user_agents[worker_id][ua_current]['batches'][snapshot['task']['batch_name']]
                                     snapshot['uag']['serialization'][ua_current] = uag_data[ua_current]
 
-                        if log_data_source:
-                            paginator = dynamo_db.get_paginator('query')
-                            for page in paginator.paginate(
-                                TableName=log_data_source,
-                                KeyConditionExpression="worker = :worker",
-                                ExpressionAttributeValues={
-                                    ":worker": {'S': worker_id}
-                                }, Select='ALL_ATTRIBUTES'
-                            ):
-                                for item in page['Items']:
-                                    data = {
-                                        'worker': item['worker']['S'],
-                                        'task': item['task']['S'],
-                                        'batch': item['batch']['S'],
-                                        'unit_id': item['unitId']['S'] if 'unitId' in item else None,
-                                        'sequence': item['sequence']['S'].split("_")[1],
-                                        'type': item['type']['S'],
-                                        'time_server': item['server_time']['N'],
-                                        'time_client': item['client_time']['N'],
-                                        'details': json.loads(item['details']['S']) if 'S' in item['details'] else None,
-                                        'event_id': item['sequence']['S'],
-                                        'write_attempt': int(item['write_attempt']['N']) if 'N' in item.get('write_attempt', {}) else None,
-                                        'last_processed_time': int(item['last_processed_time']['N']) if 'N' in item.get('last_processed_time', {}) else None
-                                    }
-                                    snapshot['logs'].append(data)
-                            # Keep reloaded sessions in event-time order; their counters can restart.
-                            snapshot['logs'].sort(key=lambda log: (float(log['time_client']), int(log['sequence']), float(log['time_server'])))
+                        snapshot['logs'] = fetch_worker_logs(worker_id, log_data_source)
 
                         if task_key_found:
                             worker_snapshot.append(snapshot)
 
             with open(worker_snapshot_path, 'w', encoding='utf-8') as f:
                 json.dump(worker_snapshot, f, ensure_ascii=False, indent=4, separators=(',', ':'))
-
+        else:
+            worker_snapshot = read_json(worker_snapshot_path)
+            if refresh_logs:
+                logs_by_table = {}
+                for snapshot in worker_snapshot:
+                    log_data_source = snapshot.get('source_log')
+                    if not log_data_source:
+                        table_base_name = "_".join(snapshot['source_data'].split("_")[:-1])
+                        for table_name in task_log_tables:
+                            if table_base_name in table_name:
+                                log_data_source = table_name
+                        snapshot['source_log'] = log_data_source
+                    if not log_data_source and snapshot.get('logs'):
+                        raise RuntimeError(f"Logger table for worker {worker_id} is not available for this task selection.")
+                    if log_data_source and log_data_source not in task_log_tables:
+                        raise RuntimeError(f"Logger table {log_data_source} is not available for this task selection.")
+                    if log_data_source not in logs_by_table:
+                        logs_by_table[log_data_source] = fetch_worker_logs(worker_id, log_data_source)
+                    snapshot['logs'] = logs_by_table[log_data_source].copy()
+                worker_snapshot_temp_path = f"{data_path}.{worker_id}.json.tmp"
+                try:
+                    with open(worker_snapshot_temp_path, 'w', encoding='utf-8') as f:
+                        json.dump(worker_snapshot, f, ensure_ascii=False, indent=4, separators=(',', ':'))
+                    os.replace(worker_snapshot_temp_path, worker_snapshot_path)
+                finally:
+                    if os.path.exists(worker_snapshot_temp_path):
+                        os.remove(worker_snapshot_temp_path)
         worker_counter += 1
 
     if worker_counter > 0:
@@ -3396,7 +3458,12 @@ column_names = [
 ]
 counter = 0
 
-if not os.path.exists(df_log_path):
+if refresh_logs:
+    if os.path.exists(df_log_partial_folder_path):
+        shutil.rmtree(df_log_partial_folder_path)
+    os.makedirs(df_log_partial_folder_path, exist_ok=True)
+
+if refresh_logs or not os.path.exists(df_log_path):
 
     for index, acl_record in tqdm(df_acl.iterrows(), total=df_acl.shape[0]):
 
@@ -3600,6 +3667,7 @@ if not os.path.exists(df_log_path):
         partial_df = pd.read_csv(df_partial_path)
         if partial_df.shape[0] > 0:
             dataframes_partial.append(partial_df)
+    df_log_output_path = f"{df_log_path}.tmp" if refresh_logs else df_log_path
     if len(dataframes_partial) > 0:
         dataframe = pd.concat(dataframes_partial, ignore_index=True)
         for column in ['event_id', 'write_attempt', 'last_processed_time']:
@@ -3615,14 +3683,28 @@ if not os.path.exists(df_log_path):
         for column in ['time_client', 'sequence', 'time_server']:
             dataframe[column] = pd.to_numeric(dataframe[column])
         dataframe.sort_values(by=['worker_id', 'time_client', 'sequence', 'time_server'], ascending=True, kind='stable', inplace=True)
-        dataframe.to_csv(df_log_path, index=False)
+        dataframe.to_csv(df_log_output_path, index=False)
         console.print(f"Log data found: [green]{len(dataframe)}")
         console.print(f"Dataframe shape: {dataframe.shape}")
         console.print(f"Log data file serialized at path: [cyan on white]{df_log_path}")
     else:
         console.print(f"Log dataframe [yellow]empty[/yellow], dataframe not serialized.")
+        if refresh_logs:
+            pd.DataFrame(columns=column_names).to_csv(df_log_output_path, index=False)
 
-    if os.path.exists(df_log_path):
+    if refresh_logs:
+        archive_temp_path = f"{models_path}Logs-Partial.tmp.zip"
+        try:
+            shutil.make_archive(f"{models_path}Logs-Partial.tmp", 'zip', df_log_partial_folder_path)
+            os.replace(df_log_output_path, df_log_path)
+            os.replace(archive_temp_path, f"{models_path}Logs-Partial.zip")
+        finally:
+            for path in [df_log_output_path, archive_temp_path]:
+                if os.path.exists(path):
+                    os.remove(path)
+        if os.path.exists(f"{models_path}Logs-Partial.zip"):
+            shutil.rmtree(df_log_partial_folder_path)
+    elif os.path.exists(df_log_path):
         shutil.make_archive(f"{models_path}Logs-Partial", 'zip', df_log_partial_folder_path)
         if os.path.exists(f"{models_path}Logs-Partial.zip"):
             shutil.rmtree(df_log_partial_folder_path)
