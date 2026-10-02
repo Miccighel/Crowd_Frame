@@ -3846,6 +3846,15 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
         "text/html",
         "public-read",
     )
+    # Serve the Angular admin route directly on static hosting.
+    upload(
+        f"{folder_tasks_batch_deploy_path}index.html",
+        aws_deploy_bucket,
+        f"{s3_deploy_path}admin",
+        "Admin Homepage",
+        "text/html",
+        "public-read",
+    )
     for relative_path in static_asset_paths:
         asset_file = Path(folder_tasks_batch_deploy_path) / relative_path
         asset_key = relative_path.as_posix()
@@ -3866,6 +3875,7 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
             f"/{task_name}/{batch_name}/styles.css",
             f"/{task_name}/{batch_name}/scripts.js",
             f"/{task_name}/{batch_name}/index.html",
+            f"/{task_name}/{batch_name}/admin",
         ]
         invalidation_items.extend(
             f"/{task_name}/{batch_name}/{relative_path.as_posix()}"

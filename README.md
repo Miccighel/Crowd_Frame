@@ -274,8 +274,8 @@ cannot be selected in the Generator (Step 5).
 
 Use the Generator (admin panel) to configure your deployed task:
 
-1. Open the admin panel by adding `?admin=true` to the task URL, e.g.
-   `https://<deploy_bucket>.s3.<region>.amazonaws.com/<task_name>/<batch_name>/?admin=true`
+1. Open the admin panel by adding `/admin` to the task URL, e.g.
+   `https://<deploy_bucket>.s3.<region>.amazonaws.com/<task_name>/<batch_name>/admin`
 2. Sign in with the Cognito admin account initialized from `data/.env` (`admin_user`, `admin_password`). Login is required both locally and in the deployed app.
 3. Click the `Generator` tab.
 4. Go through each configuration step and upload the final configuration.
@@ -337,7 +337,9 @@ The following table details the content of each configuration file.
 
 ## Admin Dashboard
 
-Open the console by adding `?admin=true` to your task URL.
+Open the console by adding `/admin` to your task URL. `init.py` publishes this
+entry page for static hosting. Existing deployments can use `?admin=true` until
+they are republished.
 
 - **ACL** *(default)* — review current access entries, see who holds which units, and resolve or release entries when needed.
 - **Data** — look up a worker’s submissions and open any row to see the full details.
