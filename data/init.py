@@ -13,7 +13,6 @@ import glob
 import random
 import hashlib
 import shutil
-import hmac
 import textwrap
 import boto3
 import time
@@ -40,6 +39,7 @@ from shared import handle_aws_error
 from shared import serialize_json
 from shared import read_json
 from shared import remove_json
+from administrators import configure_administrators, validate_administrator_settings
 
 warnings.simplefilter(action='ignore', category=FutureWarning)
 
@@ -72,7 +72,6 @@ folder_aws_path = f"{DATA_DIR}/aws/"
 folder_aws_generated_path = f"{DATA_DIR}/aws/generated/"
 
 folder_build_path = f"{DATA_DIR}/build/"
-folder_build_config_path = f"{DATA_DIR}/build/config/"
 folder_build_task_path = f"{DATA_DIR}/build/task/"
 folder_build_mturk_path = f"{DATA_DIR}/build/mturk/"
 folder_build_env_path = f"{DATA_DIR}/build/environments/"
@@ -168,6 +167,8 @@ if language_code is None:
 if platform == 'toloka':
     console.print("[red]Toloka support has been removed from Crowd_Frame. Please set 'platform' to 'mturk', 'prolific', or 'none' in data/.env.[/red]")
     stop_sequence()
+
+validate_administrator_settings(admin_user, admin_password, task_name, batch_name)
 
 console.rule(f"{step_index} - Configuration Policy")
 step_index = step_index + 1
@@ -538,6 +539,7 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
     status.start()
     status.update(f"Creating policy to allow crowd workers interaction")
 
+    admin_policy_migration_pending = False
     crowd_workers_policy = {
         "Version": "2012-10-17",
         "Statement": [
@@ -601,9 +603,22 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
                 "Resource": [
                     f"arn:aws:dynamodb:{aws_region}:{aws_account_id}:table/Crowd_Frame-*_Logger"
                 ]
+            },
+            {
+                "Sid": "DenyPrivateBucketWrite",
+                "Effect": "Deny",
+                "Action": ["s3:PutObject", "s3:PutObjectAcl", "s3:DeleteObject"],
+                "Resource": [f"arn:aws:s3:::{aws_private_bucket}/*"]
+            },
+            {
+                "Sid": "DenyDatabaseDelete",
+                "Effect": "Deny",
+                "Action": ["dynamodb:DeleteItem"],
+                "Resource": [f"arn:aws:dynamodb:{aws_region}:{aws_account_id}:table/Crowd_Frame-*"]
             }
         ]
     }
+    crowd_workers_cognito_policy = crowd_workers_policy
 
     policy = None
     try:
@@ -675,13 +690,38 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
             console.print(f"Existing logger write restrictions: {json.dumps(logger_policy_existing, indent=2)}")
             console.print(f"Expected logger write restrictions for {aws_region}: {json.dumps(logger_policy_expected, indent=2)}")
             raise RuntimeError('Review the shared logger write restrictions before retrying. CrowdWorkersInteractionPolicy was not updated.')
+        # Existing generators still use worker credentials. Coordinate this migration after publishing Cognito-enabled apps.
+        admin_policy_existing = [
+            statement.copy() for statement in policy_document['Statement']
+            if statement.get('Sid') in ['DenyPrivateBucketWrite', 'DenyDatabaseDelete']
+        ]
+        admin_policy_expected = [statement.copy() for statement in crowd_workers_policy['Statement'][5:]]
+        for statements in [admin_policy_existing, admin_policy_expected]:
+            for statement in statements:
+                for field in ['Action', 'Resource']:
+                    statement[field] = sorted([statement[field]] if isinstance(statement[field], str) else statement[field])
+            statements.sort(key=lambda statement: statement['Sid'])
+        if admin_policy_existing and admin_policy_existing != admin_policy_expected:
+            status.stop()
+            raise RuntimeError('Review the shared admin/worker restrictions before retrying. CrowdWorkersInteractionPolicy was not updated.')
+        admin_policy_migration_pending = not admin_policy_existing
+        if admin_policy_migration_pending:
+            console.print('[yellow]Cognito migration pending: publish and verify the new admin login for existing apps before activating the shared worker write/delete restrictions.')
+            console.print('[yellow]Public worker credentials retain their existing permissions until that policy migration is completed.')
         policy_updated = policy_document.copy()
         # Preserve existing grants; explicit denies also override other policy grants.
         policy_updated['Statement'] = [
             statement for statement in policy_document['Statement']
-            if statement.get('Sid') not in ['AllowDatabaseInteraction', 'AllowDatabaseListing', 'DenyDeployBucketWrite', 'DenyLoggerTableWrite']
+            if statement.get('Sid') not in ['AllowDatabaseInteraction', 'AllowDatabaseListing', 'DenyDeployBucketWrite', 'DenyLoggerTableWrite', 'DenyPrivateBucketWrite', 'DenyDatabaseDelete']
         ]
-        policy_updated['Statement'].extend(crowd_workers_policy['Statement'][1:])
+        policy_updated['Statement'].extend(crowd_workers_policy['Statement'][1:5])
+        if not admin_policy_migration_pending:
+            policy_updated['Statement'].extend(crowd_workers_policy['Statement'][5:])
+        crowd_workers_cognito_policy = policy_updated.copy()
+        crowd_workers_cognito_policy['Statement'] = [
+            statement for statement in policy_updated['Statement']
+            if statement.get('Sid') not in ['DenyPrivateBucketWrite', 'DenyDatabaseDelete']
+        ] + crowd_workers_policy['Statement'][5:]
 
         if policy_updated != policy_document:
             policy_versions = iam_client.list_policy_versions(PolicyArn=policy['Policy']['Arn'])['Versions']
@@ -703,6 +743,7 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
         else:
             console.print(f"[yellow]Policy already up to date[/yellow]")
     serialize_json(folder_aws_generated_path, f"policy_{policy['Policy']['PolicyName']}.json", policy)
+    serialize_json(folder_aws_generated_path, 'policy_CrowdWorkersInteractionPolicy_cognito.json', crowd_workers_cognito_policy)
 
     console.print(f"Policy ARN: [cyan underline]{policy['Policy']['Arn']}[/cyan underline]")
 
@@ -828,7 +869,7 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
     cors_configuration = {
         'CORSRules': [{
             'AllowedHeaders': ['*'],
-            'AllowedMethods': ['GET', 'HEAD', 'PUT'],
+            'AllowedMethods': ['GET', 'HEAD', 'PUT', 'POST', 'DELETE'],
             'AllowedOrigins': ['*'],
             'ExposeHeaders': [],
             'MaxAgeSeconds': 3000
@@ -837,10 +878,23 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
 
     try:
         cors_configuration = s3_client.get_bucket_cors(Bucket=aws_private_bucket)
-        console.print(f"[yellow]CORS Configuration already created[/yellow], HTTP STATUS CODE: {response['ResponseMetadata']['HTTPStatusCode']}.")
-    except ClientError as e:
+        console.print(f"[yellow]CORS Configuration already created[/yellow], HTTP STATUS CODE: {cors_configuration['ResponseMetadata']['HTTPStatusCode']}.")
+    except ClientError as error:
+        if error.response['Error']['Code'] != 'NoSuchCORSConfiguration':
+            raise
         response = s3_client.put_bucket_cors(Bucket=aws_private_bucket, CORSConfiguration=cors_configuration)
         console.print(f"[green]CORS configuration completed[green], HTTP STATUS CODE: {response['ResponseMetadata']['HTTPStatusCode']}.")
+    else:
+        cors_updated = False
+        for rule in cors_configuration['CORSRules']:
+            # Keep existing origins; multipart upload and bulk deletion use POST.
+            if 'PUT' in rule['AllowedMethods']:
+                for method in ['POST', 'DELETE']:
+                    if method not in rule['AllowedMethods']:
+                        rule['AllowedMethods'].append(method)
+                        cors_updated = True
+        if cors_updated:
+            s3_client.put_bucket_cors(Bucket=aws_private_bucket, CORSConfiguration={'CORSRules': cors_configuration['CORSRules']})
     cors_configuration = s3_client.get_bucket_cors(Bucket=aws_private_bucket)
     serialize_json(folder_aws_generated_path, f"bucket_{aws_private_bucket}_cors.json", cors_configuration)
 
@@ -2176,6 +2230,20 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
         else:
             print("An unexpected error occurred: ", {e})
 
+    console.rule(f"{step_index} - Cognito Administrators Configuration")
+    step_index = step_index + 1
+
+    status.start()
+    status.update('Configuring administrator authentication')
+    setup_session = boto3.Session(profile_name=profile_name, region_name=aws_region)
+    admin_configuration = configure_administrators(
+        setup_session.client('cognito-idp'), setup_session.client('cognito-identity'), iam_client,
+        aws_region, aws_account_id, aws_private_bucket, task_name, batch_name,
+        table_acl_name, table_data_name, table_logging_name, admin_user, admin_password, iam_path
+    )
+    serialize_json(folder_aws_generated_path, 'cognito_administrators.json', admin_configuration)
+    console.print('[green]Cognito administrator login configured. Existing account passwords were not changed.')
+
     console.rule(f"{step_index} - Environment: [cyan underline]PRODUCTION[/cyan underline] Creation")
     step_index = step_index + 1
 
@@ -2200,6 +2268,9 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
         "languageCode": language_code,
         "aws_id_key": aws_worker_access_id,
         "aws_secret_key": aws_worker_access_secret,
+        "cognito_user_pool_id": admin_configuration['cognito_user_pool_id'],
+        "cognito_client_id": admin_configuration['cognito_client_id'],
+        "cognito_identity_pool_id": admin_configuration['cognito_identity_pool_id'],
         "prolific_completion_code": prolific_completion_code if prolific_completion_code else 'false',
         "brave_api_key": brave_api_key,
         "google_api_key": google_api_key,
@@ -2255,6 +2326,9 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
         "languageCode": language_code,
         "aws_id_key": aws_worker_access_id,
         "aws_secret_key": aws_worker_access_secret,
+        "cognito_user_pool_id": admin_configuration['cognito_user_pool_id'],
+        "cognito_client_id": admin_configuration['cognito_client_id'],
+        "cognito_identity_pool_id": admin_configuration['cognito_identity_pool_id'],
         "prolific_completion_code": prolific_completion_code if prolific_completion_code else 'false',
         "brave_api_key": brave_api_key,
         "pubmed_api_key": pubmed_api_key,
@@ -2286,29 +2360,6 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
 
     console.print("File [cyan underline]environment.ts[/cyan underline] generated")
     console.print(f"Path: [italic]{environment_development}[/italic]")
-
-    console.rule(f"{step_index} - Admin Credentials Creation")
-    step_index = step_index + 1
-
-    status.start()
-    status.update(f"Creating file [cyan underline]admin.json")
-
-    if not os.path.exists(folder_build_config_path):
-        os.makedirs(folder_build_config_path, exist_ok=True)
-
-    admin_file = f"{folder_build_config_path}admin.json"
-
-    console.print("Creating hash with [cyan underline]hmac[/cyan underline] and [cyan underline]sha256[/cyan underline]")
-    console.print(f"Processing user with username: [cyan on white]{admin_user}[/cyan on white]")
-
-    admins = []
-    body = f"username:{admin_user}"
-    digest_maker = hmac.new(admin_password.encode(), body.encode(), hashlib.sha256)
-    admins.append(digest_maker.hexdigest())
-    with open(admin_file, 'w') as file:
-        json.dump(admins, file, indent=4)
-
-    console.print(f"Path: [italic]{admin_file}")
 
     console.rule(f"{step_index} - Task Configuration Synchronization")
     step_index = step_index + 1
@@ -3600,13 +3651,11 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
     folder_tasks_batch_env_path = f"{folder_tasks_batch_path}environments/"
     folder_tasks_batch_mturk_path = f"{folder_tasks_batch_path}mturk/"
     folder_tasks_batch_task_path = f"{folder_tasks_batch_path}task/"
-    folder_tasks_batch_config_path = f"{folder_tasks_batch_path}config/"
     folder_tasks_batch_skeleton_path = f"{folder_tasks_batch_path}skeleton/"
 
     os.makedirs(folder_tasks_batch_deploy_path, exist_ok=True)
     os.makedirs(folder_tasks_batch_env_path, exist_ok=True)
     os.makedirs(folder_tasks_batch_task_path, exist_ok=True)
-    os.makedirs(folder_tasks_batch_config_path, exist_ok=True)
     os.makedirs(folder_tasks_batch_skeleton_path, exist_ok=True)
 
     if platform == "mturk":
@@ -3615,7 +3664,6 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
     console.print(f"Path: [italic]{folder_tasks_batch_deploy_path}[/italic]")
     console.print(f"Path: [italic]{folder_tasks_batch_env_path}[/italic]")
     console.print(f"Path: [italic]{folder_tasks_batch_task_path}[/italic]")
-    console.print(f"Path: [italic]{folder_tasks_batch_config_path}[/italic]")
     console.print(f"Path: [italic]{folder_tasks_batch_skeleton_path}[/italic]")
 
 
@@ -3666,9 +3714,6 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
     copy(f"{folder_build_skeleton_path}document.ts", f"{folder_tasks_batch_skeleton_path}document.ts", "Document Interface")
     copy(f"{folder_build_skeleton_path}goldChecker.ts", f"{folder_tasks_batch_skeleton_path}goldChecker.ts", "Gold Checker")
 
-    console.print(f"Copying files for [blue underline on white]{folder_tasks_batch_config_path}[/blue underline on white] folder")
-    copy(f"{folder_build_config_path}admin.json", f"{folder_tasks_batch_config_path}admin.json", "Admin Credentials")
-
     # ------------------------------------------------------------------
     # Deploy (upload to S3)
     # ------------------------------------------------------------------
@@ -3679,7 +3724,6 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
     status.start()
     status.update("Starting")
 
-    s3_private_generator_path = f"{task_name}/{batch_name}/Generator/"
     s3_private_task_path = f"{task_name}/{batch_name}/Task/"
     s3_deploy_path = f"{task_name}/{batch_name}/"
 
@@ -3710,16 +3754,6 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
             f"HTTP Status Code: {response['ResponseMetadata']['HTTPStatusCode']}, ETag: {response['ETag']}"
         )
 
-
-    console.print("[white on blue bold]Generator configuration[/white on blue bold]")
-    upload(
-        f"{folder_tasks_batch_config_path}admin.json",
-        aws_private_bucket,
-        f"{s3_private_generator_path}admin.json",
-        "Admin Credentials",
-        "application/json",
-        "bucket-owner-full-control",
-    )
 
     console.print("[white on green bold]Task configuration[/white on green bold]")
     upload(
@@ -3868,3 +3902,6 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
         console.print(
             f"[bold white on black]https://{cloudfront_endpoint}/{task_name}/{batch_name}/[/bold white on black]"
         )
+
+    if admin_policy_migration_pending:
+        console.print('[yellow]Cognito migration remains pending: verify admin login on the updated apps, then review and activate the shared worker restrictions in data/aws/generated/policy_CrowdWorkersInteractionPolicy_cognito.json.')

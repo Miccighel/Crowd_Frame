@@ -11,7 +11,7 @@
  *      - Generator: mounted lazily to avoid perf issues when not in use
  *
  * Notes
- *  • DEV build bypasses login.
+ *  • Cognito verifies login in both development and production builds.
  *  • Prefer small, deterministic, maintainable logic over cleverness here.
  *  • Tables use fixed columns for “at-a-glance” + expandable Details to show all attrs.
  * ========================================================================== */
@@ -22,7 +22,7 @@ import {
     ChangeDetectorRef,
     Component,
     OnInit,
-    isDevMode
+    OnDestroy
 } from '@angular/core';
 import {
     UntypedFormBuilder,
@@ -35,13 +35,13 @@ import {HttpClient} from '@angular/common/http';
 
 /* UI + utils */
 import {NgxUiLoaderService} from 'ngx-ui-loader';
-import * as CryptoES from 'crypto-es';
 
 /* App services */
 import {ConfigService} from '../../services/config.service';
 import {S3Service, S3Config} from '../../services/aws/s3.service';
 import {DynamoDBService} from '../../services/aws/dynamoDB.service';
-import {firstValueFrom} from 'rxjs';
+import {AdminAuthService} from '../../services/aws/admin-auth.service';
+import {firstValueFrom, Subscription} from 'rxjs';
 
 /* Tabs order/type */
 type Panel = 'acl' | 'data' | 'storage' | 'health' | 'generator';
@@ -102,24 +102,28 @@ interface MismatchRow {
     templateUrl: './admin.component.html',
     styleUrls: ['./admin.component.scss'],
     changeDetection: ChangeDetectionStrategy.OnPush,
+    providers: [ConfigService, S3Service, DynamoDBService, AdminAuthService],
     standalone: false
 })
-export class AdminComponent implements OnInit, AfterViewInit {
+export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
 
     /* ───────────────────────────── Login state ───────────────────────────── */
 
-    /* PROD uses this; DEV bypasses entirely */
+    /* The admin and its generator share a separate AWS session. */
     loginForm: UntypedFormGroup;
     usernameControl = new UntypedFormControl('', [Validators.required]);
     passwordControl = new UntypedFormControl('', [Validators.required]);
     loginAttempted = false;
     loginGranted = false;
+    loginPending = false;
+    loginError = '';
 
     /* Sidebar + content */
     activePanel: Panel = 'acl';                /* default to ACL */
     mount = {generator: false};               /* lazy-mount generator tab */
     private readonly ADMIN_LOADER_ID = 'admin';
-    private authorizedAdminHashes?: Set<string>;
+    private authSubscription?: Subscription;
+    private destroyed = false;
 
     /* ───────────────────────────── Health state ──────────────────────────── */
 
@@ -179,7 +183,7 @@ export class AdminComponent implements OnInit, AfterViewInit {
     constructor(
         private readonly cdr: ChangeDetectorRef,
         private readonly overlay: NgxUiLoaderService,
-        private readonly config: ConfigService,
+        private readonly auth: AdminAuthService,
         private readonly s3: S3Service,
         private readonly ddb: DynamoDBService,
         private readonly configService: ConfigService,
@@ -187,7 +191,7 @@ export class AdminComponent implements OnInit, AfterViewInit {
         private readonly snackbar: MatSnackBar,
         private readonly http: HttpClient
     ) {
-        /* Reactive form init (prod) */
+        /* Reactive form init */
         this.loginForm = this.formBuilder.group({
             username: this.usernameControl,
             password: this.passwordControl
@@ -197,19 +201,23 @@ export class AdminComponent implements OnInit, AfterViewInit {
     /* ───────────────────────────── Lifecycle ─────────────────────────────── */
 
     ngOnInit(): void {
-        /* DEV bypass: grant access immediately */
-        if (isDevMode()) {
-            this.loginGranted = true;
-            this.loginAttempted = false;
-            this.usernameControl.setValue('dev-admin');
-            this.passwordControl.setValue('dev-bypass');
-            this.activePanel = 'acl';
-            this.showToast('Dev mode: admin unlocked (login skipped).', 3000);
+        this.authSubscription = this.auth.sessionEnded.subscribe(() => {
+            this.clearWorkspace();
+            this.loginError = 'Your session has expired. Please sign in again.';
+            this.loginAttempted = true;
             this.cdr.markForCheck();
-            /* Auto-load ACL on first entry */
-            this.reloadAcl();
-            return;
-        }
+        });
+    }
+
+    ngOnDestroy(): void {
+        this.destroyed = true;
+        this.authSubscription?.unsubscribe();
+        this.auth.destroy();
+        this.s3.resetClients();
+        this.ddb.resetClients();
+        clearTimeout(this.aclFilterTimer);
+        clearTimeout(this.dataFilterTimer);
+        clearTimeout(this.storageFilterTimer);
     }
 
     ngAfterViewInit(): void {
@@ -224,12 +232,18 @@ export class AdminComponent implements OnInit, AfterViewInit {
     /* ───────────────────────────── UI helpers ────────────────────────────── */
 
     setActivePanel(next: Panel) {
+        if (!this.loginGranted) return;
         this.activePanel = next;
 
         /* Lazy-mount generator to avoid heavy initialization on initial load */
-        if (next !== 'generator') this.mount.generator = false;
+        if (next !== 'generator') {
+            this.mount.generator = false;
+            /* Cloning reads another batch; admin operations use the deployed batch. */
+            this.configService.resetTaskNames();
+        }
         if (next === 'generator') {
             Promise.resolve().then(() => {
+                if (!this.loginGranted || this.destroyed || this.activePanel !== 'generator') return;
                 this.mount.generator = true;
                 this.cdr.markForCheck();
             });
@@ -253,59 +267,62 @@ export class AdminComponent implements OnInit, AfterViewInit {
         this.snackbar.open(message, 'Dismiss', {duration: durationMs});
     }
 
-    /* ───────────────────────────── Auth (PROD only) ──────────────────────── */
+    /* ───────────────────────────── Auth ──────────────────────────────────── */
 
     async verifyAdminCredentials(): Promise<void> {
-        if (isDevMode()) {
-            this.loginGranted = true;
-            this.cdr.markForCheck();
-            return;
-        }
+        if (this.loginPending || this.loginGranted) return;
         if (!this.loginForm.valid) {
             this.showToast('Please, fill in all fields.', 4000);
             return;
         }
 
+        this.loginPending = true;
+        this.loginError = '';
         this.overlay.startLoader(this.ADMIN_LOADER_ID);
         try {
-            await this.ensureAdminHashesLoaded();
-
             const username = String(this.usernameControl.value ?? '');
             const password = String(this.passwordControl.value ?? '');
-            const candidateHmac = CryptoES.HmacSHA256(`username:${username}`, password).toString();
-
-            this.loginGranted = !!this.authorizedAdminHashes?.has(candidateHmac);
+            await this.auth.signIn(username, password);
+            if (this.destroyed) return;
+            this.loginGranted = true;
             this.loginAttempted = true;
-
-            this.showToast(
-                this.loginGranted ? `Login successful. Welcome back, ${username}.`
-                    : 'Login unsuccessful. Please, review your credentials and try again.',
-                5000
-            );
-
-            if (this.loginGranted) {
-                this.activePanel = 'acl';
-                /* Auto-load ACL right after successful login */
-                this.reloadAcl();
-            }
-            this.cdr.markForCheck();
-        } catch (error) {
-            console.error('[AdminComponent] verifyAdminCredentials error:', error);
-            this.showToast('Unexpected error during login. Please retry.', 6000);
+            this.showToast(`Login successful. Welcome back, ${username}.`, 5000);
+            this.activePanel = 'acl';
+            this.reloadAcl();
+        } catch (error: any) {
+            this.loginAttempted = true;
+            this.loginError = ['NotAuthorizedException', 'UserNotFoundException'].includes(error?.name)
+                ? 'Invalid credentials.'
+                : error?.message || 'Login unsuccessful. Please retry.';
         } finally {
+            this.passwordControl.reset('');
+            this.loginPending = false;
             this.overlay.stopLoader(this.ADMIN_LOADER_ID);
+            if (!this.destroyed) this.cdr.markForCheck();
         }
     }
 
-    private async ensureAdminHashesLoaded(): Promise<void> {
-        if (this.authorizedAdminHashes) return;
-        try {
-            const hashList = await this.s3.downloadAdministrators(this.config.environment);
-            this.authorizedAdminHashes = new Set<string>(hashList ?? []);
-        } catch (error) {
-            console.error('[AdminComponent] Failed to load admin list:', error);
-            this.authorizedAdminHashes = new Set<string>();
-        }
+    async logout(): Promise<void> {
+        this.clearWorkspace();
+        this.loginAttempted = false;
+        this.loginError = '';
+        this.cdr.markForCheck();
+        await this.auth.signOut();
+    }
+
+    private clearWorkspace(): void {
+        this.loginGranted = false;
+        this.mount.generator = false;
+        this.configService.resetTaskNames();
+        this.aclTable.items = this.aclTable.view = [];
+        this.dataTable.items = this.dataTable.view = [];
+        this.storageState.items = this.storageState.view = [];
+        this.deploymentMismatches = [];
+        this.selectedDataIds.clear();
+        this.expandedAcl.clear();
+        this.expandedData.clear();
+        this.s3.resetClients();
+        this.ddb.resetClients();
     }
 
     /* ───────────────────────────── ACL (simple) ──────────────────────────── */
@@ -807,7 +824,7 @@ export class AdminComponent implements OnInit, AfterViewInit {
         this.cdr.markForCheck();
 
         try {
-            const env = this.config.environment as S3Config;
+            const env = this.configService.environment as S3Config;
             const res = await this.s3.listPrivateObjects(env, {
                 prefix: this.storageState.prefix || '',
                 continuationToken: reset ? undefined : this.storageState.nextToken,
@@ -858,7 +875,7 @@ export class AdminComponent implements OnInit, AfterViewInit {
 
         this.overlay.startLoader(this.ADMIN_LOADER_ID);
         try {
-            const env = this.config.environment as S3Config;
+            const env = this.configService.environment as S3Config;
             await this.s3.deletePrivateObjects(env, scoped);
             if (skipped > 0) this.showToast(`Deleted ${scoped.length}; skipped ${skipped} out-of-scope.`, 3000);
             else this.showToast(`Deleted ${scoped.length} object(s).`, 2500);
@@ -873,7 +890,7 @@ export class AdminComponent implements OnInit, AfterViewInit {
 
     /* Build read-only storage prefix from current env (task/batch only) */
     private currentStoragePrefix(): string {
-        const env = this.config.environment as S3Config;
+        const env = this.configService.environment as S3Config;
         const task = String(env.taskName || '').replace(/^\/|\/$/g, '');
         const batch = String(env.batchName || '').replace(/^\/|\/$/g, '');
         return batch ? `${task}/${batch}/` : (task ? `${task}/` : '');
@@ -890,7 +907,7 @@ export class AdminComponent implements OnInit, AfterViewInit {
         this.overlay.startLoader(this.ADMIN_LOADER_ID);
 
         try {
-            const env = this.config.environment;
+            const env = this.configService.environment;
 
             /* 1) Current public IP */
             const currentPublicIp = await this.resolvePublicIp();

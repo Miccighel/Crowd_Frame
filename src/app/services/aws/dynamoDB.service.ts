@@ -1,4 +1,5 @@
 import {Injectable} from '@angular/core';
+import {AwsAccess, AwsCredentialProvider} from '../config.service';
 
 /* ---------- AWS SDK v3 ---------- */
 import {
@@ -23,10 +24,8 @@ import {Task} from '../../models/skeleton/task';
 import {StatusCodes} from '../section.service';
 
 /* ---------- External config shape used by callers ---------- */
-type Cfg = {
+type Cfg = AwsAccess & {
     region: string;
-    aws_id_key: string;
-    aws_secret_key: string;
     table_acl_name: string;
     table_data_name: string;
 };
@@ -37,6 +36,8 @@ type NormalizedCfg = {
     accessKeyId: string;
     secretAccessKey: string;
     sessionToken?: string;
+    credentials?: AwsCredentialProvider;
+    credentialsId?: string;
     table_acl_name: string;
     table_data_name: string;
     cacheKey: string; /* region + creds fingerprint for client cache */
@@ -73,6 +74,9 @@ export class DynamoDBService {
 
         const sessionToken =
             raw?.aws_session_token ?? raw?.sessionToken ?? raw?.AWS_SESSION_TOKEN;
+        const credentials = raw?.aws_credentials ?? raw?.credentials;
+        const credentialsId = raw?.aws_credentials_id ?? raw?.credentialsId;
+        if (credentials && !credentialsId) throw new Error('Missing AWS session identifier.');
 
         const table_acl_name =
             raw?.table_acl_name ?? raw?.TABLE_ACL_NAME ?? raw?.acl_table ?? raw?.acl;
@@ -80,7 +84,7 @@ export class DynamoDBService {
         const table_data_name =
             raw?.table_data_name ?? raw?.TABLE_DATA_NAME ?? raw?.data_table ?? raw?.data;
 
-        if (!region || !accessKeyId || !secretAccessKey) {
+        if (!region || (!credentials && (!accessKeyId || !secretAccessKey))) {
             console.error('[DDB] Missing required config fields', {
                 regionSet: !!region,
                 accessKeyIdSet: !!accessKeyId,
@@ -90,13 +94,17 @@ export class DynamoDBService {
         }
 
         /* Include sessionToken in the cache key so STS rotations rebuild the client */
-        const cacheKey = [region || '', accessKeyId || '', sessionToken || ''].join('|');
+        const cacheKey = credentials
+            ? `${region}|provider|${credentialsId}`
+            : [region || '', accessKeyId || '', secretAccessKey || '', sessionToken || ''].join('|');
 
         return {
             region,
             accessKeyId,
             secretAccessKey,
             sessionToken,
+            credentials,
+            credentialsId,
             table_acl_name,
             table_data_name,
             cacheKey
@@ -107,9 +115,10 @@ export class DynamoDBService {
     private ensureClients(rawCfg: Cfg | any): NormalizedCfg {
         const cfg = this.normalize(rawCfg);
         if (!this._base || !this._doc || this._cfgKey !== cfg.cacheKey) {
+            this._base?.destroy();
             this._base = new DynamoDBClient({
                 region: cfg.region,
-                credentials: {
+                credentials: cfg.credentials ?? {
                     accessKeyId: cfg.accessKeyId,
                     secretAccessKey: cfg.secretAccessKey,
                     sessionToken: cfg.sessionToken
@@ -121,6 +130,14 @@ export class DynamoDBService {
             console.log('[DDB] Client initialized', {region: cfg.region});
         }
         return cfg;
+    }
+
+    resetClients(): void {
+        this._base?.destroy();
+        this._base = undefined;
+        this._doc = undefined;
+        this._cfgKey = undefined;
+        this._schemaCache.clear();
     }
 
     private getBase(): DynamoDBClient {

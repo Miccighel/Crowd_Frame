@@ -222,8 +222,8 @@ The following table lists the variables you can set in `your_repo_folder/data/.e
 |         `batch_name`        | Batch identifier.                                                                        |     ✅     | Any string                            |
 |         `task_title`        | Custom task title.                                                                       |     ❌     | Any string                            |
 |        `batch_prefix`       | Prefix to group/filter multiple batches.                                                 |     ❌     | Any string                            |
-|         `admin_user`        | Admin username.                                                                          |     ✅     | Any string                            |
-|       `admin_password`      | Admin password.                                                                          |     ✅     | Any string                            |
+|         `admin_user`        | Cognito admin username.                                                                  |     ✅     | 1-128 characters, no spaces            |
+|       `admin_password`      | Initial Cognito admin password.                                                          |     ✅     | 12-256 characters, no spaces           |
 |         `aws_region`        | AWS region (e.g., `us-east-1`).                                                          |     ✅     | Valid region                          |
 |     `aws_private_bucket`    | Private S3 bucket for configuration and data.                                            |     ✅     | Unique string                         |
 |     `aws_deploy_bucket`     | Public S3 bucket used to deploy the task.                                                |     ✅     | Unique string                         |
@@ -276,9 +276,39 @@ Use the Generator (admin panel) to configure your deployed task:
 
 1. Open the admin panel by appending `admin` to the task URL, e.g.  
    `https://<deploy_bucket>.s3.<region>.amazonaws.com/<task_name>/<batch_name>/admin`
-2. Sign in with the admin credentials from `data/.env` (`admin_user`, `admin_password`).
+2. Sign in with the Cognito admin account initialized from `data/.env` (`admin_user`, `admin_password`). Login is required both locally and in the deployed app.
 3. Click the `Generator` tab.
 4. Go through each configuration step and upload the final configuration.
+
+### Administrator Authentication
+
+`init.py` uses the setup AWS profile to create a Cognito Lite user pool, a private
+identity pool and a dedicated IAM role. The setup profile needs Cognito provisioning
+permissions and IAM role/policy management permissions; these are not granted to
+`config-user` or to the frontend. Each task/batch has its own administrator accounts,
+identity pool and role. Only members of its `administrators` group receive temporary
+AWS credentials. Their role can read existing configurations for reuse in the
+Generator, write/delete objects under that task/batch's private bucket prefix and
+manage its ACL/Data tables; direct Logger writes stay denied.
+
+The build contains only public Cognito identifiers. Passwords, login tokens and
+administrator AWS credentials are not written to the build or browser storage.
+The admin session renews credentials while in use and has an explicit logout.
+Existing account passwords are preserved when running `init.py` again: changing
+`admin_password` in `.env` does not reset them. Changing `admin_user` creates or
+reuses another account; it does not revoke other administrators. Manage existing
+accounts and reset their passwords through the Cognito console. The old
+`Generator/admin.json` login is no longer used.
+
+For an existing installation, publish and verify the Cognito-enabled admin panel
+for every app that still needs administration before restricting the shared
+worker policy. `init.py` preserves those existing worker grants and reports the
+pending migration; the proposed policy is saved at
+`data/aws/generated/policy_CrowdWorkersInteractionPolicy_cognito.json` for review.
+Activating its `DenyPrivateBucketWrite` and `DenyDatabaseDelete` statements makes
+configuration writes and data deletions require the admin role. Old generators
+using worker credentials then lose these operations. Worker access across batches
+is a separate migration.
 
 ### Step Overview
 

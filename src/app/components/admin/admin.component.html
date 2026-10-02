@@ -43,13 +43,13 @@
           </mat-form-field>
 
           @if (loginAttempted && !loginGranted) {
-            <mat-error class="mt-8">Invalid credentials</mat-error>
+            <mat-error class="mt-8">{{ loginError }}</mat-error>
           }
         </form>
       </mat-card-content>
 
       <mat-card-actions align="end">
-        <button mat-flat-button color="primary" type="button" (click)="verifyAdminCredentials()">
+        <button mat-flat-button color="primary" type="button" (click)="verifyAdminCredentials()" [disabled]="loginPending">
           <mat-icon>login</mat-icon>
           <span>Login</span>
         </button>
@@ -120,6 +120,9 @@
         </div>
 
         <span class="flex-spacer"></span>
+        <button mat-button (click)="logout()">
+          <mat-icon>logout</mat-icon><span>Logout</span>
+        </button>
       </mat-toolbar>
 
       <div class="admin-main">

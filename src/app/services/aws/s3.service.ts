@@ -12,6 +12,7 @@
  * ============================================================================ */
 
 import {Injectable} from '@angular/core';
+import {AwsAccess} from '../config.service';
 
 /* ---------- AWS SDK v3 ---------- */
 import {
@@ -36,18 +37,14 @@ import localRawTaskSettings from '../../../../data/build/task/task.json';
 import localRawSearchEngineSettings from '../../../../data/build/task/search_engine.json';
 import localRawWorkers from '../../../../data/build/task/workers.json';
 import localRawInstructionsMain from '../../../../data/build/task/instructions_general.json';
-import localRawAdmin from '../../../../data/build/config/admin.json';
 
 /* ---------- Domain models ---------- */
 import {Worker} from '../../models/worker/worker';
 
 /* Minimal, stable shape of the config object used across calls */
-export interface S3Config {
+export interface S3Config extends AwsAccess {
     region: string;
     bucket: string;
-    aws_id_key: string;
-    aws_secret_key: string;
-    aws_session_token?: string;     // NEW: support STS
     configuration_local?: boolean;
     taskName?: string;
     batchName?: string;
@@ -66,13 +63,21 @@ export class S3Service {
      * ------------------------------------------------------------------------ */
     private clientCache = new Map<string, S3Client>();
 
+    private credentialsKey(cfg: S3Config): string {
+        if (cfg.aws_credentials) {
+            if (!cfg.aws_credentials_id) throw new Error('Missing AWS session identifier.');
+            return `${cfg.region}:provider:${cfg.aws_credentials_id}`;
+        }
+        return `${cfg.region}:${cfg.aws_id_key}:${cfg.aws_secret_key}:${cfg.aws_session_token || ''}`;
+    }
+
     private getClient(cfg: S3Config): S3Client {
-        const key = `${cfg.region}:${cfg.aws_id_key}:${cfg.aws_secret_key}:${cfg.aws_session_token || ''}`;
+        const key = this.credentialsKey(cfg);
         let client = this.clientCache.get(key);
         if (!client) {
             client = new S3Client({
                 region: cfg.region,
-                credentials: {
+                credentials: cfg.aws_credentials ?? {
                     accessKeyId: cfg.aws_id_key,
                     secretAccessKey: cfg.aws_secret_key,
                     sessionToken: cfg.aws_session_token
@@ -81,6 +86,12 @@ export class S3Service {
             this.clientCache.set(key, client);
         }
         return client;
+    }
+
+    resetClients(): void {
+        this.clientCache.forEach(client => client.destroy());
+        this.clientCache.clear();
+        this.foldersCache.clear();
     }
 
     /* Backwards-compatible alias (keeps existing call sites & tests happy) */
@@ -148,7 +159,7 @@ export class S3Service {
 
     async listFolders(cfg: S3Config, prefix: string = ''): Promise<Array<{ Prefix: string }>> {
         const s3 = this.buildClient(cfg);
-        const cacheKey = `${cfg.bucket}|${cfg.region}|${prefix}`;
+        const cacheKey = `${cfg.bucket}|${this.credentialsKey(cfg)}|${prefix}`;
 
         const cached = this.foldersCache.get(cacheKey);
         if (cached && (Date.now() - cached.ts) < S3Service.LIST_TTL_MS) {
@@ -200,11 +211,6 @@ export class S3Service {
     }
 
     /* ---------- FILE DOWNLOADERS ---------- */
-
-    downloadAdministrators(cfg: S3Config) {
-        const file = `${this.getFolder(cfg)}Generator/admin.json`;
-        return cfg.configuration_local ? localRawAdmin : this.download(cfg, file);
-    }
 
     downloadTaskSettings(cfg: S3Config) {
         const file = `${this.getFolder(cfg)}Task/task.json`;
