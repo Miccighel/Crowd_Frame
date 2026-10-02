@@ -1718,6 +1718,10 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
         status.start()
         status.update('Lambda setup')
         function_runtime = 'nodejs24.x'
+        function_handler = 'index.handler'
+        function_role = f'arn:aws:iam::{aws_account_id}:role{iam_path}LambdaToDynamoDBAndS3'
+        function_timeout = 20
+        function_package_type = 'Zip'
         function_new = False
         with open(f"{folder_aws_path}index.js", 'rb') as f:
             function_source = f.read()
@@ -1736,11 +1740,11 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
             response = lambda_client.create_function(
                 FunctionName=function_name,
                 Runtime=function_runtime,
-                Handler='index.handler',
-                Role=f'arn:aws:iam::{aws_account_id}:role{iam_path}LambdaToDynamoDBAndS3',
+                Handler=function_handler,
+                Role=function_role,
                 Code={'ZipFile': function_code},
-                Timeout=20,
-                PackageType='Zip'
+                Timeout=function_timeout,
+                PackageType=function_package_type
             )
             function_new = True
             serialize_json(folder_aws_generated_path, f"lambda_{function_name}.json", response)
@@ -1749,6 +1753,23 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
             # Use the setup profile to update existing code without broadening config-user permissions.
             lambda_update_client = boto3.Session(profile_name=profile_name, region_name=aws_region).client('lambda')
             response = lambda_update_client.get_function_configuration(FunctionName=function_name)
+            function_configuration_expected = {
+                'Handler': function_handler,
+                'Role': function_role,
+                'Timeout': function_timeout,
+                'PackageType': function_package_type
+            }
+            function_configuration_different = {
+                field: (response.get(field), expected)
+                for field, expected in function_configuration_expected.items()
+                if response.get(field) != expected
+            }
+            if function_configuration_different:
+                status.stop()
+                console.print(f"[yellow]Function {function_name} in {aws_region} has different configuration.")
+                for field, (online, local) in function_configuration_different.items():
+                    console.print(f"{field}: online {online}, local {local}.")
+                raise RuntimeError('Review the shared Lambda configuration before retrying. The function was not updated.')
             function_code_hash = base64.b64encode(hashlib.sha256(function_code).digest()).decode('ascii')
             function_code_changed = response['CodeSha256'] != function_code_hash
             function_runtime_changed = response['Runtime'] != function_runtime
