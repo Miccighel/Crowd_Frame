@@ -148,6 +148,8 @@ export class QuestionnaireStepComponent implements OnInit {
     }
 
     public async ngOnInit() {
+        this.persistedQuestionnaires = [];
+        this.questionnairesArray().clear({emitEvent: false});
         /* Load from LocalStorage if present; otherwise bootstrap from S3. */
         const questionnaireKeys = Object.keys(localStorage).filter((key) =>
             key.startsWith("questionnaire-")

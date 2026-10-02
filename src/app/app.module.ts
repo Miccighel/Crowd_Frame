@@ -2,7 +2,7 @@ import {NgModule, inject, provideAppInitializer} from '@angular/core';
 import {BrowserModule} from '@angular/platform-browser';
 import {provideHttpClient, withInterceptorsFromDi, withXhr} from '@angular/common/http';
 import {FormsModule, ReactiveFormsModule} from '@angular/forms';
-import {NgOptimizedImage} from '@angular/common';
+import {DOCUMENT, NgOptimizedImage} from '@angular/common';
 import {MatProgressSpinnerModule} from '@angular/material/progress-spinner';
 
 import {NgxUiLoaderModule} from 'ngx-ui-loader';
@@ -154,6 +154,12 @@ function initActionLogger(actionLogger: ActionLogger): () => Observable<any> {
     providers: [
         SectionService,
         provideAppInitializer(() => {
+            /* Admin login must not depend on the public worker credentials. */
+            const document = inject(DOCUMENT);
+            const url = new URL(document.location.href);
+            const baseUrl = new URL(document.baseURI);
+            if (url.pathname === new URL('admin', baseUrl).pathname ||
+                (url.pathname === baseUrl.pathname && url.searchParams.get('admin') === 'true')) return Promise.resolve();
             const initializerFn = initActionLogger(inject(ActionLogger));
             return initializerFn();
         }),

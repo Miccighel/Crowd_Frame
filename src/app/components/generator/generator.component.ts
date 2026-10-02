@@ -191,6 +191,14 @@ export class GeneratorComponent implements OnDestroy {
         this.localStorageService.removeItem(GeneratorComponent.BATCHES_CACHE_KEY);
     }
 
+    private clearConfigurationCache(): void {
+        const keys = ['task-settings', 'hits', 'instructions-evaluation', 'search-engine-settings', 'worker-settings'];
+        const prefixes = ['questionnaire-', 'dimension-', 'instruction-general-'];
+        Object.keys(localStorage)
+            .filter(key => keys.includes(key) || prefixes.some(prefix => key.startsWith(prefix)))
+            .forEach(key => this.localStorageService.removeItem(key));
+    }
+
     /* ---------------------------------- Setup ---------------------------------- */
     private async safeInit(step: any, label: string) {
         if (!step || typeof step.ngOnInit !== 'function') return;
@@ -224,6 +232,8 @@ export class GeneratorComponent implements OnDestroy {
         }
 
         if (differentTask || differentBatch) {
+            /* A saved configuration belongs to one task/batch. */
+            this.clearConfigurationCache();
             this.evictBatchesCache();
             this.localStorageService.setItem('task-name', JSON.stringify(env.taskName));
             this.localStorageService.setItem('batch-name', JSON.stringify(env.batchName));

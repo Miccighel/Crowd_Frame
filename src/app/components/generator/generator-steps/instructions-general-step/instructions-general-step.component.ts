@@ -54,6 +54,8 @@ export class InstructionsGeneralStep implements OnInit {
     }
 
     public async ngOnInit() {
+        this.dataStored = []
+        this.instructions().clear({emitEvent: false})
 
         let serializedInstructions = Object.keys(localStorage).filter((key) => key.startsWith(`instruction-general-`))
         if (serializedInstructions.length > 0) {

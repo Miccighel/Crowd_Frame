@@ -106,7 +106,7 @@ export class SummaryStepComponent implements OnInit {
 
         this.fullS3Path =
             `${this.configService.environment.region}/${this.configService.environment.bucket}/` +
-            `${this.configService.environment.taskName}/${this.configService.environment.batchName}/`;
+            `${this.configService.environment['taskNameInitial']}/${this.configService.environment['batchNameInitial']}/`;
 
         this.resetEmitter = new EventEmitter<boolean>();
     }
@@ -193,8 +193,8 @@ export class SummaryStepComponent implements OnInit {
     public updateFullPath(): void {
         this.fullS3Path = this.S3Service.getTaskDataS3Path(
             this.configService.environment,
-            this.configService.environment.taskName,
-            this.configService.environment.batchName
+            this.configService.environment['taskNameInitial'],
+            this.configService.environment['batchNameInitial']
         );
         this.cdr.markForCheck();
     }

@@ -92,6 +92,7 @@ export class DimensionsStepComponent implements OnInit {
     }
 
     public async ngOnInit() {
+        this.dataStored = [];
         const serializedDimensions = Object.keys(localStorage).filter((key) =>
             key.startsWith("dimension-")
         );
