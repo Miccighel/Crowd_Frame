@@ -224,13 +224,13 @@ export class DimensionsStepComponent implements OnInit {
                 styleType: [dimension.style.type, [Validators.required]],
                 position: [dimension.style.position, [Validators.required]],
                 orientation: [dimension.style.orientation, [Validators.required]],
-                separator: [dimension.style.separator],
+                separator: [dimension.style.separator ?? false],
             });
         }
 
         this.dimensions().push(
             this._formBuilder.group({
-                name: [name, [Validators.pattern("[a-zA-Z0-9-]*"), Validators.required]],
+                name: [name, [Validators.pattern("[a-zA-Z0-9'-]*"), Validators.required]],
                 name_pretty,
                 task_type: [dimension?.task_type ?? undefined],
                 description,
@@ -263,7 +263,7 @@ export class DimensionsStepComponent implements OnInit {
                 /* Keep the loaded style while updating enabled controls. */
                 this.dimensions().at(dimensionIndex!).get("style").patchValue({
                     orientation: dimension.style.orientation,
-                    separator: dimension.style.separator
+                    separator: dimension.style.separator ?? false
                 }, {emitEvent: false});
             }
         }
@@ -318,8 +318,7 @@ export class DimensionsStepComponent implements OnInit {
 
         if (dim?.get("setScale")?.value === false) {
             dim?.get("scale")?.get("type")?.clearValidators();
-            dim?.get("setStyle")?.setValue(false);
-            dim?.get("setStyle")?.disable();
+            dim?.get("setStyle")?.enable();
         } else {
             dim?.get("scale")?.get("type")?.setValidators(Validators.required);
         }
@@ -413,11 +412,21 @@ export class DimensionsStepComponent implements OnInit {
         const dim = this.dimensions()?.at(dimensionIndex);
         const styleType = dim?.get("style")?.get("styleType")?.value;
 
+        if (dim?.get("setStyle")?.value !== true) {
+            dim?.get("style")?.disable();
+            return;
+        }
+
+        dim?.get("style")?.enable({emitEvent: false});
+        if (dim?.get("setScale")?.value === true &&
+            ["interval", "magnitude_estimation"].includes(dim?.get("scale")?.get("type")?.value)) {
+            dim?.get("style")?.get("styleType")?.disable({emitEvent: false});
+        }
         if (dim?.get("setStyle")?.value === true) {
             dim?.get("style")?.get("styleType")?.setValidators(Validators.required);
             dim?.get("style")?.get("position")?.setValidators(Validators.required);
             dim?.get("style")?.get("orientation")?.setValidators(Validators.required);
-            dim?.get("style")?.get("separator")?.setValidators(Validators.required);
+            dim?.get("style")?.get("separator")?.clearValidators();
 
             switch (styleType) {
                 case "matrix":
@@ -510,7 +519,6 @@ export class DimensionsStepComponent implements OnInit {
             if (dimension.setScale === false) {
                 delete dimension.scale;
                 dimension.scale = false;
-                dimension.style = false;
             } else {
                 if (dimension.scale.setInstructions === false) {
                     dimension.scale.instructions = false;

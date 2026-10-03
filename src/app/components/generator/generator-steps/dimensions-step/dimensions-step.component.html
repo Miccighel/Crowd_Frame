@@ -299,12 +299,10 @@
                                 <mat-divider [inset]="true"></mat-divider>
 
                                 <!-- Style: Type, Position, Orientation, Separator -->
-                                @if (dimension.get('setScale').value) {
-                                    <mat-slide-toggle color="primary" class="mt-16px mb-16px" formControlName="setStyle" (change)="resetStyle(dimensionIndex)">
-                                        <span i18n>Style</span>
-                                    </mat-slide-toggle>
-                                }
-                                @if (dimension.get('setStyle').value && dimension.get('setScale').value) {
+                                <mat-slide-toggle color="primary" class="mt-16px mb-16px" formControlName="setStyle" (change)="resetStyle(dimensionIndex)">
+                                    <span i18n>Style</span>
+                                </mat-slide-toggle>
+                                @if (dimension.get('setStyle').value) {
                                     <div formGroupName="style">
                                         <table class="width-100">
                                             <tr>
@@ -351,10 +349,10 @@
                                                     <mat-form-field matLine class="width-100" appearance="fill">
                                                         <mat-label><span i18n>Separator</span></mat-label>
                                                         <mat-select matInput formControlName="separator">
-                                                            <mat-option value="true">
+                                                            <mat-option [value]="true">
                                                                 <span i18n>True</span>
                                                             </mat-option>
-                                                            <mat-option value="false">
+                                                            <mat-option [value]="false">
                                                                 <span i18n>False</span>
                                                             </mat-option>
                                                         </mat-select>
