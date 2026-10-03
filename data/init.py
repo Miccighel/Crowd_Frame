@@ -3627,6 +3627,8 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
         task_title=task_title if task_title else None,
         task_name=task_name,
         batch_name=batch_name,
+        script_version=hashlib.sha256(script_merged_file_path.read_bytes()).hexdigest(),
+        style_version=hashlib.sha256((Path(folder_build_deploy_path) / "styles.css").read_bytes()).hexdigest(),
     )
 
     index_page_file = f"{folder_build_deploy_path}index.html"
@@ -3741,13 +3743,14 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
         console.print(panel)
 
         with open(path, "rb") as fh:
+            cache_options = {"CacheControl": "no-cache"} if content_type == "text/html" else {}
             if acl:
                 response = s3_client.put_object(
-                    Body=fh, Bucket=bucket, Key=key, ContentType=content_type, ACL=acl
+                    Body=fh, Bucket=bucket, Key=key, ContentType=content_type, ACL=acl, **cache_options
                 )
             else:
                 response = s3_client.put_object(
-                    Body=fh, Bucket=bucket, Key=key, ContentType=content_type
+                    Body=fh, Bucket=bucket, Key=key, ContentType=content_type, **cache_options
                 )
 
         console.print(
