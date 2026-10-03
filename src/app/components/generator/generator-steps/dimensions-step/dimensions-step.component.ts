@@ -199,9 +199,9 @@ export class DimensionsStepComponent implements OnInit {
                 setMultipleSelection: !!dimension.scale["multiple_selection"],
                 multiple_selection: dimension.scale["multiple_selection"] ?? false,
                 setInstructions: !!dimension.scale["instructions"],
-                min: dimension.scale["min"] ? [dimension.scale["min"], [Validators.required]] : "",
-                max: dimension.scale["max"] ? [dimension.scale["max"], [Validators.required]] : "",
-                step: dimension.scale["step"] ? [dimension.scale["step"], [Validators.required]] : "",
+                min: dimension.scale["min"] != null ? [dimension.scale["min"], [Validators.required]] : "",
+                max: dimension.scale["max"] != null ? [dimension.scale["max"], [Validators.required]] : "",
+                step: dimension.scale["step"] != null ? [dimension.scale["step"], [Validators.required]] : "",
                 mapping: this._formBuilder.array([]),
             };
             scaleConfig["instructions"] = this._formBuilder.group({
@@ -232,6 +232,7 @@ export class DimensionsStepComponent implements OnInit {
             this._formBuilder.group({
                 name: [name, [Validators.pattern("[a-zA-Z0-9-]*"), Validators.required]],
                 name_pretty,
+                task_type: [dimension?.task_type ?? undefined],
                 description,
                 example,
                 gold,
@@ -257,7 +258,14 @@ export class DimensionsStepComponent implements OnInit {
                     this.addDimensionMapping(dimensionIndex!);
                 }
             }
-            if (dimension.style) this.updateStyleType(dimensionIndex!);
+            if (dimension.style) {
+                this.updateStyleType(dimensionIndex!);
+                /* Keep the loaded style while updating enabled controls. */
+                this.dimensions().at(dimensionIndex!).get("style").patchValue({
+                    orientation: dimension.style.orientation,
+                    separator: dimension.style.separator
+                }, {emitEvent: false});
+            }
         }
     }
 
@@ -474,10 +482,11 @@ export class DimensionsStepComponent implements OnInit {
             serializedDimensions.forEach((key) => this.localStorageService.removeItem(key));
 
         const dimensionsJSON = JSON.parse(
-            JSON.stringify(this.formStep?.get("dimensions")?.value)
+            JSON.stringify(this.formStep?.get("dimensions")?.getRawValue())
         );
 
         dimensionsJSON.forEach((dimension: any, dimensionIndex: number) => {
+            if (dimension.task_type == null) delete dimension.task_type;
             if (dimension.name_pretty === "") dimension.name_pretty = false;
             if (dimension.description === "") dimension.description = false;
             if (dimension.example === "") dimension.example = false;
@@ -518,6 +527,7 @@ export class DimensionsStepComponent implements OnInit {
                         delete dimension.scale.step;
                         break;
                     case "interval":
+                        if (dimension.scale.step === "") delete dimension.scale.step;
                         delete dimension.scale.setMultipleSelection;
                         delete dimension.scale.multiple_selection;
                         delete dimension.scale.mapping;

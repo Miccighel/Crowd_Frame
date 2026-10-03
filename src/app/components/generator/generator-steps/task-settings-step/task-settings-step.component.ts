@@ -44,6 +44,7 @@ export class TaskSettingsStepComponent implements OnInit {
 
     /* STEP #6 - Task Settings */
     dataStored: TaskSettings;
+    private settingsSource: Record<string, any> = {};
     formStep: UntypedFormGroup;
 
     annotatorTypes: AnnotatorType[] = [
@@ -300,14 +301,13 @@ export class TaskSettingsStepComponent implements OnInit {
     public async ngOnInit() {
         /* Load dataStored either from local storage or S3 */
         let serializedTaskSettings = this.localStorageService.getItem("task-settings");
-        if (serializedTaskSettings) {
-            this.dataStored = new TaskSettings(JSON.parse(serializedTaskSettings));
-        } else {
-            this.initializeControls();
-            let rawTaskSettings = await this.S3Service.downloadTaskSettings(this.configService.environment);
-            this.dataStored = new TaskSettings(rawTaskSettings);
-            this.localStorageService.setItem(`task-settings`, JSON.stringify(rawTaskSettings));
-        }
+        if (!serializedTaskSettings) this.initializeControls();
+        let rawTaskSettings = serializedTaskSettings
+            ? JSON.parse(serializedTaskSettings)
+            : await this.S3Service.downloadTaskSettings(this.configService.environment);
+        this.settingsSource = JSON.parse(JSON.stringify(rawTaskSettings));
+        this.dataStored = new TaskSettings(rawTaskSettings);
+        this.localStorageService.setItem(`task-settings`, JSON.stringify(rawTaskSettings));
 
         /* Seed annotator colors if present */
         this.annotatorOptionColors = ["#FFFF7B"];
@@ -529,10 +529,16 @@ export class TaskSettingsStepComponent implements OnInit {
             }
         }
 
+        /* Restore attributes by name; HIT keys may have a different order. */
+        const storedAttributes = this.dataStored?.attributesMain ?? [];
+        const storedNames = storedAttributes.map(attribute => attribute.name)
+            .filter(name => this.hitsAttributes.includes(name));
+        this.hitsAttributes = [...storedNames, ...this.hitsAttributes.filter(name => !storedNames.includes(name))];
+
         /* Rebuild form array for attributes with stable parent path */
         this.attributesFA.clear({emitEvent: true});
         for (let i = 0; i < this.hitsAttributes.length; i++) {
-            const existing = this.dataStored?.attributesMain?.[i];
+            const existing = storedAttributes.find(attribute => attribute.name === this.hitsAttributes[i]);
             this.addHitAttribute(this.hitsAttributes[i], existing ?? null);
         }
 
@@ -1036,7 +1042,12 @@ export class TaskSettingsStepComponent implements OnInit {
     /* JSON Output */
 
     serializeConfiguration() {
-        let taskSettingsJSON = JSON.parse(JSON.stringify(this.formStep.value));
+        /* Keep settings that have no generator control. */
+        let taskSettingsJSON = {...this.settingsSource, ...JSON.parse(JSON.stringify(this.formStep.value))};
+        if (!this.docsDetected) {
+            if ("documents" in this.settingsSource) taskSettingsJSON.documents = this.settingsSource["documents"];
+            else delete taskSettingsJSON.documents;
+        }
 
         if (!taskSettingsJSON.time_assessment) {
             taskSettingsJSON.time_assessment = 2;
@@ -1087,7 +1098,12 @@ export class TaskSettingsStepComponent implements OnInit {
                     attribute["annotate"] = false;
                     attribute["required"] = false;
                 }
-                taskSettingsJSON["attributes"][attributeIndex] = attribute;
+                const storedAttribute = this.settingsSource["attributes"]?.find(item => item.name === attribute.name);
+                if (storedAttribute && "name_pretty" in storedAttribute &&
+                    !this.attributesFA.at(Number(attributeIndex)).get("name_pretty").dirty) {
+                    attribute.name_pretty = storedAttribute.name_pretty;
+                }
+                taskSettingsJSON["attributes"][attributeIndex] = {...storedAttribute, ...attribute};
             }
         }
 
