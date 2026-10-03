@@ -19,6 +19,33 @@ html {
     display: grid;
     place-items: center;
     padding: var(--adm-gap);
+    box-sizing: border-box;
+}
+
+.login-card {
+    width: 100%;
+    max-width: 420px;
+
+    .login-title {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: var(--adm-gap);
+    }
+
+    .brand {
+        margin: 0;
+    }
+
+    form {
+        display: grid;
+        gap: 8px;
+        padding-top: 8px;
+    }
+
+    mat-form-field {
+        width: 100%;
+    }
 }
 
 /* ───────── Shell layout ───────── */

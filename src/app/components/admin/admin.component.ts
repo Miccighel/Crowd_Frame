@@ -269,8 +269,9 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
 
     /* ───────────────────────────── Auth ──────────────────────────────────── */
 
-    async verifyAdminCredentials(): Promise<void> {
+    async verifyAdminCredentials(username: string, password: string): Promise<void> {
         if (this.loginPending || this.loginGranted) return;
+        this.loginForm.patchValue({username, password});
         if (!this.loginForm.valid) {
             this.showToast('Please, fill in all fields.', 4000);
             return;
@@ -280,8 +281,6 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
         this.loginError = '';
         this.overlay.startLoader(this.ADMIN_LOADER_ID);
         try {
-            const username = String(this.usernameControl.value ?? '');
-            const password = String(this.passwordControl.value ?? '');
             await this.auth.signIn(username, password);
             if (this.destroyed) return;
             this.loginGranted = true;
