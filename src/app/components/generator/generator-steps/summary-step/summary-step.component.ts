@@ -243,6 +243,14 @@ export class SummaryStepComponent implements OnInit {
         }
     }
 
+    public resetConfiguration(): void {
+        this.uploadStarted = false;
+        this.uploadCompleted = false;
+        this.showRawPreviews = false;
+        this.resetEmitter.emit(true);
+        this.cdr.markForCheck();
+    }
+
     /* ---------- Validity getters ---------- */
     get questionnairesValid(): boolean {
         return !!this.questionnaireStep?.formStep?.valid;

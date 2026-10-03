@@ -115,7 +115,12 @@ export class S3Service {
     async download<T = any>(cfg: S3Config, key: string): Promise<T> {
         const s3 = this.buildClient(cfg);
         const {Body}: GetObjectCommandOutput = await s3.send(
-            new GetObjectCommand({Bucket: cfg.bucket, Key: key})
+            new GetObjectCommand({
+                Bucket: cfg.bucket,
+                Key: key,
+                /* Admin configuration must reflect the latest upload. */
+                ResponseCacheControl: cfg.aws_credentials ? 'no-cache' : undefined
+            })
         );
 
         /* Browser-safe way to read the stream */
