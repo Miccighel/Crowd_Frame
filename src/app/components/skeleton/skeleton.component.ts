@@ -827,7 +827,7 @@ export class SkeletonComponent implements OnInit, OnDestroy {
 
                 const s3Workers = await this.S3Service.downloadWorkers(env, batchName);
                 const tableName = previousTaskName && previousBatchName
-                    ? tableNames.find(t => t === `${previousTaskName}_${previousBatchName}_ACL`)
+                    ? tableNames.find(t => t === `Crowd_Frame-${previousTaskName}_${previousBatchName}_ACL`)
                     : undefined;
 
                 const meta: any = {};
@@ -840,7 +840,8 @@ export class SkeletonComponent implements OnInit, OnDestroy {
         const batchesStatus = new Map<string, any>(prevBatchEntries);
 
         /* 1) Previous-batch BLACKLIST. */
-        for (const [, meta] of batchesStatus.entries()) {
+        for (const [batchName, meta] of batchesStatus.entries()) {
+            if (!prevBlacklistBatches.includes(batchName)) continue;
             if (meta.tableName) {
                 const result = await this.dynamoDBService.getACLRecordIpAddress(env, ip, meta.tableName);
                 const items: any[] = result?.Items ?? [];
@@ -864,7 +865,8 @@ export class SkeletonComponent implements OnInit, OnDestroy {
 
         /* 2) Previous-batch WHITELIST can override. */
         if (!taskAllowed) {
-            for (const [, meta] of batchesStatus.entries()) {
+            for (const [batchName, meta] of batchesStatus.entries()) {
+                if (!prevWhitelistBatches.includes(batchName)) continue;
                 if (meta.tableName) {
                     const result = await this.dynamoDBService.getACLRecordIpAddress(env, ip, meta.tableName);
                     const items: any[] = result?.Items ?? [];
