@@ -230,11 +230,21 @@ export class DynamoDBService {
     /* Lists tables in the current account/region */
     async listTables(cfg: Cfg | any): Promise<ListTablesCommandOutput> {
         this.ensureClients(cfg);
-        return this.send<ListTablesCommandOutput>(
+        let page = await this.send<ListTablesCommandOutput>(
             this.getBase(),
             new ListTablesCommand({}),
             'ListTables'
         );
+        const tableNames = [...(page.TableNames ?? [])];
+        while (page.LastEvaluatedTableName) {
+            page = await this.send<ListTablesCommandOutput>(
+                this.getBase(),
+                new ListTablesCommand({ExclusiveStartTableName: page.LastEvaluatedTableName}),
+                'ListTables'
+            );
+            tableNames.push(...(page.TableNames ?? []));
+        }
+        return {...page, TableNames: tableNames};
     }
 
     /* ======================== QUERY ====================== */
@@ -300,6 +310,57 @@ export class DynamoDBService {
             }),
             'Query(ACL by ip_address)'
         );
+    }
+
+    /* Checks previous-batch participation by IP; scans legacy ACLs without an active IP index. */
+    async hasACLRecordIpAddress(
+        cfg: Cfg | any,
+        ipAddress: string | { ip?: string },
+        tableName: string
+    ): Promise<boolean> {
+        this.ensureClients(cfg);
+        const ip = typeof ipAddress === 'string' ? ipAddress : ipAddress?.ip;
+        if (!ip) return false;
+
+        const description = await this.describeTable(tableName);
+        const indexed = description.Table?.GlobalSecondaryIndexes?.some(
+            index => index.IndexName === 'ip_address-index' && index.IndexStatus === 'ACTIVE'
+        ) ?? false;
+        let lastEvaluatedKey: Record<string, unknown> | undefined;
+        do {
+            const page = indexed
+                ? await this.send<QueryCommandOutput>(
+                    this.getDoc(),
+                    new QueryCommand({
+                        TableName: tableName,
+                        IndexName: 'ip_address-index',
+                        KeyConditionExpression: 'ip_address = :ip',
+                        ExpressionAttributeValues: {':ip': ip},
+                        Select: 'COUNT',
+                        ExclusiveStartKey: lastEvaluatedKey,
+                        ScanIndexForward: true
+                    }),
+                    'Query(ACL participation by ip_address)'
+                )
+                : await this.send<ScanCommandOutput>(
+                    this.getDoc(),
+                    new ScanCommand({
+                        TableName: tableName,
+                        /* Preserve ip_address precedence over the legacy ipAddress field. */
+                        FilterExpression: '#ip = :ip OR #ip.#string = :ip OR ' +
+                            '((attribute_not_exists(#ip) OR attribute_type(#ip, :null_type)) ' +
+                            'AND (#legacy_ip = :ip OR #legacy_ip.#string = :ip))',
+                        ExpressionAttributeNames: {'#ip': 'ip_address', '#legacy_ip': 'ipAddress', '#string': 'S'},
+                        ExpressionAttributeValues: {':ip': ip, ':null_type': 'NULL'},
+                        Select: 'COUNT',
+                        ExclusiveStartKey: lastEvaluatedKey
+                    }),
+                    'Scan(legacy ACL participation by ip_address)'
+                );
+            if ((page.Count ?? 0) > 0) return true;
+            lastEvaluatedKey = page.LastEvaluatedKey;
+        } while (lastEvaluatedKey && Object.keys(lastEvaluatedKey).length > 0);
+        return false;
     }
 
     /* ACL scan via unit_id index; locally sorted for deterministic processing */

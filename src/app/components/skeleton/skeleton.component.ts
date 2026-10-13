@@ -843,13 +843,7 @@ export class SkeletonComponent implements OnInit, OnDestroy {
         for (const [batchName, meta] of batchesStatus.entries()) {
             if (!prevBlacklistBatches.includes(batchName)) continue;
             if (meta.tableName) {
-                const result = await this.dynamoDBService.getACLRecordIpAddress(env, ip, meta.tableName);
-                const items: any[] = result?.Items ?? [];
-                const match = items.some((it: any) => {
-                    const itemIp: string | undefined =
-                        (it && typeof it === 'object' && ((it as any).ip_address?.S ?? (it as any).ip_address ?? (it as any).ipAddress?.S ?? (it as any).ipAddress)) as string | undefined;
-                    return itemIp === ip;
-                });
+                const match = await this.dynamoDBService.hasACLRecordIpAddress(env, ip, meta.tableName);
                 if (match) {
                     taskAllowed = false;
                     this.worker.setParameter('status_code', StatusCodes.WORKER_BLACKLIST_PREVIOUS);
@@ -868,13 +862,7 @@ export class SkeletonComponent implements OnInit, OnDestroy {
             for (const [batchName, meta] of batchesStatus.entries()) {
                 if (!prevWhitelistBatches.includes(batchName)) continue;
                 if (meta.tableName) {
-                    const result = await this.dynamoDBService.getACLRecordIpAddress(env, ip, meta.tableName);
-                    const items: any[] = result?.Items ?? [];
-                    const match = items.some((it: any) => {
-                        const itemIp: string | undefined =
-                            (it && typeof it === 'object' && ((it as any).ip_address?.S ?? (it as any).ip_address ?? (it as any).ipAddress?.S ?? (it as any).ipAddress)) as string | undefined;
-                        return itemIp === ip;
-                    });
+                    const match = await this.dynamoDBService.hasACLRecordIpAddress(env, ip, meta.tableName);
                     if (match) {
                         taskAllowed = true;
                         this.worker.setParameter('status_code', StatusCodes.WORKER_WHITELIST_PREVIOUS);
