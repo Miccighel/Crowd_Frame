@@ -117,6 +117,7 @@ export class GeneratorComponent implements OnDestroy {
     filteredBatchesTree: TaskNode[] = [];
 
     batchesTreeInitialization = false;
+    configurationReloading = false;
     public showBatchesToolbar = true;
 
     /** filter input */
@@ -337,6 +338,7 @@ export class GeneratorComponent implements OnDestroy {
 
     /* ---------------------------------- Clone / Restore ---------------------------------- */
     async clonePreviousBatch(data: any) {
+        if (this.configurationReloading) return;
         try {
             const selected = data?.value ?? '';
             let taskName: string | null = null;
@@ -361,9 +363,11 @@ export class GeneratorComponent implements OnDestroy {
             this.configService.environment['batchName'] = bName;
 
             this.taskCloned = true;
+            this.configurationReloading = true;
             this.batchesTreeInitialization = false;
 
             await this.performGeneratorSetup();
+            this.clearConfigurationCache();
 
             await this.safeInit(this.questionnaireStep, 'questionnaire');
             await this.safeInit(this.dimensionsStep, 'dimensions');
@@ -373,11 +377,13 @@ export class GeneratorComponent implements OnDestroy {
             await this.safeInit(this.taskSettingsStep, 'task-settings');
             await this.safeInit(this.workerChecksStep, 'worker-checks');
         } finally {
+            this.configurationReloading = false;
             this.changeDetector.markForCheck();
         }
     }
 
     async restoreGenerator() {
+        if (this.configurationReloading) return;
         try {
             this.generator.selectedIndex = 1;
             this.batchCloned = new UntypedFormControl();
@@ -387,9 +393,11 @@ export class GeneratorComponent implements OnDestroy {
             this.configService.environment['batchName'] = this.configService.environment['batchNameInitial'];
 
             this.taskCloned = true;
+            this.configurationReloading = true;
             this.batchesTreeInitialization = false;
 
             await this.performGeneratorSetup();
+            this.clearConfigurationCache();
 
             await this.safeInit(this.questionnaireStep, 'questionnaire');
             await this.safeInit(this.dimensionsStep, 'dimensions');
@@ -399,6 +407,7 @@ export class GeneratorComponent implements OnDestroy {
             await this.safeInit(this.taskSettingsStep, 'task-settings');
             await this.safeInit(this.workerChecksStep, 'worker-checks');
         } finally {
+            this.configurationReloading = false;
             this.changeDetector.markForCheck();
         }
     }

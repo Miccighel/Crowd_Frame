@@ -330,7 +330,7 @@ export class TaskSettingsStepComponent implements OnInit {
                 [Validators.required]
             ],
             time_check_amount: [
-                this.dataStored ? (this.dataStored.time_check_amount ? this.dataStored.time_check_amount : "") : "",
+                this.dataStored?.time_check_amount ?? "",
                 [Validators.required]
             ],
             time_assessment: [

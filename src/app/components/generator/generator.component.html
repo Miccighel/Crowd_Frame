@@ -1,5 +1,5 @@
 <!-- Main wizard: horizontal layout with labels under icons -->
-<mat-horizontal-stepper labelPosition="bottom" #generator>
+<mat-horizontal-stepper labelPosition="bottom" [attr.inert]="configurationReloading ? '' : null" #generator>
 
     <!-- Step #1 - Questionnaires -->
     <mat-step [stepControl]="questionnaireStepForm">
@@ -57,6 +57,7 @@
             <ng-template matStepLabel><span i18n>Worker Checks</span></ng-template>
             <app-worker-checks
                 [batchesTree]="batchesTree"
+                [batchesTreeInitialized]="batchesTreeInitialization"
                 (formEmitter)="storeWorkerChecksForm($event)">
             </app-worker-checks>
         </mat-step>
@@ -85,7 +86,7 @@
 <mat-expansion-panel id="cloneTask" [expanded]="showBatchesToolbar" class="green-theme">
 
     <!-- INIT HEADER -->
-    @if (!this.batchesTreeInitialization) {
+    @if (!batchesTreeInitialization || configurationReloading) {
         <mat-expansion-panel-header>
             <mat-panel-title><span i18n>Initialization</span></mat-panel-title>
             <mat-panel-description><span i18n>in progress...</span></mat-panel-description>
@@ -93,12 +94,12 @@
     }
 
     <!-- INIT BODY -->
-    @if (!this.batchesTreeInitialization) {
+    @if (!batchesTreeInitialization || configurationReloading) {
         <mat-progress-bar mode="indeterminate"></mat-progress-bar>
     }
 
     <!-- READY HEADER -->
-    @if (this.batchesTreeInitialization) {
+    @if (batchesTreeInitialization && !configurationReloading) {
         <mat-expansion-panel-header>
             <mat-panel-title><span i18n>Clone</span></mat-panel-title>
             <mat-panel-description><span i18n>a deployed batch</span></mat-panel-description>
@@ -106,7 +107,7 @@
     }
 
     <!-- READY BODY -->
-    @if (this.batchesTreeInitialization) {
+    @if (batchesTreeInitialization && !configurationReloading) {
 
         @if (this.batchesTree.length > 0) {
             <mat-form-field appearance="fill" class="width-100">

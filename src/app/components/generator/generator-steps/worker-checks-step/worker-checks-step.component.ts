@@ -51,6 +51,7 @@ export class WorkerChecksStepComponent implements OnInit, OnChanges {
 
     /* map task::batch → FormArray index (stable binding) */
     private batchIndexByKey = new Map<string, number>();
+    private initializedBatch?: string;
 
     constructor(
         private localStorageService: LocalStorageService,
@@ -69,12 +70,15 @@ export class WorkerChecksStepComponent implements OnInit, OnChanges {
     /* ---------------- Lifecycle ---------------- */
 
     async ngOnInit() {
+        const env = this.configService.environment;
+        const batch = this.S3Service.getFolder(env);
         const serializedWorkerChecks = this.localStorageService.getItem('worker-settings');
 
         if (serializedWorkerChecks) {
             this.dataStored = new WorkerSettings(JSON.parse(serializedWorkerChecks));
         } else {
-            const rawWorkerChecks = await this.S3Service.downloadWorkers(this.configService.environment);
+            const rawWorkerChecks = await this.S3Service.downloadWorkers(env);
+            if (batch !== this.S3Service.getFolder(env)) return;
             this.dataStored = new WorkerSettings(rawWorkerChecks);
             this.localStorageService.setItem('worker-settings', JSON.stringify(rawWorkerChecks));
         }
@@ -99,11 +103,14 @@ export class WorkerChecksStepComponent implements OnInit, OnChanges {
         this.formStep.valueChanges.subscribe(() => this.serializeConfiguration());
         this.serializeConfiguration();
 
+        this.initializedBatch = batch;
         this.formEmitter.emit(this.formStep);
     }
 
     ngOnChanges(changes: SimpleChanges): void {
-        if ((changes['batchesTree'] || changes['batchesTreeInitialized'])
+        /* Keep the previous form from overwriting the configuration during a clone. */
+        if (this.initializedBatch === this.S3Service.getFolder(this.configService.environment)
+            && (changes['batchesTree'] || changes['batchesTreeInitialized'])
             && this.batchesTreeInitialized && this.batchesTree?.length) {
             this.rebuildFormArrayFromTree();
             this.serializeConfiguration();
