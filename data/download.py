@@ -3536,6 +3536,8 @@ if refresh_logs or not os.path.exists(df_log_path):
                                 row['log_key_sequence_timestamp'] = key_sequence['timeStamp']
                                 row['log_key_sequence_key'] = key_sequence['key'] if 'key' in key_sequence else np.nan
                                 df_logs_part.loc[len(df_logs_part)] = row
+                            if log_details['keySequence']:
+                                continue
                         elif data_log['type'] == 'movements':
                             for attribute, value in log_details.items():
                                 attribute_parsed = re.sub(r'(?<!^)(?=[A-Z])', '_', attribute).lower()
@@ -3561,6 +3563,8 @@ if refresh_logs or not os.path.exists(df_log_path):
                                             df_logs_part[attribute_parsed] = np.nan
                                         row[attribute_parsed] = value
                                 df_logs_part.loc[len(df_logs_part)] = row
+                            if log_details['points']:
+                                continue
                         elif data_log['type'] == 'click':
                             for attribute, value in log_details.items():
                                 attribute_parsed = re.sub(r'(?<!^)(?=[A-Z])', '_', attribute).lower()
@@ -3575,7 +3579,6 @@ if refresh_logs or not os.path.exists(df_log_path):
                                 if attribute_parsed not in df_logs_part.columns:
                                     df_logs_part[attribute_parsed] = np.nan
                                 row[attribute_parsed] = value
-                            df_logs_part.loc[len(df_logs_part)] = row
                         elif data_log['type'] == 'queryResults':
                             if 'log_section' not in df_logs_part.columns:
                                 df_logs_part['log_section'] = np.nan
@@ -3593,7 +3596,6 @@ if refresh_logs or not os.path.exists(df_log_path):
                                     df_logs_part[attribute_parsed] = np.nan
                                 if attribute_parsed == 'target':
                                     row[attribute_parsed] = value.replace("\n", '')
-                            df_logs_part.loc[len(df_logs_part)] = row
                         elif data_log['type'] == 'context':
                             for detail_kind, detail_val in log_details.items():
                                 detail_kind_parsed = f"log_{re.sub(r'(?<!^)(?=[A-Z])', '_', detail_kind).lower()}"
@@ -3602,7 +3604,6 @@ if refresh_logs or not os.path.exists(df_log_path):
                                 if type(detail_val) == str:
                                     detail_val.replace('\n', '')
                                 row[detail_kind_parsed] = detail_val
-                            df_logs_part.loc[len(df_logs_part)] = row
                         elif data_log['type'] == 'init' or \
                             data_log['type'] == 'window_blur' or \
                             data_log['type'] == 'window_focus' or \
@@ -3617,7 +3618,6 @@ if refresh_logs or not os.path.exists(df_log_path):
                                 if attribute_parsed not in df_logs_part.columns:
                                     df_logs_part[attribute_parsed] = np.nan
                                 row[attribute_parsed] = value
-                            df_logs_part.loc[len(df_logs_part)] = row
                         elif data_log['type'] == 'selection':
                             for attribute, value in log_details.items():
                                 attribute_parsed = f"log_{re.sub(r'(?<!^)(?=[A-Z])', '_', attribute).lower()}"
@@ -3625,7 +3625,6 @@ if refresh_logs or not os.path.exists(df_log_path):
                                     df_logs_part[attribute_parsed] = np.nan
                                 if attribute_parsed == 'selected':
                                     row[attribute_parsed] = value.replace("\n", '')
-                            df_logs_part.loc[len(df_logs_part)] = row
                         elif data_log['type'] == 'paste' or data_log['type'] == 'text':
                             for attribute, value in log_details.items():
                                 attribute_parsed = f"log_{re.sub(r'(?<!^)(?=[A-Z])', '_', attribute).lower()}"
@@ -3633,7 +3632,6 @@ if refresh_logs or not os.path.exists(df_log_path):
                                     df_logs_part[attribute_parsed] = np.nan
                                 if attribute_parsed == 'text':
                                     row[attribute_parsed] = value.replace("\n", '')
-                            df_logs_part.loc[len(df_logs_part)] = row
                         elif data_log['type'] == 'query':
                             if 'log_section' not in df_logs_part.columns:
                                 df_logs_part['log_section'] = np.nan
@@ -3642,12 +3640,10 @@ if refresh_logs or not os.path.exists(df_log_path):
                             row['log_section'] = log_details['section']
                             row['log_query_text'] = log_details['query']['text']
                             row['log_query_text_encoded'] = log_details['query']['encoded']
-                            df_logs_part.loc[len(df_logs_part)] = row
                         elif data_log['type'] == 'linkVisited':
                             if 'log_section' not in df_logs_part.columns:
                                 df_logs_part['log_section'] = np.nan
                             row['log_section'] = log_details['section']
-                            df_logs_part.loc[len(df_logs_part)] = row
                         else:
                             print(data_log['type'])
                             print(log_details)
