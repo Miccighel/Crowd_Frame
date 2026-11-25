@@ -291,7 +291,7 @@ AWS credentials. Their role can read existing configurations for reuse in the
 Generator, write/delete objects under that task/batch's private bucket prefix and
 manage its ACL/Data tables; direct Logger writes stay denied.
 
-The build contains only public Cognito identifiers. Passwords, login tokens and
+The build contains the public Cognito identifiers. Passwords, login tokens and
 administrator AWS credentials are not written to the build or browser storage.
 The admin session renews credentials while in use and has an explicit logout.
 Existing account passwords are preserved when running `init.py` again: changing
@@ -300,15 +300,21 @@ reuses another account; it does not revoke other administrators. Manage existing
 accounts and reset their passwords through the Cognito console. The old
 `Generator/admin.json` login is no longer used.
 
-For an existing installation, publish and verify the Cognito-enabled admin panel
-for every app that still needs administration before restricting the shared
-worker policy. `init.py` preserves those existing worker grants and reports the
-pending migration; the proposed policy is saved at
-`data/aws/generated/policy_CrowdWorkersInteractionPolicy_cognito.json` for review.
-Activating its `DenyPrivateBucketWrite` and `DenyDatabaseDelete` statements makes
-configuration writes and data deletions require the admin role. Old generators
-using worker credentials then lose these operations. Worker access across batches
-is a separate migration.
+### Worker Access
+
+New builds use a separate Cognito guest identity pool and IAM role for each
+task/batch, both locally and when deployed. Workers do not need an extra login.
+`init.py` writes the public pool ID to the environments instead of shared AWS keys.
+The SDK renews temporary credentials while the app is in use.
+
+The role reads that batch's task files and accesses its ACL/Data tables. Previous
+batch participation checks use read-only ACL counts and worker lists. Downloads
+across several batches continue to use the configured researcher profiles.
+Guest credentials are available without proof of participant identity.
+
+`init.py` preserves the existing shared worker user and policy. Rebuild and verify
+the apps that still need to run before restricting shared access. If you use an
+existing AWS Budgets action, review its targets for the new worker roles.
 
 ### Step Overview
 

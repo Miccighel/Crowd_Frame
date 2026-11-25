@@ -17,6 +17,7 @@ export interface AwsAccess {
   aws_session_token?: string;
   aws_credentials?: AwsCredentialProvider;
   aws_credentials_id?: string;
+  aws_credentials_context?: 'worker' | 'admin';
 }
 
 @Injectable({
@@ -32,6 +33,7 @@ export class ConfigService {
     cognito_user_pool_id?: string;
     cognito_client_id?: string;
     cognito_identity_pool_id?: string;
+    cognito_worker_identity_pool_id?: string;
   } = {...environment}
 
   resetTaskNames(): void {

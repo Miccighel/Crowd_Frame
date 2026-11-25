@@ -67,6 +67,7 @@ export class AdminAuthService {
             this.assertCurrent(session);
             env.aws_credentials = () => this.resolveCredentials(session);
             env.aws_credentials_id = `admin-${generation}`;
+            env.aws_credentials_context = 'admin';
         } catch (error) {
             if (generation === this.generation) this.clearSession();
             throw error;
@@ -99,6 +100,7 @@ export class AdminAuthService {
         this.session = undefined;
         delete this.config.environment.aws_credentials;
         delete this.config.environment.aws_credentials_id;
+        delete this.config.environment.aws_credentials_context;
     }
 
     private assertCurrent(session: AdminSession): void {

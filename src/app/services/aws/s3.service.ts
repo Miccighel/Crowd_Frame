@@ -119,7 +119,7 @@ export class S3Service {
                 Bucket: cfg.bucket,
                 Key: key,
                 /* Admin configuration must reflect the latest upload. */
-                ResponseCacheControl: cfg.aws_credentials ? 'no-cache' : undefined
+                ResponseCacheControl: cfg.aws_credentials_context === 'admin' ? 'no-cache' : undefined
             })
         );
 

@@ -40,6 +40,7 @@ from shared import serialize_json
 from shared import read_json
 from shared import remove_json
 from administrators import configure_administrators, validate_administrator_settings
+from workers import configure_workers, configure_worker_budget, validate_worker_settings
 
 warnings.simplefilter(action='ignore', category=FutureWarning)
 
@@ -169,6 +170,7 @@ if platform == 'toloka':
     stop_sequence()
 
 validate_administrator_settings(admin_user, admin_password, task_name, batch_name)
+validate_worker_settings(task_name, batch_name, table_acl_name, table_data_name)
 
 console.rule(f"{step_index} - Configuration Policy")
 step_index = step_index + 1
@@ -533,268 +535,6 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
         handle_aws_error(error.response)
         stop_sequence()
 
-    console.rule(f"{step_index} - Crowd Workers Interaction Policy")
-    step_index = step_index + 1
-
-    status.start()
-    status.update(f"Creating policy to allow crowd workers interaction")
-
-    admin_policy_migration_pending = False
-    crowd_workers_policy = {
-        "Version": "2012-10-17",
-        "Statement": [
-            {
-                "Sid": "AllowBucketInteraction",
-                "Effect": "Allow",
-                "Action": [
-                    "s3:PutObject",
-                    "s3:GetObject",
-                    "s3:ListBucket"
-                ],
-                "Resource": [
-                    f"arn:aws:s3:::{aws_private_bucket}",
-                    f"arn:aws:s3:::{aws_private_bucket}/*",
-                    f"arn:aws:s3:::{aws_deploy_bucket}",
-                    f"arn:aws:s3:::{aws_deploy_bucket}/*"
-                ]
-            },
-            {
-                "Sid": "AllowDatabaseInteraction",
-                "Effect": "Allow",
-                "Action": [
-                    "dynamodb:DescribeTable",
-                    "dynamodb:PutItem",
-                    "dynamodb:UpdateItem",
-                    "dynamodb:DeleteItem",
-                    "dynamodb:GetItem",
-                    "dynamodb:Query",
-                    "dynamodb:Scan"
-                ],
-                "Resource": [
-                    f"arn:aws:dynamodb:{aws_region}:{aws_account_id}:table/Crowd_Frame-*"
-                ]
-            },
-            {
-                "Sid": "AllowDatabaseListing",
-                "Effect": "Allow",
-                "Action": [
-                    "dynamodb:ListTables"
-                ],
-                "Resource": "*"
-            },
-            {
-                "Sid": "DenyDeployBucketWrite",
-                "Effect": "Deny",
-                "Action": [
-                    "s3:PutObject"
-                ],
-                "Resource": [
-                    f"arn:aws:s3:::{aws_deploy_bucket}/*"
-                ]
-            },
-            {
-                "Sid": "DenyLoggerTableWrite",
-                "Effect": "Deny",
-                "Action": [
-                    "dynamodb:PutItem",
-                    "dynamodb:UpdateItem",
-                    "dynamodb:DeleteItem"
-                ],
-                "Resource": [
-                    f"arn:aws:dynamodb:{aws_region}:{aws_account_id}:table/Crowd_Frame-*_Logger"
-                ]
-            },
-            {
-                "Sid": "DenyPrivateBucketWrite",
-                "Effect": "Deny",
-                "Action": ["s3:PutObject", "s3:PutObjectAcl", "s3:DeleteObject"],
-                "Resource": [f"arn:aws:s3:::{aws_private_bucket}/*"]
-            },
-            {
-                "Sid": "DenyDatabaseDelete",
-                "Effect": "Deny",
-                "Action": ["dynamodb:DeleteItem"],
-                "Resource": [f"arn:aws:dynamodb:{aws_region}:{aws_account_id}:table/Crowd_Frame-*"]
-            }
-        ]
-    }
-    crowd_workers_cognito_policy = crowd_workers_policy
-
-    policy = None
-    try:
-        policy = iam_client.create_policy(
-            PolicyName='CrowdWorkersInteractionPolicy',
-            Description='Provides crowd workers interaction with Crowd_Frame ecosystem',
-            PolicyDocument=json.dumps(crowd_workers_policy)
-        )
-        console.print(f"[green]Policy creation completed[/green], HTTP STATUS CODE: {policy['ResponseMetadata']['HTTPStatusCode']}.")
-    except iam_client.exceptions.EntityAlreadyExistsException as exception:
-        console.print(f"[yellow]Policy already created[/yellow]")
-        policy = iam_client.get_policy(PolicyArn=f"arn:aws:iam::{aws_account_id}:policy/CrowdWorkersInteractionPolicy")
-        console.print(f"[green]Policy retrieved[/green], HTTP STATUS CODE: {policy['ResponseMetadata']['HTTPStatusCode']}.")
-
-        policy_version = iam_client.get_policy_version(
-            PolicyArn=policy['Policy']['Arn'],
-            VersionId=policy['Policy']['DefaultVersionId']
-        )
-        policy_document = policy_version['PolicyVersion']['Document']
-        # Stop before replacing DynamoDB permissions shared by existing tasks.
-        database_policy_existing = [
-            statement.copy() for statement in policy_document['Statement']
-            if statement.get('Sid') in ['AllowDatabaseInteraction', 'AllowDatabaseListing']
-        ]
-        database_policy_expected = [statement.copy() for statement in crowd_workers_policy['Statement'][1:3]]
-        for statements in [database_policy_existing, database_policy_expected]:
-            for statement in statements:
-                for field in ['Action', 'Resource']:
-                    if field in statement:
-                        statement[field] = sorted([statement[field]] if isinstance(statement[field], str) else statement[field])
-            statements.sort(key=lambda statement: statement['Sid'])
-        if database_policy_existing != database_policy_expected:
-            status.stop()
-            console.print('[yellow]CrowdWorkersInteractionPolicy is shared by all tasks. DynamoDB permissions differ.')
-            console.print(f"Existing DynamoDB permissions: {json.dumps(database_policy_existing, indent=2)}")
-            console.print(f"Expected DynamoDB permissions for {aws_region}: {json.dumps(database_policy_expected, indent=2)}")
-            raise RuntimeError('Review the shared DynamoDB permissions before retrying. CrowdWorkersInteractionPolicy was not updated.')
-        # Stop before replacing the deploy write deny shared by existing tasks.
-        deploy_policy_existing = [
-            statement.copy() for statement in policy_document['Statement']
-            if statement.get('Sid') == 'DenyDeployBucketWrite'
-        ]
-        deploy_policy_expected = [crowd_workers_policy['Statement'][3].copy()]
-        for statements in [deploy_policy_existing, deploy_policy_expected]:
-            for statement in statements:
-                for field in ['Action', 'Resource']:
-                    if field in statement:
-                        statement[field] = sorted([statement[field]] if isinstance(statement[field], str) else statement[field])
-        if deploy_policy_existing != deploy_policy_expected:
-            status.stop()
-            console.print('[yellow]CrowdWorkersInteractionPolicy is shared by all tasks. Deploy write restrictions differ.')
-            console.print(f"Existing deploy write restrictions: {json.dumps(deploy_policy_existing, indent=2)}")
-            console.print(f"Expected deploy write restrictions for {aws_deploy_bucket}: {json.dumps(deploy_policy_expected, indent=2)}")
-            raise RuntimeError('Review the shared deploy write restrictions before retrying. CrowdWorkersInteractionPolicy was not updated.')
-        # Stop before replacing a logger write deny already shared by existing tasks.
-        logger_policy_existing = [
-            statement.copy() for statement in policy_document['Statement']
-            if statement.get('Sid') == 'DenyLoggerTableWrite'
-        ]
-        logger_policy_expected = [crowd_workers_policy['Statement'][4].copy()]
-        for statements in [logger_policy_existing, logger_policy_expected]:
-            for statement in statements:
-                for field in ['Action', 'Resource']:
-                    if field in statement:
-                        statement[field] = sorted([statement[field]] if isinstance(statement[field], str) else statement[field])
-        if logger_policy_existing and logger_policy_existing != logger_policy_expected:
-            status.stop()
-            console.print('[yellow]CrowdWorkersInteractionPolicy is shared by all tasks. Logger write restrictions differ.')
-            console.print(f"Existing logger write restrictions: {json.dumps(logger_policy_existing, indent=2)}")
-            console.print(f"Expected logger write restrictions for {aws_region}: {json.dumps(logger_policy_expected, indent=2)}")
-            raise RuntimeError('Review the shared logger write restrictions before retrying. CrowdWorkersInteractionPolicy was not updated.')
-        # Existing generators still use worker credentials. Coordinate this migration after publishing Cognito-enabled apps.
-        admin_policy_existing = [
-            statement.copy() for statement in policy_document['Statement']
-            if statement.get('Sid') in ['DenyPrivateBucketWrite', 'DenyDatabaseDelete']
-        ]
-        admin_policy_expected = [statement.copy() for statement in crowd_workers_policy['Statement'][5:]]
-        for statements in [admin_policy_existing, admin_policy_expected]:
-            for statement in statements:
-                for field in ['Action', 'Resource']:
-                    statement[field] = sorted([statement[field]] if isinstance(statement[field], str) else statement[field])
-            statements.sort(key=lambda statement: statement['Sid'])
-        if admin_policy_existing and admin_policy_existing != admin_policy_expected:
-            status.stop()
-            raise RuntimeError('Review the shared admin/worker restrictions before retrying. CrowdWorkersInteractionPolicy was not updated.')
-        admin_policy_migration_pending = not admin_policy_existing
-        if admin_policy_migration_pending:
-            console.print('[yellow]Cognito migration pending: publish and verify the new admin login for existing apps before activating the shared worker write/delete restrictions.')
-            console.print('[yellow]Public worker credentials retain their existing permissions until that policy migration is completed.')
-        policy_updated = policy_document.copy()
-        # Preserve existing grants; explicit denies also override other policy grants.
-        policy_updated['Statement'] = [
-            statement for statement in policy_document['Statement']
-            if statement.get('Sid') not in ['AllowDatabaseInteraction', 'AllowDatabaseListing', 'DenyDeployBucketWrite', 'DenyLoggerTableWrite', 'DenyPrivateBucketWrite', 'DenyDatabaseDelete']
-        ]
-        policy_updated['Statement'].extend(crowd_workers_policy['Statement'][1:5])
-        if not admin_policy_migration_pending:
-            policy_updated['Statement'].extend(crowd_workers_policy['Statement'][5:])
-        crowd_workers_cognito_policy = policy_updated.copy()
-        crowd_workers_cognito_policy['Statement'] = [
-            statement for statement in policy_updated['Statement']
-            if statement.get('Sid') not in ['DenyPrivateBucketWrite', 'DenyDatabaseDelete']
-        ] + crowd_workers_policy['Statement'][5:]
-
-        if policy_updated != policy_document:
-            policy_versions = iam_client.list_policy_versions(PolicyArn=policy['Policy']['Arn'])['Versions']
-            # IAM allows up to five versions; keep the active version available for rollback.
-            if len(policy_versions) >= 5:
-                policy_versions_inactive = [version for version in policy_versions if not version['IsDefaultVersion']]
-                policy_version_oldest = min(policy_versions_inactive, key=lambda version: version['CreateDate'])
-                iam_client.delete_policy_version(
-                    PolicyArn=policy['Policy']['Arn'],
-                    VersionId=policy_version_oldest['VersionId']
-                )
-            response = iam_client.create_policy_version(
-                PolicyArn=policy['Policy']['Arn'],
-                PolicyDocument=json.dumps(policy_updated),
-                SetAsDefault=True
-            )
-            console.print(f"[green]Policy update completed[/green], HTTP STATUS CODE: {response['ResponseMetadata']['HTTPStatusCode']}.")
-            policy = iam_client.get_policy(PolicyArn=policy['Policy']['Arn'])
-        else:
-            console.print(f"[yellow]Policy already up to date[/yellow]")
-    serialize_json(folder_aws_generated_path, f"policy_{policy['Policy']['PolicyName']}.json", policy)
-    serialize_json(folder_aws_generated_path, 'policy_CrowdWorkersInteractionPolicy_cognito.json', crowd_workers_cognito_policy)
-
-    console.print(f"Policy ARN: [cyan underline]{policy['Policy']['Arn']}[/cyan underline]")
-
-    console.rule(f"{step_index} - [cyan underline]crowd-worker[/cyan underline] User Creation")
-    step_index = step_index + 1
-
-    status.start()
-    status.update(f"Creating user")
-
-    user = None
-    try:
-        user = iam_client.create_user(UserName="crowd-worker", Path=iam_path)
-        console.print(f"[green]User created[/green], HTTP STATUS CODE: {user['ResponseMetadata']['HTTPStatusCode']}.")
-    except iam_client.exceptions.EntityAlreadyExistsException as exception:
-        console.print(f"[yellow]User already created[/yellow]")
-        user = iam_client.get_user(UserName="crowd-worker")
-        console.print(f"[green]User retrieved[green], HTTP STATUS CODE: {user['ResponseMetadata']['HTTPStatusCode']}.")
-    serialize_json(folder_aws_generated_path, f"user_{user['User']['UserName']}.json", user)
-
-    response = iam_client.attach_user_policy(UserName=user['User']['UserName'], PolicyArn=policy['Policy']['Arn'])
-    policy = iam_client.get_policy(PolicyArn=f"{policy['Policy']['Arn']}")
-    console.print(f"[green]Policy with ARN [cyan underline]{policy['Policy']['Arn']}[/cyan underline] attached to user, HTTP STATUS CODE: {user['ResponseMetadata']['HTTPStatusCode']}")
-
-    keys = []
-    paginator = iam_client.get_paginator('list_access_keys')
-    for found_keys in paginator.paginate(UserName=user['User']['UserName']):
-        for (index, key) in enumerate(found_keys['AccessKeyMetadata']):
-            keyData = read_json(f"{folder_aws_generated_path}user_{user['User']['UserName']}_access_key_{key['AccessKeyId']}.json")
-            if keyData:
-                keys.append(keyData)
-            else:
-                response = iam_client.delete_access_key(UserName=user['User']['UserName'], AccessKeyId=key['AccessKeyId'])
-                console.print(f"[red]Key {index} data not found on disk[/red]; deleting it on AWS, HTTP STATUS CODE: {response['ResponseMetadata']['HTTPStatusCode']}")
-
-    if len(keys) < 2:
-        key = iam_client.create_access_key(UserName=user['User']['UserName'])
-        serialize_json(folder_aws_generated_path, f"user_{user['User']['UserName']}_access_key_{key['AccessKey']['AccessKeyId']}.json", key)
-        console.print(f"[green]Access key created[/green], HTTP STATUS CODE: {key['ResponseMetadata']['HTTPStatusCode']}.")
-        keys.append(key)
-        if not os.path.exists(f"{folder_aws_path}user_{user['User']['UserName']}_access_key_{key['AccessKey']['AccessKeyId']}.json"):
-            serialize_json(folder_aws_generated_path, f"user_{user['User']['UserName']}_access_key_{key['AccessKey']['AccessKeyId']}.json", key)
-            console.print(f"[green]Access key created[/green], HTTP STATUS CODE: {key['ResponseMetadata']['HTTPStatusCode']}.")
-
-    key_selected = random.choice(keys)
-    key_data = read_json(f"{folder_aws_generated_path}user_{user['User']['UserName']}_access_key_{key_selected['AccessKey']['AccessKeyId']}.json")
-
-    console.print("Key data found on disk and loaded")
-
-    aws_worker_access_id = key_data['AccessKey']['AccessKeyId']
-    aws_worker_access_secret = key_data['AccessKey']['SecretAccessKey']
-
     console.rule(f"{step_index} - Private Bucket [cyan underline]{aws_private_bucket}[/cyan underline] Creation")
     step_index = step_index + 1
 
@@ -838,8 +578,7 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
                 "Effect": "Allow",
                 "Principal": {
                     "AWS": [
-                        f"arn:aws:iam::{aws_account_id}:user{iam_path}{config_user_name}",
-                        f"arn:aws:iam::{aws_account_id}:user{iam_path}crowd-worker"
+                        f"arn:aws:iam::{aws_account_id}:user{iam_path}{config_user_name}"
                     ]
                 },
                 "Action": [
@@ -860,6 +599,8 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
         policy['Policy'] = json.loads(policy['Policy'])
         console.print(f"[yellow]Policy already created[/yellow], HTTP STATUS CODE: {response['ResponseMetadata']['HTTPStatusCode']}.")
     except ClientError as e:
+        if e.response['Error']['Code'] != 'NoSuchBucketPolicy':
+            raise
         response = s3_client.put_bucket_policy(Bucket=aws_private_bucket, Policy=json.dumps(private_bucket_policy))
         console.print(f"[green]Policy configuration completed[/green], HTTP STATUS CODE: {response['ResponseMetadata']['HTTPStatusCode']}.")
         policy = s3_client.get_bucket_policy(Bucket=aws_private_bucket)
@@ -923,7 +664,7 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
                 "Sid": "AllowPublicBucketInteraction",
                 "Effect": "Allow",
                 "Principal": {
-                    "AWS": f"arn:aws:iam::{aws_account_id}:user{iam_path}{user['User']['UserName']}"
+                    "AWS": f"arn:aws:iam::{aws_account_id}:user{iam_path}{config_user_name}"
                 },
                 "Action": [
                     "s3:PutObject",
@@ -2052,6 +1793,20 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
         console.print("HITs solver not deployed")
         hit_solver_endpoint = None
 
+    console.rule(f"{step_index} - Cognito Workers Configuration")
+    step_index = step_index + 1
+
+    status.start()
+    status.update('Configuring worker access')
+    setup_session = boto3.Session(profile_name=profile_name, region_name=aws_region)
+    worker_configuration = configure_workers(
+        setup_session.client('cognito-identity'), iam_client,
+        aws_region, aws_account_id, aws_private_bucket, aws_deploy_bucket, aws_dataset_bucket,
+        task_name, batch_name, table_acl_name, table_data_name, iam_path
+    )
+    serialize_json(folder_aws_generated_path, 'cognito_workers.json', worker_configuration)
+    console.print('[green]Cognito worker access configured for this task/batch.')
+
     console.rule(f"{step_index} - Budgeting Setting")
     step_index = step_index + 1
 
@@ -2195,10 +1950,13 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
             AccountId=aws_account_id,
             BudgetName=budget_name,
         )
-        if len(response['Actions']) > 0:
-            console.print("[yellow]Budgeting action already created")
-            response = response['Actions'][0]
+        if response['Actions'] or response.get('NextToken'):
+            console.print("[yellow]Existing budget actions are kept as configured. Review their targets for the new worker role.")
         else:
+            budget_users = [config_user_name, mturk_user_name]
+            configure_worker_budget(
+                iam_client, aws_account_id, role_name, worker_configuration['worker_role_arn'], budget_users, iam_path
+            )
             response = budget_client.create_budget_action(
                 AccountId=aws_account_id,
                 BudgetName=budget_name,
@@ -2211,7 +1969,8 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
                 Definition={
                     'IamActionDefinition': {
                         'PolicyArn': 'arn:aws:iam::aws:policy/AWSDenyAll',
-                        'Users': ['crowd-worker', 'config-user', 'mturk-user']
+                        'Users': budget_users,
+                        'Roles': [worker_configuration['worker_role_name']]
                     }
                 },
                 ExecutionRoleArn=f"arn:aws:iam::{aws_account_id}:role{iam_path}{role_name}",
@@ -2235,7 +1994,6 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
 
     status.start()
     status.update('Configuring administrator authentication')
-    setup_session = boto3.Session(profile_name=profile_name, region_name=aws_region)
     admin_configuration = configure_administrators(
         setup_session.client('cognito-idp'), setup_session.client('cognito-identity'), iam_client,
         aws_region, aws_account_id, aws_private_bucket, task_name, batch_name,
@@ -2266,8 +2024,9 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
         "websiteEndpoint": website_endpoint,
         "cloudfrontEndpoint": cloudfront_endpoint,
         "languageCode": language_code,
-        "aws_id_key": aws_worker_access_id,
-        "aws_secret_key": aws_worker_access_secret,
+        "aws_id_key": "",
+        "aws_secret_key": "",
+        "cognito_worker_identity_pool_id": worker_configuration['cognito_worker_identity_pool_id'],
         "cognito_user_pool_id": admin_configuration['cognito_user_pool_id'],
         "cognito_client_id": admin_configuration['cognito_client_id'],
         "cognito_identity_pool_id": admin_configuration['cognito_identity_pool_id'],
@@ -2324,8 +2083,9 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
         "websiteEndpoint": website_endpoint,
         "cloudfrontEndpoint": cloudfront_endpoint,
         "languageCode": language_code,
-        "aws_id_key": aws_worker_access_id,
-        "aws_secret_key": aws_worker_access_secret,
+        "aws_id_key": "",
+        "aws_secret_key": "",
+        "cognito_worker_identity_pool_id": worker_configuration['cognito_worker_identity_pool_id'],
         "cognito_user_pool_id": admin_configuration['cognito_user_pool_id'],
         "cognito_client_id": admin_configuration['cognito_client_id'],
         "cognito_identity_pool_id": admin_configuration['cognito_identity_pool_id'],
@@ -3915,6 +3675,3 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
         console.print(
             f"[bold white on black]https://{cloudfront_endpoint}/{task_name}/{batch_name}/[/bold white on black]"
         )
-
-    if admin_policy_migration_pending:
-        console.print('[yellow]Cognito migration remains pending: verify admin login on the updated apps, then review and activate the shared worker restrictions in data/aws/generated/policy_CrowdWorkersInteractionPolicy_cognito.json.')
