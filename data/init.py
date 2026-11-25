@@ -382,23 +382,24 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
             # At last, we try to generate a new key for the user
             if not key_valid:
                 keys_serialized = [str(path) for path in Path(folder_aws_generated_path).resolve().glob(f"**/*{user}_access_key*.json")]
-                for key_invalid in keys_serialized:
-                    console.print(f"[red]Removing invalid key at path: {key_invalid}")
-                    os.remove(key_invalid)
                 console.print(f"[green]Generating new valid key for user {user}")
                 try:
                     key = iam_client.create_access_key(UserName=user)['AccessKey']
                 except ClientError as error:
-                    if error.response['Error']['Code'] == 'LimitExceeded':
-                        console.print("[yellow] Removing old keys, limit of two keys for user {user} reached")
-                        for key_online in keys_online:
-                            iam_client.delete_access_key(AccessKeyId=key_online['AccessKeyId'], UserName=user)
-                        key = iam_client.create_access_key(UserName=user)['AccessKey']
+                    if error.response['Error']['Code'] != 'LimitExceeded':
+                        raise
+                    raise RuntimeError(
+                        f"IAM access key limit reached for {user}. "
+                        f"Configure the '{user}' AWS profile with an existing active key or rotate the keys separately in IAM before retrying."
+                    ) from error
                 with open(file_credentials, 'a') as f:
                     f.write(f'\n[{user}]\n')
                     f.write(f'aws_access_key_id = {key["AccessKeyId"]}\n')
                     f.write(f'aws_secret_access_key = {key["SecretAccessKey"]}\n')
                 serialize_json(folder_aws_generated_path, f"user_{user}_access_key_{key['AccessKeyId']}.json", key)
+                for key_invalid in keys_serialized:
+                    console.print(f"[red]Removing invalid key at path: {key_invalid}")
+                    os.remove(key_invalid)
                 console.print(f"[bold green]New credentials generated for user {user}")
                 console.print(f'[bold green]Access Key ID = {key["AccessKeyId"]}')
                 console.print(f'[bold green]Secret Access Key = <hidden>')
