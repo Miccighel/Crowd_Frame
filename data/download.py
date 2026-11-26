@@ -214,34 +214,56 @@ hit_counter = 0
 token_counter = 0
 
 dynamo_db_tables = []
+paginator = dynamo_db.get_paginator('list_tables')
+for page in paginator.paginate():
+    dynamo_db_tables.extend(page['TableNames'])
+available_tables = set(dynamo_db_tables)
 
-response = dynamo_db.list_tables()
-# DynamoDB client returns a paginated list of tables when they are more than 100
-while 'LastEvaluatedTableName' in response.keys():
-    for dynamo_db_table in response['TableNames']:
-        dynamo_db_tables.append(dynamo_db_table)
-    response = dynamo_db.list_tables(ExclusiveStartTableName=dynamo_db_tables[-1])
-for dynamo_db_table in response['TableNames']:
-    dynamo_db_tables.append(dynamo_db_table)
+prefix = f"{task_name}/"
+paginator = s3.get_paginator('list_objects_v2')
+s3_batch_names = set()
+for page in paginator.paginate(Bucket=aws_private_bucket, Prefix=prefix, Delimiter='/'):
+    for path in page.get('CommonPrefixes', []):
+        s3_batch_names.add(path['Prefix'].split('/')[1])
 
-task_data_tables = []
-task_log_tables = []
-task_acl_tables = []
+# Local copies also identify historical batches whose configuration is no longer in S3.
+local_batch_configs = {
+    path.parent.parent.name: path.parent
+    for path in (DATA_DIR / 'tasks' / task_name).glob(f"*/task/{filename_hits_config}")
+    if path.is_file()
+}
+cached_batch_names = {
+    path.parent.name
+    for path in task_config_dir.glob(f"*/{filename_hits_config}")
+    if path.is_file()
+}
+
 task_batch_names = []
-
-for table_name in dynamo_db_tables:
-    if task_name in table_name and 'Data' in table_name and batch_prefix in table_name:
-        task_data_tables.append(table_name)
-    if task_name in table_name and 'Logger' in table_name and batch_prefix in table_name:
-        task_log_tables.append(table_name)
-    if task_name in table_name and 'ACL' in table_name and batch_prefix in table_name:
-        task_acl_tables.append(table_name)
-
-response = s3.list_objects(Bucket=aws_private_bucket, Prefix=f"{task_name}/", Delimiter='/')
-for path in response['CommonPrefixes']:
-    current_batch_name = path.get('Prefix').split("/")[1]
-    if batch_prefix in current_batch_name:
+table_types = ('Data', 'ACL', 'Logger')
+task_table_types = {}
+for current_batch_name in sorted(s3_batch_names | cached_batch_names | local_batch_configs.keys()):
+    if batch_prefix not in current_batch_name:
+        continue
+    batch_tables = {
+        f"Crowd_Frame-{task_name}_{current_batch_name}_{table_type}": table_type
+        for table_type in table_types
+    }
+    if current_batch_name in s3_batch_names or available_tables.intersection(batch_tables):
         task_batch_names.append(current_batch_name)
+        task_table_types.update(batch_tables)
+
+if not task_batch_names:
+    raise RuntimeError(f"No batches found for task {task_name} with batch_prefix {batch_prefix!r}.")
+
+task_tables = {table_type: [] for table_type in table_types}
+for table_name in dynamo_db_tables:
+    table_type = task_table_types.get(table_name)
+    if table_type is not None:
+        task_tables[table_type].append(table_name)
+
+task_data_tables = task_tables['Data']
+task_acl_tables = task_tables['ACL']
+task_log_tables = task_tables['Logger']
 
 console.print(f"Batch names: [cyan]{', '.join(task_batch_names)}")
 console.print(f"Tables data: [cyan]{', '.join(task_data_tables)}")
@@ -252,22 +274,34 @@ if len(task_log_tables) > 0:
 console.rule(f"{step_index} - Fetching [green]{task_name}[/green] Configuration")
 step_index = step_index + 1
 
-prefix = f"{task_name}/"
 for current_batch_name in task_batch_names:
-    if not os.path.exists(f"{task_config_folder}{current_batch_name}/"):
-        response_batch = s3.list_objects(Bucket=aws_private_bucket, Prefix=f"{prefix}{current_batch_name}/Task/", Delimiter='/')
-        os.makedirs(f"{task_config_folder}{current_batch_name}/", exist_ok=True)
-        for path_batch in response_batch['Contents']:
-            file_key = path_batch['Key']
+    batch_config_dir = task_config_dir / current_batch_name
+    if batch_config_dir.exists():
+        console.print(f"Task configuration for batch [green]{current_batch_name}[/green] [yellow]already detected[/yellow], skipping download")
+        continue
+
+    task_files = []
+    if current_batch_name in s3_batch_names:
+        batch_config_prefix = f"{prefix}{current_batch_name}/Task/"
+        response_batch = s3.list_objects_v2(Bucket=aws_private_bucket, Prefix=batch_config_prefix, Delimiter='/')
+        task_files = [path['Key'] for path in response_batch.get('Contents', []) if path['Key'] != batch_config_prefix]
+
+    if task_files:
+        batch_config_dir.mkdir(parents=True, exist_ok=True)
+        for file_key in task_files:
             file_name = file_key.split('/')[-1]
-            destination_path = f"{task_config_folder}{current_batch_name}/{file_name}"
-            if not os.path.exists(destination_path):
+            destination_path = batch_config_dir / file_name
+            if not destination_path.exists():
                 console.print(f"Source: [cyan on white]{file_key}[/cyan on white], Destination: [cyan on white]{destination_path}[/cyan on white]")
-                s3.download_file(aws_private_bucket, file_key, f"{destination_path}")
+                s3.download_file(aws_private_bucket, file_key, str(destination_path))
             else:
                 console.print(f"Source: [cyan on white]{file_key}[/cyan on white] [yellow]already detected[/yellow], skipping download")
-    else:
-        console.print(f"Task configuration for batch [green]{current_batch_name}[/green] [yellow]already detected[/yellow], skipping download")
+    elif current_batch_name in local_batch_configs:
+        local_batch_config = local_batch_configs[current_batch_name]
+        batch_config_dir.mkdir(parents=True, exist_ok=True)
+        for path in local_batch_config.glob('*.json'):
+            shutil.copy2(path, batch_config_dir / path.name)
+        console.print(f"Task configuration for batch [green]{current_batch_name}[/green] copied from [cyan]{local_batch_config}[/cyan]")
 
 
 def fetch_uag_data(worker_id, worker_uag, properties_fetched=None):
@@ -727,16 +761,13 @@ with console.status(f"Workers Amount: {len(worker_identifiers)}", spinner="aesth
 
                 if len(worker_session) > 0:
 
-                    table_base_name = "_".join(data_source.split("_")[:-1])
-
-                    acl_data_source = None
-                    for table_name in task_acl_tables:
-                        if table_base_name in table_name:
-                            acl_data_source = table_name
-                    log_data_source = None
-                    for table_name in task_log_tables:
-                        if table_base_name in table_name:
-                            log_data_source = table_name
+                    table_base_name = data_source.removesuffix('_Data')
+                    acl_data_source = f"{table_base_name}_ACL"
+                    if acl_data_source not in task_acl_tables:
+                        acl_data_source = None
+                    log_data_source = f"{table_base_name}_Logger"
+                    if log_data_source not in task_log_tables:
+                        log_data_source = None
 
                     task_key_found = False
 
@@ -1032,17 +1063,13 @@ with console.status(f"Workers Amount: {len(worker_identifiers)}", spinner="aesth
             if refresh_logs:
                 logs_by_table = {}
                 for snapshot in worker_snapshot:
-                    log_data_source = snapshot.get('source_log')
-                    if not log_data_source:
-                        table_base_name = "_".join(snapshot['source_data'].split("_")[:-1])
-                        for table_name in task_log_tables:
-                            if table_base_name in table_name:
-                                log_data_source = table_name
-                        snapshot['source_log'] = log_data_source
-                    if not log_data_source and snapshot.get('logs'):
-                        raise RuntimeError(f"Logger table for worker {worker_id} is not available for this task selection.")
-                    if log_data_source and log_data_source not in task_log_tables:
-                        raise RuntimeError(f"Logger table {log_data_source} is not available for this task selection.")
+                    table_base_name = snapshot['source_data'].removesuffix('_Data')
+                    log_data_source = f"{table_base_name}_Logger"
+                    if log_data_source not in task_log_tables:
+                        if snapshot.get('source_log') or snapshot.get('logs'):
+                            raise RuntimeError(f"Logger table {log_data_source} is not available for this task selection.")
+                        log_data_source = None
+                    snapshot['source_log'] = log_data_source
                     if log_data_source not in logs_by_table:
                         logs_by_table[log_data_source] = fetch_worker_logs(worker_id, log_data_source)
                     snapshot['logs'] = logs_by_table[log_data_source].copy()
