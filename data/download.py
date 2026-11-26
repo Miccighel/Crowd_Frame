@@ -17,7 +17,7 @@ from datetime import datetime
 from distutils.util import strtobool
 from glob import glob
 from pathlib import Path
-from time import time as time_mod
+from tempfile import TemporaryDirectory, mkdtemp
 
 # Third-party imports
 import aiohttp
@@ -96,7 +96,6 @@ console.print(f".env loaded from: [bold]{env_path}[/bold]")
 mail_contact = os.getenv('mail_contact')
 profile_name = os.getenv('profile_name')
 task_name = os.getenv('task_name')
-batch_name = os.getenv('batch_name')
 batch_prefix = os.getenv('batch_prefix')
 admin_user = os.getenv('admin_user')
 admin_password = os.getenv('admin_password')
@@ -129,36 +128,67 @@ data_dir = result_root / "Data"
 crawling_dir = result_root / "Crawling"
 crawling_source_dir = crawling_dir / "Source"
 crawling_metadata_dir = crawling_dir / "Metadata"
-logs_partial_dir = models_dir / "Logs-Partial"
 task_config_dir = result_root / "Task"
+
+# Keep concurrent downloads of the same task from replacing each other's results.
+result_root.mkdir(parents=True, exist_ok=True)
+download_lock = (result_root / '.download.lock').open('a+b')
+try:
+    if os.name == 'nt':
+        import msvcrt
+
+        download_lock.seek(0)
+        msvcrt.locking(download_lock.fileno(), msvcrt.LK_NBLCK, 1)
+    else:
+        import fcntl
+
+        fcntl.flock(download_lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+except OSError as error:
+    download_lock.close()
+    raise RuntimeError(f"Could not lock the download for task {task_name}: {error}") from error
+
+# Build the export before replacing the previous results.
+export_workspace = TemporaryDirectory(prefix='.download-', dir=result_root)
+export_dir = Path(export_workspace.name)
+export_data_dir = export_dir / 'Data'
+export_models_dir = export_dir / 'Dataframe'
+export_data_dir.mkdir()
+export_models_dir.mkdir()
 
 # Keep original variable names as strings to minimize downstream edits
 folder_result_path = f"{result_root}/"
 models_path = f"{models_dir}/"
 resources_path = f"{resources_dir}/"
-data_path = f"{data_dir}/"
+data_path = f"{export_data_dir}/"
 crawling_path = f"{crawling_dir}/"
 crawling_path_source = f"{crawling_source_dir}/"
 crawling_path_metadata = f"{crawling_metadata_dir}/"
-df_log_partial_folder_path = f"{logs_partial_dir}/"
-task_config_folder = f"{task_config_dir}/"
+df_log_partial_folder_path = f"{export_models_dir / 'Logs-Partial'}/"
+
+# Reuse saved platform reports and stage any new reports with the results.
+def platform_report_path(filename):
+    saved_report = models_dir / filename
+    if saved_report.is_file():
+        return str(saved_report)
+    return str(export_models_dir / filename)
+
 
 # Output CSV paths
-df_mturk_data_path = f"{models_dir / 'workers_mturk_data.csv'}"
-df_prolific_study_data_path = f"{models_dir / 'workers_prolific_study_data.csv'}"
-df_prolific_demographic_data_path = f"{models_dir / 'workers_prolific_demographic_data.csv'}"
-df_acl_path = f"{models_dir / 'workers_acl.csv'}"
-df_ip_path = f"{models_dir / 'workers_ip_addresses.csv'}"
-df_uag_path = f"{models_dir / 'workers_user_agents.csv'}"
-df_docs_path = f"{models_dir / 'workers_documents.csv'}"
-df_log_path = f"{models_dir / 'workers_logs.csv'}"
-df_quest_path = f"{models_dir / 'workers_questionnaire.csv'}"
-df_comm_path = f"{models_dir / 'workers_comments.csv'}"
-df_data_path = f"{models_dir / 'workers_answers.csv'}"
-df_notes_path = f"{models_dir / 'workers_notes.csv'}"
-df_dim_path = f"{models_dir / 'workers_dimensions_selection.csv'}"
-df_url_path = f"{models_dir / 'workers_urls.csv'}"
-df_crawl_path = f"{models_dir / 'workers_crawling.csv'}"
+df_mturk_data_path = platform_report_path('workers_mturk_data.csv')
+df_prolific_study_data_path = platform_report_path('workers_prolific_study_data.csv')
+df_prolific_demographic_data_path = platform_report_path('workers_prolific_demographic_data.csv')
+df_acl_path = f"{export_models_dir / 'workers_acl.csv'}"
+df_ip_path = f"{export_models_dir / 'workers_ip_addresses.csv'}"
+df_uag_path = f"{export_models_dir / 'workers_user_agents.csv'}"
+df_docs_path = f"{export_models_dir / 'workers_documents.csv'}"
+df_log_path = f"{export_models_dir / 'workers_logs.csv'}"
+df_quest_path = f"{export_models_dir / 'workers_questionnaire.csv'}"
+df_comm_path = f"{export_models_dir / 'workers_comments.csv'}"
+df_data_path = f"{export_models_dir / 'workers_answers.csv'}"
+df_notes_path = f"{export_models_dir / 'workers_notes.csv'}"
+df_dim_path = f"{export_models_dir / 'workers_dimensions_selection.csv'}"
+df_url_path = f"{export_models_dir / 'workers_urls.csv'}"
+df_crawl_path = f"{export_models_dir / 'workers_crawling.csv'}"
 
 # Filenames
 filename_hits_config = "hits.json"
@@ -176,14 +206,7 @@ console.print(f"Results root: [bold]{result_root}[/bold]")
 os.makedirs(folder_result_path, exist_ok=True)
 os.makedirs(models_path, exist_ok=True)
 os.makedirs(resources_path, exist_ok=True)
-os.makedirs(data_path, exist_ok=True)
-refresh_logs = False
-if os.path.exists(df_log_path):
-    with open(df_log_path, newline='') as file:
-        log_columns_existing = next(csv.reader(file), [])
-    refresh_logs = any(column not in log_columns_existing for column in ['event_id', 'write_attempt', 'last_processed_time'])
-    if refresh_logs and batch_prefix:
-        raise RuntimeError('Set batch_prefix to an empty value to update the task-wide logs cache.')
+data_dir.mkdir(exist_ok=True)
 if enable_crawling:
     os.makedirs(crawling_path, exist_ok=True)
     os.makedirs(crawling_path_source, exist_ok=True)
@@ -668,28 +691,13 @@ for table_acl in task_acl_tables:
                 worker_user_agents_batches[worker_id][user_agent].append(batch_name)
 console.print(f"Unique worker identifiers found: [green]{len(worker_identifiers)}")
 
-if not refresh_logs:
-    for worker_id in worker_identifiers:
-        worker_snapshot_path = f"result/{task_name}/Data/{worker_id}.json"
-        if os.path.exists(worker_snapshot_path):
-            worker_snapshot = read_json(worker_snapshot_path)
-            if any(
-                any(column not in log for column in ['event_id', 'write_attempt', 'last_processed_time'])
-                for snapshot in worker_snapshot if snapshot.get('source_data') in task_data_tables
-                for log in snapshot.get('logs', [])
-            ):
-                refresh_logs = True
-                break
-if refresh_logs:
-    if batch_prefix:
-        raise RuntimeError('Set batch_prefix to an empty value to update the task-wide logs cache.')
-    if not task_log_tables and os.path.exists(df_log_path):
-        with open(df_log_path, newline='') as file:
-            cached_log_rows = csv.reader(file)
-            next(cached_log_rows, None)
-            if next(cached_log_rows, None) is not None:
-                raise RuntimeError('Logger tables are not available. Cached logs were left unchanged.')
-    console.print('[yellow]Older log cache found. Refreshing Logger data and workers_logs.csv.')
+# Keep the local copy of a selected batch when its Data table has been removed.
+selected_data_tables = {
+    f"Crowd_Frame-{task_name}_{current_batch_name}_Data"
+    for current_batch_name in task_batch_names
+}
+missing_data_tables = selected_data_tables.difference(task_data_tables)
+
 
 def fetch_worker_logs(worker_id, log_data_source):
     logs = []
@@ -723,6 +731,11 @@ def fetch_worker_logs(worker_id, log_data_source):
     return logs
 
 
+def write_worker_snapshot(path, snapshots):
+    with path.open('w', encoding='utf-8') as file:
+        json.dump(snapshots, file, ensure_ascii=False, indent=4, separators=(',', ':'))
+
+
 worker_counter = 0
 worker_snapshots_with_data_counter = 0
 worker_snapshots_without_data_counter = 0
@@ -732,13 +745,29 @@ with console.status(f"Workers Amount: {len(worker_identifiers)}", spinner="aesth
 
     for worker_id in tqdm(worker_identifiers):
 
-        worker_snapshot = []
         worker_snapshot_path = f"result/{task_name}/Data/{worker_id}.json"
-        worker_folder_s3 = f"{aws_private_bucket}/{task_name}/Data/{worker_id}/"
+        staged_snapshot_path = export_data_dir / f"{worker_id}.json"
+        if staged_snapshot_path.parent != export_data_dir:
+            raise ValueError("Worker identifier cannot be used as a snapshot filename.")
+        saved_worker_snapshot = read_json(data_dir / staged_snapshot_path.name)
+        worker_snapshot = [
+            snapshot for snapshot in saved_worker_snapshot
+            if snapshot.get('source_data') in missing_data_tables
+        ]
+        for snapshot in worker_snapshot:
+            log_data_source = f"{snapshot['source_data'].removesuffix('_Data')}_Logger"
+            if log_data_source in task_log_tables:
+                snapshot['source_log'] = log_data_source
+                snapshot['logs'] = fetch_worker_logs(worker_id, log_data_source)
+
+        saved_snapshots_by_source = {
+            (snapshot.get('source_data'), snapshot.get('sequence_key')): snapshot
+            for snapshot in saved_worker_snapshot
+        }
 
         status.update(f"Downloading worker data, Identifier: {worker_id}, Total: {worker_counter}/{len(worker_identifiers)}")
 
-        if not os.path.exists(worker_snapshot_path):
+        if task_data_tables:
 
             worker_data = {}
             for table_name in task_data_tables:
@@ -754,8 +783,6 @@ with console.status(f"Workers Amount: {len(worker_identifiers)}", spinner="aesth
                 ):
                     for item in page['Items']:
                         worker_data[table_name].append(item)
-
-            worker_snapshot = []
 
             for data_source, worker_session in worker_data.items():
 
@@ -912,7 +939,7 @@ with console.status(f"Workers Amount: {len(worker_identifiers)}", spinner="aesth
 
                                 for item in page['Items']:
 
-                                    task_name = item['task_name']['S']
+                                    task_name_acl = item['task_name']['S'] if 'task_name' in item else item['task_id']['S']
                                     batch_name = item['batch_name']['S']
                                     unit_id = item['unit_id']['S']
                                     ip_address = item['ip_address']['S']
@@ -920,7 +947,7 @@ with console.status(f"Workers Amount: {len(worker_identifiers)}", spinner="aesth
                                     time_arrival = item['time_arrival']['S']
                                     time_arrival_parsed = find_date_string(time_arrival)
 
-                                    snapshot['task']['task_name'] = task_name
+                                    snapshot['task']['task_name'] = task_name_acl
                                     snapshot['task']['batch_name'] = batch_name
                                     snapshot['task']['unit_id'] = unit_id
                                     snapshot['task']['try_last'] = current_try
@@ -1052,35 +1079,19 @@ with console.status(f"Workers Amount: {len(worker_identifiers)}", spinner="aesth
                                     snapshot['uag']['serialization'][ua_current] = uag_data[ua_current]
 
                         snapshot['logs'] = fetch_worker_logs(worker_id, log_data_source)
+                        if not log_data_source:
+                            saved_snapshot = saved_snapshots_by_source.get((data_source, data_sequence_key), {})
+                            snapshot['logs'] = [
+                                log for log in saved_snapshot.get('logs', [])
+                                if log.get('task') == task_name and log.get('batch') == snapshot['task'].get('batch_name')
+                            ]
+                            if snapshot['logs']:
+                                snapshot['source_log'] = f"{table_base_name}_Logger"
 
                         if task_key_found:
                             worker_snapshot.append(snapshot)
 
-            with open(worker_snapshot_path, 'w', encoding='utf-8') as f:
-                json.dump(worker_snapshot, f, ensure_ascii=False, indent=4, separators=(',', ':'))
-        else:
-            worker_snapshot = read_json(worker_snapshot_path)
-            if refresh_logs:
-                logs_by_table = {}
-                for snapshot in worker_snapshot:
-                    table_base_name = snapshot['source_data'].removesuffix('_Data')
-                    log_data_source = f"{table_base_name}_Logger"
-                    if log_data_source not in task_log_tables:
-                        if snapshot.get('source_log') or snapshot.get('logs'):
-                            raise RuntimeError(f"Logger table {log_data_source} is not available for this task selection.")
-                        log_data_source = None
-                    snapshot['source_log'] = log_data_source
-                    if log_data_source not in logs_by_table:
-                        logs_by_table[log_data_source] = fetch_worker_logs(worker_id, log_data_source)
-                    snapshot['logs'] = logs_by_table[log_data_source].copy()
-                worker_snapshot_temp_path = f"{data_path}.{worker_id}.json.tmp"
-                try:
-                    with open(worker_snapshot_temp_path, 'w', encoding='utf-8') as f:
-                        json.dump(worker_snapshot, f, ensure_ascii=False, indent=4, separators=(',', ':'))
-                    os.replace(worker_snapshot_temp_path, worker_snapshot_path)
-                finally:
-                    if os.path.exists(worker_snapshot_temp_path):
-                        os.remove(worker_snapshot_temp_path)
+        write_worker_snapshot(staged_snapshot_path, worker_snapshot)
         worker_counter += 1
 
     if worker_counter > 0:
@@ -1107,11 +1118,11 @@ console.print(f"Snapshots with data items fetched: {worker_snapshots_with_data_c
 console.print(f"Snapshots without data items fetched: {worker_snapshots_without_data_counter}")
 console.print(f"Snapshots with data items fetched: {worker_snapshots_with_data_counter}")
 console.print(f"Snapshots fetched total amount: {(worker_snapshots_with_data_counter + worker_snapshots_without_data_counter)}")
-console.print(f"Workers Snapshots serialized at path: [cyan on white]{data_path}")
+console.print(f"Workers Snapshots prepared for path: [cyan on white]{data_dir}")
 
 
 def find_snapshot_for_record(acl_record, include_empty=False):
-    worker_snapshots_path = f"result/{acl_record['task_name']}/Data/{acl_record['worker_id']}.json"
+    worker_snapshots_path = export_data_dir / f"{acl_record['worker_id']}.json"
     snapshots = read_json(worker_snapshots_path)
     for snapshot in snapshots:
         if not include_empty:
@@ -1148,7 +1159,7 @@ def check_worker_paid(snapshot):
 console.rule(f"{step_index} - Fetching Workers ACL")
 step_index = step_index + 1
 
-if not os.path.exists(df_acl_path):
+if worker_identifiers:
 
     console.print(f"Checking worker presence in tables: {len(task_acl_tables)}")
 
@@ -1219,13 +1230,10 @@ if not os.path.exists(df_acl_path):
 
     for worker_id in tqdm(worker_identifiers):
 
-        worker_snapshot_path = None
-        worker_snapshots = []
+        worker_snapshots = read_json(export_data_dir / f"{worker_id}.json")
         worker_acl_tables = workers_participations[worker_id]
 
         for table_acl in worker_acl_tables:
-
-            row = {'worker_id': worker_id}
 
             paginator = dynamo_db.get_paginator('query')
             for page in paginator.paginate(
@@ -1238,6 +1246,7 @@ if not os.path.exists(df_acl_path):
                 if len(page['Items']) > 0:
                     for item in page['Items']:
 
+                        row = {'worker_id': worker_id}
                         task_name_acl = item['task_name']['S'] if 'task_name' in item else item['task_id']['S']
                         batch_name_acl = item['batch_name']['S']
                         unit_id_acl = item['unit_id']['S']
@@ -1261,37 +1270,37 @@ if not os.path.exists(df_acl_path):
                             f"{row['worker_id']}-{row['unit_id']}"
                         ]
 
-                        worker_snapshot_path = f"result/{task_name}/Data/{worker_id}.json"
-                        worker_snapshots = read_json(worker_snapshot_path)
-                        if len(worker_snapshots) > 0:
-                            for worker_snapshot in worker_snapshots:
-                                if worker_snapshot['sequence_key'] in sequence_keys:
-                                    task = worker_snapshot['task']
-                                    task_name_snapshot = task['task_name'] if 'task_name' in task else task['task_id']
-                                    batch_name_snapshot = task['batch_name']
-                                    unit_id_snapshot = task['unit_id']
-                                    if task_name_acl == task_name_snapshot and batch_name_acl == batch_name_snapshot and unit_id_acl == unit_id_snapshot:
-                                        worker_paid = check_worker_paid(worker_snapshot)
-                                        row['paid'] = worker_paid
-                                        row['source_acl'] = worker_snapshot['source_acl']
-                                        row['source_data'] = worker_snapshot['source_data']
-                                        row['source_log'] = worker_snapshot['source_log'] if worker_snapshot['source_log'] is not None else np.nan
-                                        row['source_path'] = worker_snapshot['source_path']
-                                        for attribute, value in task.items():
-                                            if attribute != 'settings' and attribute != 'info' and attribute != 'task_id' and attribute != 'search_engine_settings' and attribute != 'search_engine_results_retrieved' and attribute != 'search_engine_results_retrieved_settings':
-                                                row[attribute] = value
-                                        if 'time_arrival' in row:
-                                            row['time_arrival_parsed'] = find_date_string(row['time_arrival'])
-                                        if 'time_completion' in row:
-                                            row['time_completion_parsed'] = find_date_string(row['time_completion'])
-                                        if 'time_removal' in row:
-                                            row['time_removal_parsed'] = find_date_string(row['time_removal'])
-                                        if 'time_expiration' in row:
-                                            row['time_expiration_parsed'] = find_date_string(row['time_expiration'])
-                                        if 'time_expiration_nearest' in row:
-                                            row['time_expiration_nearest_parsed'] = find_date_string(row['time_expiration_nearest'])
-                                        df_acl = pd.concat([df_acl, pd.DataFrame([row])], ignore_index=True)
-                        else:
+                        row['time_arrival_parsed'] = find_date_string(row['time_arrival'])
+                        snapshot_found = False
+                        for worker_snapshot in worker_snapshots:
+                            if worker_snapshot['sequence_key'] in sequence_keys:
+                                task = worker_snapshot['task']
+                                task_name_snapshot = task['task_name'] if 'task_name' in task else task['task_id']
+                                batch_name_snapshot = task['batch_name']
+                                unit_id_snapshot = task['unit_id']
+                                if task_name_acl == task_name_snapshot and batch_name_acl == batch_name_snapshot and unit_id_acl == unit_id_snapshot:
+                                    worker_paid = check_worker_paid(worker_snapshot)
+                                    row['paid'] = worker_paid
+                                    row['source_acl'] = worker_snapshot['source_acl']
+                                    row['source_data'] = worker_snapshot['source_data']
+                                    row['source_log'] = worker_snapshot.get('source_log') or np.nan
+                                    row['source_path'] = worker_snapshot['source_path']
+                                    for attribute, value in task.items():
+                                        if attribute != 'settings' and attribute != 'info' and attribute != 'task_id' and attribute != 'search_engine_settings' and attribute != 'search_engine_results_retrieved' and attribute != 'search_engine_results_retrieved_settings':
+                                            row[attribute] = value
+                                    if 'time_arrival' in row:
+                                        row['time_arrival_parsed'] = find_date_string(row['time_arrival'])
+                                    if 'time_completion' in row:
+                                        row['time_completion_parsed'] = find_date_string(row['time_completion'])
+                                    if 'time_removal' in row:
+                                        row['time_removal_parsed'] = find_date_string(row['time_removal'])
+                                    if 'time_expiration' in row:
+                                        row['time_expiration_parsed'] = find_date_string(row['time_expiration'])
+                                    if 'time_expiration_nearest' in row:
+                                        row['time_expiration_nearest_parsed'] = find_date_string(row['time_expiration_nearest'])
+                                    df_acl = pd.concat([df_acl, pd.DataFrame([row])], ignore_index=True)
+                                    snapshot_found = True
+                        if not snapshot_found:
                             df_acl = pd.concat([df_acl, pd.DataFrame([row])], ignore_index=True)
 
     if len(df_acl) > 0:
@@ -1299,33 +1308,37 @@ if not os.path.exists(df_acl_path):
         if len(empty_cols) > 0:
             console.print(f"Dropping unused columns: [yellow]{', '.join(empty_cols)}")
         df_acl.drop(empty_cols, axis=1, inplace=True)
-        df_acl.sort_values(by='time_arrival_parsed', inplace=True)
+        if 'time_arrival_parsed' in df_acl:
+            df_acl.sort_values(by='time_arrival_parsed', inplace=True)
         df_acl.to_csv(df_acl_path, index=False)
         console.print(f"Dataframe shape: {df_acl.shape}")
-        console.print(f"Workers info dataframe serialized at path: [cyan on white]{df_acl_path}")
+        console.print(f"Workers info dataframe serialized at path: [cyan on white]{models_dir / Path(df_acl_path).name}")
 
 else:
-    df_acl = pd.read_csv(df_acl_path)
-    console.print(f"Workers ACL [yellow]already detected[/yellow], skipping download")
+    df_acl = pd.DataFrame(columns=['platform'])
 
 platforms = np.unique(df_acl['platform'].astype(str).values)
 
 console.rule(f"{step_index} - Checking Missing Units")
 step_index = step_index + 1
 
-hits = read_json(f"{task_config_folder}{batch_name}/{filename_hits_config}")
-units = []
-for hit in tqdm(hits):
-    hit_completed = False
-    for index, acl_record in df_acl.iterrows():
-        if hit['unit_id'] == acl_record['unit_id'] and acl_record['paid'] == True:
-            hit_completed = True
-    if not hit_completed:
-        units.append(hit['unit_id'])
-console.print(f"There are [cyan on white]{len(units)}/{len(hits)}[/cyan on white] units not yet evaluated")
-if units:
-    sorted_units = sorted(units, key=lambda u: int(re.search(r'\d+', u).group()))
-    console.print(Columns(sorted_units, equal=True, expand=True))
+hits_by_batch = {
+    current_batch_name: read_json(task_config_dir / current_batch_name / filename_hits_config)
+    for current_batch_name in task_batch_names
+}
+paid_units = {
+    (record['batch_name'], record['unit_id'])
+    for _, record in df_acl.iterrows() if record.get('paid') == True
+}
+for current_batch_name, batch_hits in hits_by_batch.items():
+    units = [
+        hit['unit_id'] for hit in batch_hits
+        if (current_batch_name, hit['unit_id']) not in paid_units
+    ]
+    console.print(f"Batch [cyan]{current_batch_name}[/cyan]: [cyan on white]{len(units)}/{len(batch_hits)}[/cyan on white] units not yet evaluated")
+    if units:
+        sorted_units = sorted(units, key=lambda u: int(re.search(r'\d+', u).group()))
+        console.print(Columns(sorted_units, equal=True, expand=True))
 
 if 'mturk' in platforms:
 
@@ -1649,7 +1662,7 @@ if 'prolific' in platforms:
         if df_prolific_study_data.shape[0] > 0:
             df_prolific_study_data.dropna(axis=1, how='all', inplace=True)
             df_prolific_study_data.to_csv(df_prolific_study_data_path, index=False)
-            console.print(f"Prolific study dataframe serialized at path: [cyan on black]{df_prolific_study_data_path}")
+            console.print(f"Prolific study dataframe serialized at path: [cyan on black]{models_dir / Path(df_prolific_study_data_path).name}")
         else:
             console.print(f"Dataframe study shape: {df_prolific_study_data.shape}")
             console.print(f"Prolific dataframe [yellow]empty[/yellow], dataframe not serialized.")
@@ -1746,7 +1759,7 @@ if 'prolific' in platforms:
         if df_prolific_demo_data.shape[0] > 0:
             df_prolific_demo_data.dropna(axis=1, how='all', inplace=True)
             df_prolific_demo_data.to_csv(df_prolific_demographic_data_path, index=False)
-            console.print(f"Prolific demographic dataframe serialized at path: [cyan on black]{df_prolific_demographic_data_path}")
+            console.print(f"Prolific demographic dataframe serialized at path: [cyan on black]{models_dir / Path(df_prolific_demographic_data_path).name}")
         else:
             console.print(f"Dataframe shape: {df_prolific_demo_data.shape}")
             console.print(f"Prolific demographic dataframe [yellow]empty[/yellow], dataframe not serialized.")
@@ -1758,7 +1771,7 @@ if 'prolific' in platforms:
 console.rule(f"{step_index} - Building [cyan on white]workers_ip_addresses[/cyan on white] Dataframe")
 step_index = step_index + 1
 
-if not os.path.exists(df_ip_path):
+if not df_acl.empty:
 
     df_ip = pd.DataFrame()
 
@@ -1807,16 +1820,13 @@ if not os.path.exists(df_ip_path):
         df_ip.sort_values(by=['worker_id', 'batch_name', 'time_submit_parsed'], inplace=True)
         df_ip.to_csv(df_ip_path, index=False)
         console.print(f"Dataframe shape: {df_ip.shape}")
-        console.print(f"Workers IP addresses dataframe serialized at path: [cyan on white]{df_ip_path}")
-else:
-    df_ip = pd.read_csv(df_ip_path)
-    console.print(f"Workers IP addresses dataframe [yellow]already detected[/yellow], skipping creation")
-    console.print(f"Serialized at path: [cyan on white]{df_ip_path}")
+        console.print(f"Workers IP addresses dataframe serialized at path: [cyan on white]{models_dir / Path(df_ip_path).name}")
+
 
 console.rule(f"{step_index} - Building [cyan on white]workers_user_agents[/cyan on white] Dataframe")
 step_index = step_index + 1
 
-if not os.path.exists(df_uag_path):
+if not df_acl.empty:
 
     df_ua = pd.DataFrame()
 
@@ -1859,11 +1869,8 @@ if not os.path.exists(df_uag_path):
         df_ua.sort_values(by=['worker_id', 'batch_name', 'time_submit_parsed'], inplace=True)
         df_ua.to_csv(df_uag_path, index=False)
         console.print(f"Dataframe shape: {df_ua.shape}")
-        console.print(f"Workers user agents dataframe serialized at path: [cyan on white]{df_uag_path}")
-else:
-    df_ua = pd.read_csv(df_uag_path)
-    console.print(f"Workers user agents dataframe [yellow]already detected[/yellow], skipping creation")
-    console.print(f"Serialized at path: [cyan on white]{df_ip_path}")
+        console.print(f"Workers user agents dataframe serialized at path: [cyan on white]{models_dir / Path(df_uag_path).name}")
+
 
 console.rule(f"{step_index} - Building [cyan on white]workers_comments[/cyan on white] dataframe")
 step_index = step_index + 1
@@ -1886,7 +1893,7 @@ def load_comment_col_names():
     return columns
 
 
-if not os.path.exists(df_comm_path):
+if not df_acl.empty:
 
     df_comm = pd.DataFrame(columns=load_comment_col_names())
 
@@ -1936,13 +1943,11 @@ if not os.path.exists(df_comm_path):
         df_comm.sort_values(by='time_submit_parsed', inplace=True)
         df_comm.to_csv(df_comm_path, index=False)
         console.print(f"Dataframe shape: {df_comm.shape}")
-        console.print(f"Workers comments dataframe serialized at path: [cyan on white]{df_comm_path}")
+        console.print(f"Workers comments dataframe serialized at path: [cyan on white]{models_dir / Path(df_comm_path).name}")
     else:
         console.print(f"Dataframe shape: {df_comm.shape}")
         console.print(f"Workers comments dataframe [yellow]empty[/yellow], dataframe not serialized.")
-else:
-    console.print(f"Workers comments dataframe [yellow]already detected[/yellow], skipping creation")
-    console.print(f"Serialized at path: [cyan on white]{df_comm_path}")
+
 
 console.rule(f"{step_index} - Building [cyan on white]workers_questionnaire[/cyan on white] dataframe")
 step_index = step_index + 1
@@ -2071,7 +2076,7 @@ def parse_answers(row, questionnaire, question, answers):
     return row
 
 
-if not os.path.exists(df_quest_path):
+if not df_acl.empty:
 
     df_quest = pd.DataFrame()
     questionnaires_backup = None
@@ -2182,13 +2187,11 @@ if not os.path.exists(df_quest_path):
         df_quest.sort_values(by=['worker_id', 'time_submit_parsed'], inplace=True)
         df_quest.to_csv(df_quest_path, index=False)
         console.print(f"Dataframe shape: {df_quest.shape}")
-        console.print(f"Workers questionnaire dataframe serialized at path: [cyan on white]{df_quest_path}")
+        console.print(f"Workers questionnaire dataframe serialized at path: [cyan on white]{models_dir / Path(df_quest_path).name}")
     else:
         console.print(f"Dataframe shape: {df_quest.shape}")
         console.print(f"Workers questionnaire dataframe [yellow]empty[/yellow], dataframe not serialized.")
-else:
-    console.print(f"Workers questionnaire dataframe [yellow]already detected[/yellow], skipping creation")
-    console.print(f"Serialized at path: [cyan on white]{df_quest_path}")
+
 
 console.rule(f"{step_index} - Building [cyan on white]workers_documents[/cyan on white] dataframe")
 step_index = step_index + 1
@@ -2223,7 +2226,7 @@ def load_elem_col_names(documents):
     return columns
 
 
-if not os.path.exists(df_docs_path):
+if not df_acl.empty:
 
     for index, acl_record in tqdm(df_acl.iterrows(), total=df_acl.shape[0]):
 
@@ -2248,6 +2251,11 @@ if not os.path.exists(df_docs_path):
                 for document in documents:
 
                     row = df_docs.loc[df_docs['document_id'] == document['id']]
+                    unit_ids = [
+                        hit['unit_id'] for hit in hits_by_batch.get(task['batch_name'], [])
+                        if any(element['id'] == document['id'] for element in hit['documents'])
+                    ]
+                    worker_ids = [worker_id] if acl_record['unit_id'] in unit_ids else []
 
                     if row.shape[0] <= 0:
 
@@ -2271,28 +2279,19 @@ if not os.path.exists(df_docs_path):
                             else:
                                 row[element_attribute] = element_value
 
-                        unit_ids = []
-                        for hit in hits:
-                            unit_id = hit['unit_id']
-                            for element in hit['documents']:
-                                if row['document_id'] == element['id']:
-                                    unit_ids.append(unit_id)
                         row['unit_ids'] = ':::'.join(unit_ids)
-
-                        worker_ids = []
-                        if acl_record['unit_id'] in unit_ids:
-                            worker_ids.append(worker_id)
                         row['worker_ids'] = ':::'.join(worker_ids)
 
                         df_docs.loc[len(df_docs)] = row
 
                     else:
 
-                        unit_ids = row['unit_ids'].values[0].split(":::")
-                        worker_ids = row['worker_ids'].values[0].split(":::")
-                        if acl_record['unit_id'] in unit_ids:
-                            worker_ids.append(worker_id)
-                        row['worker_ids'] = ':::'.join(worker_ids)
+                        saved_unit_ids = row['unit_ids'].iloc[0]
+                        saved_worker_ids = row['worker_ids'].iloc[0]
+                        all_unit_ids = (saved_unit_ids.split(":::") if saved_unit_ids else []) + unit_ids
+                        all_worker_ids = (saved_worker_ids.split(":::") if saved_worker_ids else []) + worker_ids
+                        row['unit_ids'] = ':::'.join(dict.fromkeys(all_unit_ids))
+                        row['worker_ids'] = ':::'.join(all_worker_ids)
 
                         df_docs.loc[row.index] = row
 
@@ -2301,13 +2300,11 @@ if not os.path.exists(df_docs_path):
         df_docs.drop(empty_cols, axis=1, inplace=True)
         df_docs.to_csv(df_docs_path, index=False)
         console.print(f"Dataframe shape: {df_docs.shape}")
-        console.print(f"Documents dataframe serialized at path: [cyan on white]{df_docs_path}")
+        console.print(f"Documents dataframe serialized at path: [cyan on white]{models_dir / Path(df_docs_path).name}")
     else:
         console.print(f"Dataframe shape: {df_docs.shape}")
         console.print(f"Documents dataframe [yellow]empty[/yellow], dataframe not serialized.")
-else:
-    console.print(f"Documents dataframe [yellow]already detected[/yellow], skipping creation")
-    console.print(f"Serialized at path: [cyan on white]{df_docs_path}")
+
 
 console.rule(f"{step_index} - Building [cyan on white]workers_answers[/cyan on white] dataframe")
 step_index = step_index + 1
@@ -2409,7 +2406,7 @@ def check_task_type(doc, typeslist):
     return typeslist != False if not typeslist else typeslist == True or (doc["params"]['task_type'].lower() in [x.lower() for x in typeslist])
 
 
-if not os.path.exists(df_data_path):
+if not df_acl.empty:
 
     for index, acl_record in tqdm(df_acl.iterrows(), total=df_acl.shape[0]):
 
@@ -2879,15 +2876,11 @@ if not os.path.exists(df_data_path):
         df_answ.drop_duplicates(inplace=True)
         df_answ.to_csv(df_data_path, index=False)
         console.print(f"Dataframe shape: {df_answ.shape}")
-        console.print(f"Workers data dataframe serialized at path: [cyan on white]{df_data_path}")
+        console.print(f"Workers data dataframe serialized at path: [cyan on white]{models_dir / Path(df_data_path).name}")
     else:
         console.print(f"Dataframe shape: {df_answ.shape}")
         console.print(f"Workers data dataframe [yellow]empty[/yellow], dataframe not serialized.")
 
-else:
-
-    console.print(f"Workers dataframe [yellow]already detected[/yellow], skipping creation")
-    console.print(f"Serialized at path: [cyan on white]{df_data_path}")
 
 console.rule(f"{step_index} - Building [cyan on white]workers_notes[/cyan on white] dataframe")
 step_index = step_index + 1
@@ -2938,7 +2931,7 @@ def load_notes_col_names():
 
 df_notes = pd.DataFrame()
 
-if not os.path.exists(df_notes_path):
+if not df_acl.empty:
 
     for index, acl_record in tqdm(df_acl.iterrows(), total=df_acl.shape[0]):
 
@@ -3038,15 +3031,11 @@ if not os.path.exists(df_notes_path):
         df_notes.sort_values(by=['worker_id', 'time_submit_parsed'], inplace=True)
         df_notes.to_csv(df_notes_path, index=False)
         console.print(f"Dataframe shape: {df_notes.shape}")
-        console.print(f"Workers data dataframe serialized at path: [cyan on white]{df_notes_path}")
+        console.print(f"Workers data dataframe serialized at path: [cyan on white]{models_dir / Path(df_notes_path).name}")
     else:
         console.print(f"Dataframe shape: {df_notes.shape}")
         console.print(f"Workers data dataframe [yellow]empty[/yellow], dataframe not serialized.")
 
-else:
-
-    console.print(f"Workers dataframe [yellow]already detected[/yellow], skipping creation")
-    console.print(f"Serialized at path: [cyan on white]{df_notes_path}")
 
 console.rule(f"{step_index} - Building [cyan on white]workers_dimensions_selection[/cyan on white] dataframe")
 step_index = step_index + 1
@@ -3142,7 +3131,7 @@ def parse_dimensions_selected(df, worker_id, worker_paid, task, info, documents,
     return df
 
 
-if not os.path.exists(df_dim_path) and os.path.exists(df_data_path):
+if os.path.exists(df_data_path):
 
     for index, acl_record in tqdm(df_acl.iterrows(), total=df_acl.shape[0]):
 
@@ -3198,13 +3187,11 @@ if not os.path.exists(df_dim_path) and os.path.exists(df_data_path):
         df_dim_sel.sort_values(by=['worker_id', 'selection_timestamp_parsed'], inplace=True)
         df_dim_sel.to_csv(df_dim_path, index=False)
         console.print(f"Dataframe shape: {df_dim_sel.shape}")
-        console.print(f"Dimension analysis dataframe serialized at path: [cyan on white]{df_dim_path}")
+        console.print(f"Dimension analysis dataframe serialized at path: [cyan on white]{models_dir / Path(df_dim_path).name}")
     else:
         console.print(f"Dataframe shape: {df_dim_sel.shape}")
         console.print(f"Dimension analysis dataframe [yellow]empty[/yellow], dataframe not serialized.")
-else:
-    console.print(f"Dimensions analysis dataframe [yellow]already detected[/yellow], skipping creation")
-    console.print(f"Serialized at path: [cyan on white]{df_dim_path}")
+
 
 console.rule(f"{step_index} - Building [cyan on white]workers_urls[/cyan on white] dataframe")
 step_index = step_index + 1
@@ -3406,7 +3393,7 @@ def parse_responses(df, worker_id, worker_paid, task, info, queries, responses_r
     return df
 
 
-if not os.path.exists(df_url_path):
+if not df_acl.empty:
 
     for index, acl_record in tqdm(df_acl.iterrows(), total=df_acl.shape[0]):
 
@@ -3438,7 +3425,16 @@ if not os.path.exists(df_url_path):
     unique_urls = pd.unique(df_urls["response_url"].dropna())
     console.print(f"Generating UUIDs for {len(unique_urls)} unique URLs")
 
-    response_uuid_by_url = {url: str(uuid.uuid4()) for url in unique_urls}
+    response_uuid_by_url = {}
+    saved_urls_path = models_dir / Path(df_url_path).name
+    if saved_urls_path.is_file():
+        saved_urls = pd.read_csv(saved_urls_path)
+        if {'response_url', 'response_uuid'}.issubset(saved_urls.columns):
+            saved_urls = saved_urls.dropna(subset=['response_url', 'response_uuid'])
+            response_uuid_by_url = saved_urls.set_index('response_url')['response_uuid'].to_dict()
+    for url in unique_urls:
+        if url not in response_uuid_by_url:
+            response_uuid_by_url[url] = str(uuid.uuid4())
     df_urls["response_uuid"] = df_urls["response_url"].map(response_uuid_by_url).astype("string")
 
     if df_urls.shape[0] > 0:
@@ -3454,14 +3450,11 @@ if not os.path.exists(df_url_path):
         df_urls.sort_values(by=['worker_id', 'query_timestamp_parsed'], inplace=True)
         df_urls.to_csv(df_url_path, index=False)
         console.print(f"Dataframe shape: {df_urls.shape}")
-        console.print(f"Worker urls dataframe serialized at path: [cyan on white]{df_dim_path}")
+        console.print(f"Worker urls dataframe serialized at path: [cyan on white]{models_dir / Path(df_url_path).name}")
     else:
         console.print(f"Dataframe shape: {df_urls.shape}")
         console.print(f"Worker urls dataframe [yellow]empty[/yellow], dataframe not serialized.")
 
-else:
-    console.print(f"URL analysis dataframe [yellow]already detected[/yellow], skipping creation")
-    console.print(f"Serialized at path: [cyan on white]{df_url_path}")
 
 console.rule(f"{step_index} - Building [cyan on white]workers_logs[/cyan on white] Dataframe")
 step_index = step_index + 1
@@ -3485,12 +3478,7 @@ column_names = [
 ]
 counter = 0
 
-if refresh_logs:
-    if os.path.exists(df_log_partial_folder_path):
-        shutil.rmtree(df_log_partial_folder_path)
-    os.makedirs(df_log_partial_folder_path, exist_ok=True)
-
-if refresh_logs or not os.path.exists(df_log_path):
+if not df_acl.empty:
 
     for index, acl_record in tqdm(df_acl.iterrows(), total=df_acl.shape[0]):
 
@@ -3690,7 +3678,6 @@ if refresh_logs or not os.path.exists(df_log_path):
         partial_df = pd.read_csv(df_partial_path)
         if partial_df.shape[0] > 0:
             dataframes_partial.append(partial_df)
-    df_log_output_path = f"{df_log_path}.tmp" if refresh_logs else df_log_path
     if len(dataframes_partial) > 0:
         dataframe = pd.concat(dataframes_partial, ignore_index=True)
         for column in ['event_id', 'write_attempt', 'last_processed_time']:
@@ -3706,44 +3693,14 @@ if refresh_logs or not os.path.exists(df_log_path):
         for column in ['time_client', 'sequence', 'time_server']:
             dataframe[column] = pd.to_numeric(dataframe[column])
         dataframe.sort_values(by=['worker_id', 'time_client', 'sequence', 'time_server'], ascending=True, kind='stable', inplace=True)
-        dataframe.to_csv(df_log_output_path, index=False)
+        dataframe.to_csv(df_log_path, index=False)
+        shutil.make_archive(str(export_models_dir / 'Logs-Partial'), 'zip', df_log_partial_folder_path)
         console.print(f"Log data found: [green]{len(dataframe)}")
         console.print(f"Dataframe shape: {dataframe.shape}")
-        console.print(f"Log data file serialized at path: [cyan on white]{df_log_path}")
+        console.print(f"Log data file serialized at path: [cyan on white]{models_dir / Path(df_log_path).name}")
     else:
         console.print(f"Log dataframe [yellow]empty[/yellow], dataframe not serialized.")
-        if refresh_logs:
-            pd.DataFrame(columns=column_names).to_csv(df_log_output_path, index=False)
 
-    if refresh_logs:
-        archive_temp_path = f"{models_path}Logs-Partial.tmp.zip"
-        try:
-            shutil.make_archive(f"{models_path}Logs-Partial.tmp", 'zip', df_log_partial_folder_path)
-            os.replace(df_log_output_path, df_log_path)
-            os.replace(archive_temp_path, f"{models_path}Logs-Partial.zip")
-        finally:
-            for path in [df_log_output_path, archive_temp_path]:
-                if os.path.exists(path):
-                    os.remove(path)
-        if os.path.exists(f"{models_path}Logs-Partial.zip"):
-            shutil.rmtree(df_log_partial_folder_path)
-    elif os.path.exists(df_log_path):
-        shutil.make_archive(f"{models_path}Logs-Partial", 'zip', df_log_partial_folder_path)
-        if os.path.exists(f"{models_path}Logs-Partial.zip"):
-            shutil.rmtree(df_log_partial_folder_path)
-
-    file_count = 0
-    try:
-        _, _, files = next(os.walk(df_log_partial_folder_path))
-        file_count = len(files)
-        if file_count <= 0:
-            shutil.rmtree(df_log_partial_folder_path)
-    except StopIteration:
-        pass
-
-else:
-    console.print(f"Logs dataframe [yellow]already detected[/yellow], skipping creation")
-    console.print(f"Serialized at path: [cyan on white]{df_log_path}")
 
 if enable_crawling:
 
@@ -3757,8 +3714,12 @@ if enable_crawling:
         unique_urls_amount = len(df_url)
         console.print(f"Unique URLs: [green]{len(df_url)}")
 
-        if os.path.exists(df_crawl_path):
-            df_crawl = pd.read_csv(df_crawl_path)
+        saved_crawl_path = models_dir / Path(df_crawl_path).name
+        if saved_crawl_path.is_file():
+            df_crawl = pd.read_csv(saved_crawl_path)
+            df_crawl = df_crawl[df_crawl['response_uuid'].isin(df_url['response_uuid'])].reset_index(drop=True)
+            if 'response_error_code' not in df_crawl:
+                df_crawl['response_error_code'] = np.nan
             console.print(f"Crawling dataframe [yellow]already detected[/yellow], loading in memory")
             df_crawl_correct = df_crawl[df_crawl["response_error_code"].isnull()]
             console.print(f"Pages correctly crawled: [green]{len(df_crawl_correct)}/{unique_urls_amount}[/green] [cyan]({(len(df_crawl_correct) / unique_urls_amount) * 100}%)")
@@ -3775,10 +3736,6 @@ if enable_crawling:
                 'response_metadata_path'
             ])
 
-        start = time_mod.time()
-
-        # Initialize connection pool
-        conn = aiohttp.TCPConnector(limit_per_host=100, limit=0, ttl_dns_cache=300)
         PARALLEL_REQUESTS = 100
         tasks = []
         errors = []
@@ -3786,6 +3743,7 @@ if enable_crawling:
 
 
         async def gather_with_concurrency(n):
+            conn = aiohttp.TCPConnector(limit_per_host=100, limit=0, ttl_dns_cache=300)
             semaphore = asyncio.Semaphore(n)
             session = aiohttp.ClientSession(connector=conn)
 
@@ -3953,9 +3911,8 @@ if enable_crawling:
             await session.close()
 
 
-        loop = asyncio.get_event_loop()
-        loop.run_until_complete(gather_with_concurrency(PARALLEL_REQUESTS))
-        conn.close()
+        if not df_url.empty:
+            asyncio.run(gather_with_concurrency(PARALLEL_REQUESTS))
 
         if df_crawl.shape[0] > 0:
             df_crawl_correct = df_crawl[df_crawl["response_error_code"].isnull()]
@@ -3968,7 +3925,7 @@ if enable_crawling:
             df_crawl.to_csv(df_crawl_path, index=False)
             console.print(f"Pages correctly crawled: [green]{len(df_crawl_correct)}/{unique_urls_amount}[/green] [cyan]({(len(df_crawl_correct) / unique_urls_amount) * 100}%)")
             console.print(f"Dataframe shape: {df_crawl.shape}")
-            console.print(f"Worker crawling dataframe serialized at path: [cyan on white]{df_crawl_path}")
+            console.print(f"Worker crawling dataframe serialized at path: [cyan on white]{models_dir / Path(df_crawl_path).name}")
         else:
             console.print(f"Dataframe shape: {df_crawl.shape}")
             console.print(f"Worker crawling dataframe [yellow]empty[/yellow], dataframe not serialized.")
@@ -3978,3 +3935,63 @@ if enable_crawling:
 
 else:
     console.print(f"Worker URLs crawling [yellow]not enabled[/yellow], skipping")
+
+
+def publish_results(files):
+    backup_dir = Path(mkdtemp(prefix='.download-previous-', dir=result_root))
+    replaced = []
+    try:
+        for destination, staged in files.items():
+            if destination.is_dir():
+                raise IsADirectoryError(destination)
+            if not (staged.exists() or destination.exists() or destination.is_symlink()):
+                continue
+            backup = backup_dir / destination.parent.name / destination.name
+            had_previous = destination.exists() or destination.is_symlink()
+            replaced.append((destination, backup, had_previous))
+            if had_previous:
+                backup.parent.mkdir(exist_ok=True)
+                destination.replace(backup)
+            if staged.is_file():
+                staged.replace(destination)
+    except BaseException:
+        try:
+            for destination, backup, had_previous in reversed(replaced):
+                if backup.exists() or backup.is_symlink():
+                    backup.replace(destination)
+                elif not had_previous:
+                    destination.unlink(missing_ok=True)
+        except OSError:
+            console.print(f"[red]Could not restore all previous results. Backup: {backup_dir}[/red]")
+        else:
+            shutil.rmtree(backup_dir)
+        raise
+    shutil.rmtree(backup_dir)
+
+
+# Merge refreshed batches into the saved snapshots once the CSVs are ready.
+files_to_publish = {}
+for staged_snapshot in export_data_dir.glob('*.json'):
+    saved_snapshot = data_dir / staged_snapshot.name
+    other_batches = [
+        snapshot for snapshot in read_json(saved_snapshot)
+        if snapshot.get('source_data') not in selected_data_tables
+    ]
+    write_worker_snapshot(staged_snapshot, other_batches + read_json(staged_snapshot))
+    files_to_publish[saved_snapshot] = staged_snapshot
+
+# Remove old result files that have no rows in this selection.
+result_csv_paths = (
+    df_acl_path, df_ip_path, df_uag_path, df_docs_path, df_log_path, df_quest_path,
+    df_comm_path, df_data_path, df_notes_path, df_dim_path, df_url_path, df_crawl_path,
+)
+result_files = {Path(path) for path in result_csv_paths}
+result_files.add(export_models_dir / 'Logs-Partial.zip')
+result_files.update(path for path in export_models_dir.iterdir() if path.is_file())
+for staged_result in sorted(result_files):
+    files_to_publish[models_dir / staged_result.name] = staged_result
+
+publish_results(files_to_publish)
+export_workspace.cleanup()
+download_lock.close()
+console.print(f"Results saved at path: [cyan on white]{result_root}")
