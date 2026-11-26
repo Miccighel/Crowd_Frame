@@ -4,12 +4,14 @@
 # Standard library imports
 import asyncio
 import csv
+import hashlib
 import json
 import os
 import pprint
 import re
 import shutil
 import sys
+import unicodedata
 import uuid
 import warnings
 import xml.etree.ElementTree as Xml
@@ -151,6 +153,7 @@ except OSError as error:
 export_workspace = TemporaryDirectory(prefix='.download-', dir=result_root)
 export_dir = Path(export_workspace.name)
 export_data_dir = export_dir / 'Data'
+export_resources_dir = export_dir / 'Resources'
 export_models_dir = export_dir / 'Dataframe'
 export_data_dir.mkdir()
 export_models_dir.mkdir()
@@ -158,7 +161,7 @@ export_models_dir.mkdir()
 # Keep original variable names as strings to minimize downstream edits
 folder_result_path = f"{result_root}/"
 models_path = f"{models_dir}/"
-resources_path = f"{resources_dir}/"
+resources_path = f"{export_resources_dir}/"
 data_path = f"{export_data_dir}/"
 crawling_path = f"{crawling_dir}/"
 crawling_path_source = f"{crawling_source_dir}/"
@@ -206,6 +209,7 @@ console.print(f"Results root: [bold]{result_root}[/bold]")
 os.makedirs(folder_result_path, exist_ok=True)
 os.makedirs(models_path, exist_ok=True)
 os.makedirs(resources_path, exist_ok=True)
+resources_dir.mkdir(exist_ok=True)
 data_dir.mkdir(exist_ok=True)
 if enable_crawling:
     os.makedirs(crawling_path, exist_ok=True)
@@ -327,10 +331,10 @@ for current_batch_name in task_batch_names:
         console.print(f"Task configuration for batch [green]{current_batch_name}[/green] copied from [cyan]{local_batch_config}[/cyan]")
 
 
-def fetch_uag_data(worker_id, worker_uag, properties_fetched=None):
+def fetch_uag_data(worker_file_stem, worker_uag, properties_fetched=None):
     data = {}
     properties_moved = []
-    uag_file = f"{resources_path}{worker_id}_uag.json"
+    uag_file = f"{resources_path}{worker_file_stem}_uag.json"
     if os.path.exists(uag_file):
         data = read_json(uag_file)
     if worker_uag is not None:
@@ -427,10 +431,10 @@ def fetch_uag_data(worker_id, worker_uag, properties_fetched=None):
     return data, properties_moved
 
 
-def fetch_ip_data(worker_id, worker_ip, properties_fetched=None):
+def fetch_ip_data(worker_file_stem, worker_ip, properties_fetched=None):
     data = {}
     properties_moved = []
-    ip_file = f"{resources_path}{worker_id}_ip.json"
+    ip_file = f"{resources_path}{worker_file_stem}_ip.json"
     if os.path.exists(ip_file):
         data = read_json(ip_file)
     if worker_ip is not None:
@@ -731,6 +735,139 @@ def fetch_worker_logs(worker_id, log_data_source):
     return logs
 
 
+def worker_filename_key(stem):
+    return unicodedata.normalize('NFC', stem).casefold()
+
+
+def is_portable_worker_filename(stem):
+    # Leave room for the resource file suffixes.
+    if not stem or len(stem.encode('utf-8')) > 246 or stem.endswith((' ', '.')):
+        return False
+    if re.search(r'[\x00-\x1f<>:"/\\|?*]', stem):
+        return False
+    first_component = stem.split('.', 1)[0].rstrip().upper()
+    return re.fullmatch(r'CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[0-9\u00b9\u00b2\u00b3]', first_component) is None
+
+
+def worker_files_by_stem(folder, suffixes):
+    files = {}
+    for path in folder.iterdir():
+        for suffix in suffixes:
+            if path.name.lower().endswith(suffix):
+                stem = path.name[:-len(suffix)]
+                files.setdefault(worker_filename_key(stem), []).append(path)
+                break
+    return files
+
+
+worker_alias_pattern = re.compile(r'(.+--(?:[0-9a-f]{12}|[0-9a-f]{64}))(?:-[0-9]+)?')
+worker_resource_suffixes = ('_ip.json', '_uag.json')
+saved_worker_files = worker_files_by_stem(data_dir, ('.json',))
+saved_resource_files = worker_files_by_stem(resources_dir, worker_resource_suffixes)
+saved_worker_aliases = {}
+for key, paths in saved_worker_files.items():
+    alias_match = worker_alias_pattern.fullmatch(key)
+    if alias_match:
+        saved_worker_aliases.setdefault(alias_match[1], []).extend(paths)
+occupied_worker_names = set(saved_worker_files) | set(saved_resource_files)
+claimed_worker_snapshots = set()
+
+
+def read_saved_worker_snapshot(path, worker_id, alias_paths):
+    if path.suffix != '.json' or path.is_symlink() or not path.is_file():
+        return None
+    try:
+        snapshots = read_json(path)
+        if not isinstance(snapshots, list):
+            return None
+        if not snapshots:
+            # Empty snapshots written by earlier runs have only the filename.
+            key = worker_filename_key(path.stem)
+            if worker_alias_pattern.fullmatch(key):
+                return [] if path in alias_paths else None
+            return [] if path.stem == worker_id else None
+        if all(
+            snapshot['worker'].get('identifier', snapshot['worker'].get('id')) == worker_id
+            for snapshot in snapshots
+        ):
+            return snapshots
+    except (AttributeError, KeyError, TypeError, ValueError, OSError):
+        pass
+    return None
+
+
+def cached_worker_resources(snapshot_path):
+    expected_names = {f"{snapshot_path.stem}{suffix}" for suffix in worker_resource_suffixes}
+    paths = saved_resource_files.get(worker_filename_key(snapshot_path.stem), [])
+    return [path for path in paths if path.name in expected_names and not path.is_symlink() and path.is_file()]
+
+
+def worker_filename_available(stem):
+    if worker_filename_key(stem) in occupied_worker_names:
+        return False
+    paths = [folder / f"{stem}.json" for folder in (data_dir, export_data_dir)]
+    paths.extend(
+        folder / f"{stem}{suffix}"
+        for folder in (resources_dir, export_resources_dir)
+        for suffix in worker_resource_suffixes
+    )
+    return not any(path.exists() or path.is_symlink() for path in paths)
+
+
+def choose_worker_filename(worker_id):
+    readable = re.sub(r'[^A-Za-z0-9_-]+', '_', worker_id[:48]).strip('_-') or 'worker'
+    digest = hashlib.sha256(worker_id.encode('utf-8')).hexdigest()
+    alias = f"{readable}--{digest[:12]}"
+    original_key = worker_filename_key(worker_id)
+    alias_paths = saved_worker_aliases.get(worker_filename_key(alias), [])
+    # Read archives created with the full digest as well.
+    long_alias = f"{readable}--{digest}"
+    alias_paths = alias_paths + saved_worker_aliases.get(worker_filename_key(long_alias), [])
+    candidates = alias_paths + saved_worker_files.get(original_key, [])
+    saved_path = None
+    saved_snapshots = []
+    for path in candidates:
+        if path in claimed_worker_snapshots:
+            continue
+        snapshots = read_saved_worker_snapshot(path, worker_id, alias_paths)
+        if snapshots:
+            saved_path = path
+            saved_snapshots = snapshots
+            break
+        if snapshots == [] and saved_path is None:
+            saved_path = path
+    if saved_path is not None:
+        claimed_worker_snapshots.add(saved_path)
+        saved_key = worker_filename_key(saved_path.stem)
+        cached_resources = cached_worker_resources(saved_path) if saved_snapshots else []
+        if (
+            is_portable_worker_filename(saved_path.stem)
+            and len(saved_worker_files[saved_key]) == 1
+            and len(cached_resources) == len(saved_resource_files.get(saved_key, []))
+        ):
+            return saved_path.stem, saved_path, saved_snapshots
+    elif (
+        is_portable_worker_filename(worker_id)
+        and not worker_alias_pattern.fullmatch(original_key)
+        and worker_filename_available(worker_id)
+    ):
+        occupied_worker_names.add(original_key)
+        return worker_id, None, []
+
+    stem = alias
+    index = 2
+    while not worker_filename_available(stem):
+        stem = f"{alias}-{index}"
+        index += 1
+    occupied_worker_names.add(worker_filename_key(stem))
+    return stem, saved_path, saved_snapshots
+
+
+worker_file_stems = {}
+previous_worker_snapshots = {}
+worker_files_to_move = set()
+
+
 def write_worker_snapshot(path, snapshots):
     with path.open('w', encoding='utf-8') as file:
         json.dump(snapshots, file, ensure_ascii=False, indent=4, separators=(',', ':'))
@@ -745,16 +882,28 @@ with console.status(f"Workers Amount: {len(worker_identifiers)}", spinner="aesth
 
     for worker_id in tqdm(worker_identifiers):
 
-        worker_snapshot_path = f"result/{task_name}/Data/{worker_id}.json"
-        staged_snapshot_path = export_data_dir / f"{worker_id}.json"
-        if staged_snapshot_path.parent != export_data_dir:
-            raise ValueError("Worker identifier cannot be used as a snapshot filename.")
-        saved_worker_snapshot = read_json(data_dir / staged_snapshot_path.name)
+        worker_file_stem, previous_snapshot, saved_worker_snapshot = choose_worker_filename(worker_id)
+        worker_file_stems[worker_id] = worker_file_stem
+        staged_snapshot_path = export_data_dir / f"{worker_file_stem}.json"
+        snapshot_path = data_dir / staged_snapshot_path.name
+        worker_snapshot_path = snapshot_path.relative_to(DATA_DIR).as_posix()
+        if previous_snapshot is not None:
+            previous_worker_snapshots[staged_snapshot_path.name] = previous_snapshot
+            if previous_snapshot != snapshot_path:
+                worker_files_to_move.add(previous_snapshot)
+            cached_resources = cached_worker_resources(previous_snapshot) if saved_worker_snapshot else []
+            for resource in cached_resources:
+                suffix = resource.name[len(previous_snapshot.stem):]
+                staged_resource = export_resources_dir / f"{worker_file_stem}{suffix}"
+                shutil.copy2(resource, staged_resource)
+                if resource.name != staged_resource.name:
+                    worker_files_to_move.add(resource)
         worker_snapshot = [
             snapshot for snapshot in saved_worker_snapshot
             if snapshot.get('source_data') in missing_data_tables
         ]
         for snapshot in worker_snapshot:
+            snapshot['source_path'] = worker_snapshot_path
             log_data_source = f"{snapshot['source_data'].removesuffix('_Data')}_Logger"
             if log_data_source in task_log_tables:
                 snapshot['source_log'] = log_data_source
@@ -972,7 +1121,7 @@ with console.status(f"Workers Amount: {len(worker_identifiers)}", spinner="aesth
                                             worker_ip_batches[worker_id][ip_address] = [batch_name]
                                     for ip_address_current in worker_ip_addresses[worker_id]:
                                         if batch_name in worker_ip_batches[worker_id][ip_address_current]:
-                                            ip_data, properties_moved_ip = fetch_ip_data(worker_id, ip_address_current, properties_fetched)
+                                            ip_data, properties_moved_ip = fetch_ip_data(worker_file_stem, ip_address_current, properties_fetched)
                                             worker_ip_addresses[worker_id][ip_address_current]['fetched'] = True
 
                                     if user_agent is not None:
@@ -992,7 +1141,7 @@ with console.status(f"Workers Amount: {len(worker_identifiers)}", spinner="aesth
                                             worker_user_agents_batches[worker_id][user_agent] = [batch_name]
                                     for user_agent_current in worker_user_agents[worker_id]:
                                         if batch_name in worker_user_agents_batches[worker_id][user_agent_current]:
-                                            ua_data, properties_moved_ua = fetch_uag_data(worker_id, user_agent_current, properties_fetched)
+                                            ua_data, properties_moved_ua = fetch_uag_data(worker_file_stem, user_agent_current, properties_fetched)
                                             worker_user_agents[worker_id][user_agent_current]['fetched'] = True
                         if 'params_fetched' in snapshot['worker'].keys():
                             properties_fetched = snapshot['worker']['properties_fetched']
@@ -1026,7 +1175,7 @@ with console.status(f"Workers Amount: {len(worker_identifiers)}", spinner="aesth
                                     worker_ip_batches[worker_id][ip_address] = [snapshot['task']['batch_name']]
                             for ip_address_current in worker_ip_addresses[worker_id]:
                                 if not worker_ip_addresses[worker_id][ip_address_current]['fetched']:
-                                    fetch_ip_data(worker_id, ip_address_current, properties_fetched)
+                                    fetch_ip_data(worker_file_stem, ip_address_current, properties_fetched)
                                     worker_ip_addresses[worker_id][ip_address_current]['fetched'] = True
                             if user_agent is not None:
                                 if user_agent not in worker_user_agents[worker_id]:
@@ -1046,11 +1195,11 @@ with console.status(f"Workers Amount: {len(worker_identifiers)}", spinner="aesth
                                     worker_user_agents_batches[worker_id][user_agent] = [snapshot['task']['batch_name']]
                             for user_agent_current in worker_user_agents[worker_id]:
                                 if not worker_user_agents[worker_id][user_agent_current]['fetched']:
-                                    fetch_uag_data(worker_id, user_agent_current, properties_fetched)
+                                    fetch_uag_data(worker_file_stem, user_agent_current, properties_fetched)
                                     worker_user_agents[worker_id][user_agent_current]['fetched'] = True
 
-                            ip_data, properties_moved_ip = fetch_ip_data(worker_id, ip_address, properties_fetched)
-                            uag_data, properties_moved_uag = fetch_uag_data(worker_id, user_agent, properties_fetched)
+                            ip_data, properties_moved_ip = fetch_ip_data(worker_file_stem, ip_address, properties_fetched)
+                            uag_data, properties_moved_uag = fetch_uag_data(worker_file_stem, user_agent, properties_fetched)
                             worker_ip_addresses[worker_id][ip_address]['fetched'] = True
                             worker_user_agents[worker_id][user_agent]['fetched'] = True
                             properties_unhandled = set(properties_fetched.keys()) - set(properties_moved_ip + properties_moved_uag)
@@ -1121,9 +1270,15 @@ console.print(f"Snapshots fetched total amount: {(worker_snapshots_with_data_cou
 console.print(f"Workers Snapshots prepared for path: [cyan on white]{data_dir}")
 
 
+def read_staged_worker_snapshot(worker_id):
+    worker_file_stem = worker_file_stems.get(worker_id)
+    if worker_file_stem is None:
+        return []
+    return read_json(export_data_dir / f"{worker_file_stem}.json")
+
+
 def find_snapshot_for_record(acl_record, include_empty=False):
-    worker_snapshots_path = export_data_dir / f"{acl_record['worker_id']}.json"
-    snapshots = read_json(worker_snapshots_path)
+    snapshots = read_staged_worker_snapshot(acl_record['worker_id'])
     for snapshot in snapshots:
         if not include_empty:
             if int(snapshot['data_items']) > 0:
@@ -1230,7 +1385,7 @@ if worker_identifiers:
 
     for worker_id in tqdm(worker_identifiers):
 
-        worker_snapshots = read_json(export_data_dir / f"{worker_id}.json")
+        worker_snapshots = read_staged_worker_snapshot(worker_id)
         worker_acl_tables = workers_participations[worker_id]
 
         for table_acl in worker_acl_tables:
@@ -3491,7 +3646,7 @@ if not df_acl.empty:
             task = worker_snapshot['task']
             logs = worker_snapshot['logs']
 
-            df_logs_part_path = f"{df_log_partial_folder_path}{worker_id}.csv"
+            df_logs_part_path = f"{df_log_partial_folder_path}{worker_file_stems[worker_id]}.csv"
             df_logs_part = pd.DataFrame(columns=column_names)
             if os.path.exists(df_logs_part_path):
                 df_logs_part = pd.read_csv(df_logs_part_path)
@@ -3944,15 +4099,15 @@ def publish_results(files):
         for destination, staged in files.items():
             if destination.is_dir():
                 raise IsADirectoryError(destination)
-            if not (staged.exists() or destination.exists() or destination.is_symlink()):
+            had_previous = destination.exists() or destination.is_symlink()
+            if not had_previous and (staged is None or not staged.exists()):
                 continue
             backup = backup_dir / destination.parent.name / destination.name
-            had_previous = destination.exists() or destination.is_symlink()
             replaced.append((destination, backup, had_previous))
             if had_previous:
                 backup.parent.mkdir(exist_ok=True)
                 destination.replace(backup)
-            if staged.is_file():
+            if staged is not None and staged.is_file():
                 staged.replace(destination)
     except BaseException:
         try:
@@ -3970,15 +4125,20 @@ def publish_results(files):
 
 
 # Merge refreshed batches into the saved snapshots once the CSVs are ready.
-files_to_publish = {}
+files_to_publish = {path: None for path in worker_files_to_move}
 for staged_snapshot in export_data_dir.glob('*.json'):
     saved_snapshot = data_dir / staged_snapshot.name
-    other_batches = [
-        snapshot for snapshot in read_json(saved_snapshot)
-        if snapshot.get('source_data') not in selected_data_tables
-    ]
+    previous_snapshot = previous_worker_snapshots.get(staged_snapshot.name)
+    other_batches = []
+    if previous_snapshot is not None:
+        for snapshot in read_json(previous_snapshot):
+            if snapshot.get('source_data') not in selected_data_tables:
+                snapshot['source_path'] = saved_snapshot.relative_to(DATA_DIR).as_posix()
+                other_batches.append(snapshot)
     write_worker_snapshot(staged_snapshot, other_batches + read_json(staged_snapshot))
     files_to_publish[saved_snapshot] = staged_snapshot
+for staged_resource in export_resources_dir.iterdir():
+    files_to_publish[resources_dir / staged_resource.name] = staged_resource
 
 # Remove old result files that have no rows in this selection.
 result_csv_paths = (

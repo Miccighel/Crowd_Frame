@@ -813,9 +813,9 @@ The `Task` folder contains a backup of the task configuration.
 
 ### `result/Data`
 
-The `Data` folder stores a per-worker snapshot of everything the system recorded.  
-Each worker has a JSON file whose **top level is an array**. The download script adds **one object per batch** the worker participated in.  
-The `source_*` attributes reference the originating DynamoDB tables and the local source path.
+The `Data` folder stores one JSON file per worker for the task. Its **top level is an array** of snapshots from the worker's downloaded batches.
+The filename uses the worker identifier when it forms a portable, available name. A name with a stable suffix is used when needed.
+The `source_*` attributes reference the originating DynamoDB tables and the actual local snapshot path.
 
 ````json
 [
@@ -868,7 +868,7 @@ The `source_*` attributes reference the originating DynamoDB tables and the loca
 
 ### `result/Resources`
 
-The `Resources` folder contains **two JSON files per worker**.  
+The `Resources` folder contains **two JSON files per worker**. Their names share the base name of the worker snapshot.
 For worker `ABEFLAGYVQ7IN4`, these are `ABEFLAGYVQ7IN4_ip.json` and `ABEFLAGYVQ7IN4_uag.json`.
 
 - `<worker>_ip.json`: reverse-lookup of IPs (geolocation, provider, headers).
