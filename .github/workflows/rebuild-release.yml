@@ -32,10 +32,12 @@ jobs:
           fetch-depth: 0
 
       - name: Verify tag exists
+        env:
+          TAG: ${{ inputs.tag }}
         run: |
           git fetch --tags --force
-          git rev-parse --verify "refs/tags/${{ inputs.tag }}" >/dev/null || {
-            echo "::error title=Tag not found::Tag '${{ inputs.tag }}' does not exist";
+          git show-ref --verify --quiet -- "refs/tags/$TAG" || {
+            echo "::error title=Tag not found::The requested tag does not exist";
             exit 1;
           }
 

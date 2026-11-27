@@ -29,12 +29,17 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: yarn
 
       - name: Enable Corepack (Yarn 4)
         run: |
           corepack enable
           corepack prepare yarn@4.19.0 --activate
+
+      - name: Restore Yarn cache
+        uses: actions/cache@v4
+        with:
+          path: .yarn/cache
+          key: yarn-cache-${{ runner.os }}-${{ hashFiles('yarn.lock', '.yarnrc.yml') }}
 
       - name: Install dependencies
         run: yarn install --immutable
@@ -306,9 +311,17 @@ jobs:
           fi
 
   build:
-    name: Build (production) - en-US
+    name: Build (production) - ${{ matrix.locale }}
     runs-on: ubuntu-latest
     needs: quality
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - locale: en-US
+            configuration: production
+          - locale: it
+            configuration: production-it
 
     steps:
       - name: Checkout
@@ -318,21 +331,25 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: yarn
 
       - name: Enable Corepack (Yarn 4)
         run: |
           corepack enable
           corepack prepare yarn@4.19.0 --activate
 
+      - name: Restore Yarn cache
+        uses: actions/cache@v4
+        with:
+          path: .yarn/cache
+          key: yarn-cache-${{ runner.os }}-${{ hashFiles('yarn.lock', '.yarnrc.yml') }}
+
       - name: Restore Angular build cache
         uses: actions/cache@v4
         with:
-          path: |
-            .angular/cache
-          key: angular-cache-${{ runner.os }}-${{ env.NODE_VERSION }}-${{ hashFiles('**/yarn.lock', 'angular.json', 'package.json', 'tsconfig*.json') }}
+          path: .cache
+          key: angular-cache-${{ runner.os }}-${{ env.NODE_VERSION }}-${{ matrix.locale }}-${{ hashFiles('**/yarn.lock', 'angular.json', 'package.json', 'tsconfig*.json') }}
           restore-keys: |
-            angular-cache-${{ runner.os }}-${{ env.NODE_VERSION }}-
+            angular-cache-${{ runner.os }}-${{ env.NODE_VERSION }}-${{ matrix.locale }}-
 
       - name: Install dependencies
         run: yarn install --immutable
@@ -583,16 +600,13 @@ jobs:
           []
           EOF
 
-      - name: Compute base href
-        id: base
+      - name: Build (production, ${{ matrix.locale }})
         shell: bash
+        env:
+          TASK: ${{ vars.TASK_NAME }}
+          BATCH: ${{ vars.BATCH_NAME }}
+          CONFIGURATION: ${{ matrix.configuration }}
         run: |
-          TASK="${{ vars.TASK_NAME }}"
-          BATCH="${{ vars.BATCH_NAME }}"
           : "${TASK:=task}"
           : "${BATCH:=batch}"
-          echo "href=/${TASK}/${BATCH}/" >> "$GITHUB_OUTPUT"
-          echo "Base href: /${TASK}/${BATCH}/"
-
-      - name: Build (production, en-US)
-        run: yarn ng build ${{ env.APP_NAME }} --configuration production --base-href "${{ steps.base.outputs.href }}"
+          yarn ng build "$APP_NAME" --configuration "$CONFIGURATION" --base-href "/$TASK/$BATCH/"
