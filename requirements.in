@@ -1,7 +1,7 @@
 aiohttp
 boto3
-chardet
-datefinder
+chardet<6  # Preserve response decoding used by existing exports.
+datefinder<1  # Preserve the downloader timestamp parser.
 docker
 ipinfo
 httpx
@@ -9,7 +9,7 @@ lxml
 mako
 numpy
 pandas
-pycountry
+pycountry==24.6.1  # Preserve the ISO codes and labels in historical exports.
 python-dateutil
 python-dotenv
 python-on-whales

@@ -8,7 +8,7 @@
 
 <!-- Tech stack -->
 ![Angular](https://img.shields.io/badge/Angular-22-DD0031?logo=angular&logoColor=white)
-![Python 3.11](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
+![Python 3.13](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)
 ![Node.js 24](https://img.shields.io/badge/Node.js-24-339933?logo=node.js&logoColor=white)
 ![Yarn 4 (Berry)](https://img.shields.io/badge/Yarn-4%20(Berry)-2C8EBB?logo=yarn&logoColor=white)
 
@@ -63,7 +63,7 @@
 - **AWS CLI v2**
 - **Node.js 24 LTS** recommended for the Angular frontend
 - **Yarn 4** via Corepack
-- **Miniconda** (to create the Python 3.11 environment)
+- **Miniconda** (to create the Python 3.13 environment)
 - **Docker** *(optional; only if `enable_solver=true`)*
 
 **AWS:** use a profile that can create/use **S3** and **DynamoDB**:
@@ -85,7 +85,7 @@ corepack enable
 corepack prepare yarn@4.16.0 --activate
 yarn install --immutable
 
-# 3) Create and activate the Python env (Python 3.11 is installed here)
+# 3) Create and activate the Python env (Python 3.13 is installed here)
 conda env create -f environment.yml
 conda activate Crowd_Frame
 

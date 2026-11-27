@@ -16,7 +16,6 @@ import uuid
 import warnings
 import xml.etree.ElementTree as Xml
 from datetime import datetime
-from distutils.util import strtobool
 from glob import glob
 from pathlib import Path
 from tempfile import TemporaryDirectory, mkdtemp
@@ -57,6 +56,7 @@ from data.shared import (
     remove_json,
     rename_dict_key,
     sanitize_string,
+    strtobool,
 )
 
 pd.set_option('display.max_columns', None)

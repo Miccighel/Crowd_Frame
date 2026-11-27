@@ -2,8 +2,8 @@ name: Crowd_Frame
 channels:
   - defaults
 dependencies:
-  - python=3.11
-  - pip=24.*
+  - python=3.13
+  - pip>=26.2.2,<27
   - ca-certificates
   - openssl
   - setuptools

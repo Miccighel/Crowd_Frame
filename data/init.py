@@ -25,7 +25,6 @@ from mako.template import Template
 from python_on_whales import DockerClient
 from datetime import datetime
 from zipfile import ZipFile, ZipInfo, BadZipFile
-from distutils.util import strtobool
 from pathlib import Path
 from shutil import copy2
 from botocore.exceptions import ClientError
@@ -39,6 +38,7 @@ from shared import handle_aws_error
 from shared import serialize_json
 from shared import read_json
 from shared import remove_json
+from shared import strtobool
 from administrators import configure_administrators, validate_administrator_settings
 from workers import configure_workers, configure_worker_budget, validate_worker_settings
 from worker_resume import configure_resume_route, register_resume_batch, resume_table_options, verify_resume_table

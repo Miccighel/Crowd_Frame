@@ -12,6 +12,15 @@ from rich.console import Console
 console = Console()
 
 
+def strtobool(value):
+    value = value.lower()
+    if value in ('y', 'yes', 't', 'true', 'on', '1'):
+        return 1
+    if value in ('n', 'no', 'f', 'false', 'off', '0'):
+        return 0
+    raise ValueError(f'invalid truth value {value!r}')
+
+
 def serialize_json(folder, filename, data, enc='utf-8'):
     if not os.path.exists(folder):
         os.makedirs(folder, exist_ok=True)
