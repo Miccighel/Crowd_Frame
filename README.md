@@ -82,7 +82,7 @@ cd Crowd_Frame
 
 # 2) Enable Yarn via Corepack and install dependencies
 corepack enable
-corepack prepare yarn@4.16.0 --activate
+corepack prepare yarn@4.19.0 --activate
 yarn install --immutable
 
 # 3) Create and activate the Python env (Python 3.13 is installed here)
@@ -152,7 +152,7 @@ See task examples: [`examples/`](https://github.com/Miccighel/Crowd_Frame/tree/m
 
    ```bash
    corepack enable
-   corepack prepare yarn@4.16.0 --activate
+   corepack prepare yarn@4.19.0 --activate
    yarn install --immutable
    ```
 
@@ -577,11 +577,11 @@ export class GoldChecker {
 
 ## Local Development
 
-Crowd_Frame currently uses **Angular 22**, **Node.js 24 LTS**, and **Yarn 4 (Berry)** for the frontend. The repository declares `yarn@4.16.0` through `packageManager`. Use Yarn commands rather than npm commands so that the lockfile and package manager configuration remain consistent.
+Crowd_Frame currently uses **Angular 22**, **Node.js 24 LTS**, and **Yarn 4 (Berry)** for the frontend. The repository declares `yarn@4.19.0` through `packageManager`. Use Yarn commands rather than npm commands so that the lockfile and package manager configuration remain consistent.
 
 ```bash
 corepack enable
-corepack prepare yarn@4.16.0 --activate
+corepack prepare yarn@4.19.0 --activate
 yarn install --immutable
 yarn ng build
 yarn ng serve
@@ -624,9 +624,9 @@ The frontend uses **Yarn 4 (Berry)**. Use Yarn commands rather than npm commands
 
 ```bash
 corepack enable
-corepack prepare yarn@4.16.0 --activate
+corepack prepare yarn@4.19.0 --activate
 yarn install --immutable
-yarn npm audit --all
+yarn npm audit --all --recursive
 yarn up -i
 ```
 
@@ -1061,10 +1061,10 @@ ABEFLAGYVQ7IN4,False,Task-Sample,Batch-Sample,unit_1,1,1,Next,"Wed, 09 Nov 2022 
   With `nvm`, select the supported Node.js version before running deployment scripts:
 
   ```bash
-  nvm use 24.16.0
+  nvm use 24.22.3
   corepack enable
-  corepack prepare yarn@4.16.0 --activate
-  export PATH="$HOME/.nvm/versions/node/v24.16.0/bin:$PATH"
+  corepack prepare yarn@4.19.0 --activate
+  export PATH="$HOME/.nvm/versions/node/v24.22.3/bin:$PATH"
   ```
 
 - **Toloka support**  

@@ -13,7 +13,7 @@ concurrency:
 
 env:
   APP_NAME: Crowd_Frame
-  NODE_VERSION: "24.16.0"
+  NODE_VERSION: "24.22.3"
   CI: "true"
   NODE_OPTIONS: "--max_old_space_size=6144"
 
@@ -34,7 +34,7 @@ jobs:
       - name: Enable Corepack (Yarn 4)
         run: |
           corepack enable
-          corepack prepare yarn@4.16.0 --activate
+          corepack prepare yarn@4.19.0 --activate
 
       - name: Install dependencies
         run: yarn install --immutable
@@ -323,7 +323,7 @@ jobs:
       - name: Enable Corepack (Yarn 4)
         run: |
           corepack enable
-          corepack prepare yarn@4.16.0 --activate
+          corepack prepare yarn@4.19.0 --activate
 
       - name: Restore Angular build cache
         uses: actions/cache@v4
