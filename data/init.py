@@ -41,6 +41,7 @@ from shared import read_json
 from shared import remove_json
 from administrators import configure_administrators, validate_administrator_settings
 from workers import configure_workers, configure_worker_budget, validate_worker_settings
+from worker_resume import configure_resume_route, register_resume_batch, resume_table_options, verify_resume_table
 
 warnings.simplefilter(action='ignore', category=FutureWarning)
 
@@ -978,12 +979,184 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
     console.print(f"Domain name: [cyan]{cloudfront_endpoint}")
     console.print(f"Comment: [cyan]{distribution['Comment']}")
 
+    console.rule(f"{step_index} - Task Configuration Synchronization")
+    step_index = step_index + 1
+
+    status.start()
+    status.update(f"Checking metadata of existing configuration items")
+
+    s3 = boto_session.client('s3', region_name=aws_region)
+
+    task_batch_names = []
+    task_config_filenames = [
+        filename_hits_config,
+        filename_questionnaires_config,
+        filename_instructions_evaluation_config,
+        filename_instructions_general_config,
+        filename_dimensions_config,
+        filename_search_engine_config,
+        filename_task_settings_config,
+        filename_workers_settings_config
+    ]
+
+    task_config_items_checked = []
+    task_config_items_updated = 0
+    task_config_items_updated_local = 0
+    task_config_items_updated_names = []
+    task_config_items_updated_names_local = []
+
+
+    def sync_task_configs_simple(
+        s3,
+        *,
+        aws_private_bucket: str,
+        task_name: str,
+        batch_name: str,
+        task_config_filenames,
+        folder_build_task_path: str,
+        console
+    ):
+        """
+        One-shot sync:
+          - finds batches under f"{task_name}/" where batch_name is contained in the batch dir
+          - picks the newest remote object per expected filename across all matching batches
+          - compares LastModified vs local mtime; downloads if remote is newer or local missing
+        """
+
+        expected = list(task_config_filenames)
+        expected_set = set(expected)
+        local_dir = Path(folder_build_task_path)
+        local_dir.mkdir(parents=True, exist_ok=True)
+
+        # Collect batch names (top-level dirs under task_name/)
+        prefix_root = f"{task_name}/"
+        paginator = s3.get_paginator("list_objects_v2")
+        matching_batches = []
+
+        for page in paginator.paginate(Bucket=aws_private_bucket, Prefix=prefix_root, Delimiter="/"):
+            for cp in page.get("CommonPrefixes", []):
+                name = cp["Prefix"].split("/")[1]  # "TaskName/BatchX/" -> "BatchX"
+                if batch_name in name:
+                    matching_batches.append(name)
+
+        if not matching_batches:
+            console.print(f"[yellow]No batches found[/yellow] under [blue]{task_name}/[/blue] matching '{batch_name}'")
+
+        # Build newest remote per filename across all matching batches
+        newest_remote_by_name = {}  # filename -> obj dict with Key, LastModified, ...
+        for bn in matching_batches:
+            prefix = f"{task_name}/{bn}/Task/"
+            for page in paginator.paginate(Bucket=aws_private_bucket, Prefix=prefix):
+                for obj in page.get("Contents", []):
+                    fname = Path(obj["Key"]).name
+                    if fname in expected_set:
+                        prev = newest_remote_by_name.get(fname)
+                        if prev is None or obj["LastModified"] > prev["LastModified"]:
+                            newest_remote_by_name[fname] = obj
+
+        # Counters
+        task_config_items_updated = 0  # pulled from REMOTE
+        task_config_items_updated_names = []
+        task_config_items_updated_local = 0  # kept LOCAL
+        task_config_items_updated_names_local = []
+        task_config_items_to_generate = 0
+
+        # Decide for each expected file
+        for filename in expected:
+            local_path = local_dir / filename
+            remote_obj = newest_remote_by_name.get(filename)
+
+            if remote_obj is None:
+                if local_path.exists():
+                    console.print(
+                        f"Configuration item [blue]{filename}[/blue] status: "
+                        f"[green]LOCAL[/green] detected, [green]REMOTE[/green] not detected"
+                    )
+                    task_config_items_updated_local += 1
+                    task_config_items_updated_names_local.append(filename)
+                else:
+                    console.print(
+                        f"Configuration item [blue]{filename}[/blue] status: "
+                        f"[green]LOCAL[/green] not detected, [green]REMOTE[/green] not detected"
+                    )
+                    console.print("Sample generation during next step")
+                    task_config_items_to_generate += 1
+                continue
+
+            # Remote present
+            remote_key = remote_obj["Key"]
+            remote_dt = remote_obj["LastModified"]  # tz-aware datetime
+            remote_ts = remote_dt.timestamp()
+
+            if local_path.exists():
+                local_ts = local_path.stat().st_mtime
+                console.print(
+                    f"Configuration item [blue]{filename}[/blue] status: "
+                    f"[green]LOCAL[/green] detected, [green]REMOTE[/green] detected"
+                )
+                if remote_ts > local_ts:
+                    console.print(f"Most recent version: [blue underline]REMOTE[/blue underline], date: {remote_dt}")
+                    tmp_path = local_path.with_suffix(local_path.suffix + ".tmp")
+                    s3.download_file(aws_private_bucket, remote_key, str(tmp_path))
+                    os.replace(tmp_path, local_path)  # atomic move
+                    task_config_items_updated += 1
+                    task_config_items_updated_names.append(filename)
+                else:
+                    console.print(
+                        f"Most recent version: [blue underline]LOCAL[/blue underline], date: {datetime.fromtimestamp(local_ts)}"
+                    )
+                    task_config_items_updated_local += 1
+                    task_config_items_updated_names_local.append(filename)
+            else:
+                console.print(
+                    f"Configuration item [blue]{filename}[/blue] status: "
+                    f"[green]LOCAL[/green] not detected, [green]REMOTE[/green] detected"
+                )
+                console.print(f"Fetching remote version, date: {remote_dt}")
+                tmp_path = local_path.with_suffix(local_path.suffix + ".tmp")
+                s3.download_file(aws_private_bucket, remote_key, str(tmp_path))
+                os.replace(tmp_path, local_path)
+                task_config_items_updated += 1
+                task_config_items_updated_names.append(filename)
+
+        # Summary (kept identical in spirit to your original)
+        console.print(f"Configuration items synchronized: {task_config_items_updated}")
+        console.print(f"Items fetched from [green]REMOTE[/green]: {task_config_items_updated}, {task_config_items_updated_names}")
+        console.print(f"Items available from [green]LOCAL[/green]: {task_config_items_updated_local}, {task_config_items_updated_names_local}")
+        console.print(f"Items to generate: {task_config_items_to_generate}")
+
+
+    sync_task_configs_simple(
+        s3,
+        aws_private_bucket=aws_private_bucket,
+        task_name=task_name,
+        batch_name=batch_name,
+        task_config_filenames=task_config_filenames,
+        folder_build_task_path=folder_build_task_path,
+        console=console,
+    )
+
+    status.stop()
+
+    # Enable worker resume only for new batches with a stepper.
+    setup_session = boto3.Session(profile_name=profile_name, region_name=aws_region)
+    task_settings_file = Path(folder_build_task_path) / filename_task_settings_config
+    supports_resume = (not task_settings_file.exists()
+                       or read_json(task_settings_file).get('modality') != 'conversational')
+    setup_dynamodb = setup_session.client('dynamodb')
+    resume = register_resume_batch(
+        setup_dynamodb, iam_client, aws_region, aws_account_id, aws_private_bucket, task_name, batch_name,
+        table_acl_name, table_data_name, supports_resume
+    )
+    batch_dynamodb = setup_dynamodb if resume else dynamodb_client
+
     console.rule(f"{step_index} - Table [cyan underline]{table_data_name}[/cyan underline] Setup")
     step_index = step_index + 1
 
     try:
         table_name = table_data_name
-        table = dynamodb_client.create_table(
+        options = resume_table_options(aws_region, aws_account_id, table_name, *resume[1:]) if resume else {}
+        table = batch_dynamodb.create_table(
             TableName=table_name,
             AttributeDefinitions=[
                 {'AttributeName': 'identifier', 'AttributeType': 'S'},
@@ -1012,12 +1185,12 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
                     },
                 }
             ],
-            BillingMode='PAY_PER_REQUEST'
+            BillingMode='PAY_PER_REQUEST', **options
         )
         serialize_json(folder_aws_generated_path, f"dynamodb_table_{table_name}.json", table)
         status.stop()
         console.print(f"{table_data_name} created")
-    except dynamodb_client.exceptions.ResourceInUseException:
+    except batch_dynamodb.exceptions.ResourceInUseException:
         status.stop()
         console.print(f"Table [cyan underline]{table_data_name}[/cyan underline] already created")
 
@@ -1026,7 +1199,8 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
 
     try:
         table_name = table_acl_name
-        table = dynamodb_client.create_table(
+        options = resume_table_options(aws_region, aws_account_id, table_name, *resume[1:]) if resume else {}
+        table = batch_dynamodb.create_table(
             TableName=table_name,
             AttributeDefinitions=[
                 {'AttributeName': 'identifier', 'AttributeType': 'S'},
@@ -1089,12 +1263,18 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
                     },
                 }
             ],
-            BillingMode='PAY_PER_REQUEST'
+            BillingMode='PAY_PER_REQUEST', **options
         )
         serialize_json(folder_aws_generated_path, f"dynamodb_table_{table_name}.json", table)
         console.print(f"Table [green]{table_acl_name}[/green] created")
-    except dynamodb_client.exceptions.ResourceInUseException:
+    except batch_dynamodb.exceptions.ResourceInUseException:
         console.print(f"Table [cyan underline]{table_acl_name}[/cyan underline] already created")
+
+    if resume:
+        for table_name in (table_acl_name, table_data_name):
+            verify_resume_table(
+                batch_dynamodb, table_name, resume_table_options(aws_region, aws_account_id, table_name, *resume[1:])
+            )
 
     console.rule(f"{step_index} - API Gateway {api_gateway_name} Setup")
     step_index = step_index + 1
@@ -1799,11 +1979,19 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
 
     status.start()
     status.update('Configuring worker access')
-    setup_session = boto3.Session(profile_name=profile_name, region_name=aws_region)
+    worker_resume_endpoint = ''
+    resume_invoke_arn = None
+    if resume:
+        route, resume_invoke_arn = configure_resume_route(
+            setup_session, aws_region, aws_account_id, aws_private_bucket, resume, api_gateway['ApiId'],
+            (f'https://{cloudfront_endpoint}', f'https://{aws_deploy_bucket}.s3.{aws_region}.amazonaws.com',
+             website_endpoint, 'http://localhost:4200', 'http://127.0.0.1:4200'), iam_path
+        )
+        worker_resume_endpoint = f'{api_stage_endpoint}{route}'
     worker_configuration = configure_workers(
         setup_session.client('cognito-identity'), iam_client,
         aws_region, aws_account_id, aws_private_bucket, aws_deploy_bucket, aws_dataset_bucket,
-        task_name, batch_name, table_acl_name, table_data_name, iam_path
+        task_name, batch_name, table_acl_name, table_data_name, iam_path, resume_invoke_arn
     )
     serialize_json(folder_aws_generated_path, 'cognito_workers.json', worker_configuration)
     console.print('[green]Cognito worker access configured for this task/batch.')
@@ -2028,6 +2216,7 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
         "aws_id_key": "",
         "aws_secret_key": "",
         "cognito_worker_identity_pool_id": worker_configuration['cognito_worker_identity_pool_id'],
+        "worker_resume_endpoint": worker_resume_endpoint,
         "cognito_user_pool_id": admin_configuration['cognito_user_pool_id'],
         "cognito_client_id": admin_configuration['cognito_client_id'],
         "cognito_identity_pool_id": admin_configuration['cognito_identity_pool_id'],
@@ -2087,6 +2276,7 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
         "aws_id_key": "",
         "aws_secret_key": "",
         "cognito_worker_identity_pool_id": worker_configuration['cognito_worker_identity_pool_id'],
+        "worker_resume_endpoint": worker_resume_endpoint,
         "cognito_user_pool_id": admin_configuration['cognito_user_pool_id'],
         "cognito_client_id": admin_configuration['cognito_client_id'],
         "cognito_identity_pool_id": admin_configuration['cognito_identity_pool_id'],
@@ -2121,163 +2311,6 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
 
     console.print("File [cyan underline]environment.ts[/cyan underline] generated")
     console.print(f"Path: [italic]{environment_development}[/italic]")
-
-    console.rule(f"{step_index} - Task Configuration Synchronization")
-    step_index = step_index + 1
-
-    status.start()
-    status.update(f"Checking metadata of existing configuration items")
-
-    s3 = boto_session.client('s3', region_name=aws_region)
-
-    task_batch_names = []
-    task_config_filenames = [
-        filename_hits_config,
-        filename_questionnaires_config,
-        filename_instructions_evaluation_config,
-        filename_instructions_general_config,
-        filename_dimensions_config,
-        filename_search_engine_config,
-        filename_task_settings_config,
-        filename_workers_settings_config
-    ]
-
-    task_config_items_checked = []
-    task_config_items_updated = 0
-    task_config_items_updated_local = 0
-    task_config_items_updated_names = []
-    task_config_items_updated_names_local = []
-
-
-    def sync_task_configs_simple(
-        s3,
-        *,
-        aws_private_bucket: str,
-        task_name: str,
-        batch_name: str,
-        task_config_filenames,
-        folder_build_task_path: str,
-        console
-    ):
-        """
-        One-shot sync:
-          - finds batches under f"{task_name}/" where batch_name is contained in the batch dir
-          - picks the newest remote object per expected filename across all matching batches
-          - compares LastModified vs local mtime; downloads if remote is newer or local missing
-        """
-
-        expected = list(task_config_filenames)
-        expected_set = set(expected)
-        local_dir = Path(folder_build_task_path)
-        local_dir.mkdir(parents=True, exist_ok=True)
-
-        # Collect batch names (top-level dirs under task_name/)
-        prefix_root = f"{task_name}/"
-        paginator = s3.get_paginator("list_objects_v2")
-        matching_batches = []
-
-        for page in paginator.paginate(Bucket=aws_private_bucket, Prefix=prefix_root, Delimiter="/"):
-            for cp in page.get("CommonPrefixes", []):
-                name = cp["Prefix"].split("/")[1]  # "TaskName/BatchX/" -> "BatchX"
-                if batch_name in name:
-                    matching_batches.append(name)
-
-        if not matching_batches:
-            console.print(f"[yellow]No batches found[/yellow] under [blue]{task_name}/[/blue] matching '{batch_name}'")
-
-        # Build newest remote per filename across all matching batches
-        newest_remote_by_name = {}  # filename -> obj dict with Key, LastModified, ...
-        for bn in matching_batches:
-            prefix = f"{task_name}/{bn}/Task/"
-            for page in paginator.paginate(Bucket=aws_private_bucket, Prefix=prefix):
-                for obj in page.get("Contents", []):
-                    fname = Path(obj["Key"]).name
-                    if fname in expected_set:
-                        prev = newest_remote_by_name.get(fname)
-                        if prev is None or obj["LastModified"] > prev["LastModified"]:
-                            newest_remote_by_name[fname] = obj
-
-        # Counters
-        task_config_items_updated = 0  # pulled from REMOTE
-        task_config_items_updated_names = []
-        task_config_items_updated_local = 0  # kept LOCAL
-        task_config_items_updated_names_local = []
-        task_config_items_to_generate = 0
-
-        # Decide for each expected file
-        for filename in expected:
-            local_path = local_dir / filename
-            remote_obj = newest_remote_by_name.get(filename)
-
-            if remote_obj is None:
-                if local_path.exists():
-                    console.print(
-                        f"Configuration item [blue]{filename}[/blue] status: "
-                        f"[green]LOCAL[/green] detected, [green]REMOTE[/green] not detected"
-                    )
-                    task_config_items_updated_local += 1
-                    task_config_items_updated_names_local.append(filename)
-                else:
-                    console.print(
-                        f"Configuration item [blue]{filename}[/blue] status: "
-                        f"[green]LOCAL[/green] not detected, [green]REMOTE[/green] not detected"
-                    )
-                    console.print("Sample generation during next step")
-                    task_config_items_to_generate += 1
-                continue
-
-            # Remote present
-            remote_key = remote_obj["Key"]
-            remote_dt = remote_obj["LastModified"]  # tz-aware datetime
-            remote_ts = remote_dt.timestamp()
-
-            if local_path.exists():
-                local_ts = local_path.stat().st_mtime
-                console.print(
-                    f"Configuration item [blue]{filename}[/blue] status: "
-                    f"[green]LOCAL[/green] detected, [green]REMOTE[/green] detected"
-                )
-                if remote_ts > local_ts:
-                    console.print(f"Most recent version: [blue underline]REMOTE[/blue underline], date: {remote_dt}")
-                    tmp_path = local_path.with_suffix(local_path.suffix + ".tmp")
-                    s3.download_file(aws_private_bucket, remote_key, str(tmp_path))
-                    os.replace(tmp_path, local_path)  # atomic move
-                    task_config_items_updated += 1
-                    task_config_items_updated_names.append(filename)
-                else:
-                    console.print(
-                        f"Most recent version: [blue underline]LOCAL[/blue underline], date: {datetime.fromtimestamp(local_ts)}"
-                    )
-                    task_config_items_updated_local += 1
-                    task_config_items_updated_names_local.append(filename)
-            else:
-                console.print(
-                    f"Configuration item [blue]{filename}[/blue] status: "
-                    f"[green]LOCAL[/green] not detected, [green]REMOTE[/green] detected"
-                )
-                console.print(f"Fetching remote version, date: {remote_dt}")
-                tmp_path = local_path.with_suffix(local_path.suffix + ".tmp")
-                s3.download_file(aws_private_bucket, remote_key, str(tmp_path))
-                os.replace(tmp_path, local_path)
-                task_config_items_updated += 1
-                task_config_items_updated_names.append(filename)
-
-        # Summary (kept identical in spirit to your original)
-        console.print(f"Configuration items synchronized: {task_config_items_updated}")
-        console.print(f"Items fetched from [green]REMOTE[/green]: {task_config_items_updated}, {task_config_items_updated_names}")
-        console.print(f"Items available from [green]LOCAL[/green]: {task_config_items_updated_local}, {task_config_items_updated_names_local}")
-        console.print(f"Items to generate: {task_config_items_to_generate}")
-
-
-    sync_task_configs_simple(
-        s3,
-        aws_private_bucket=aws_private_bucket,
-        task_name=task_name,
-        batch_name=batch_name,
-        task_config_filenames=task_config_filenames,
-        folder_build_task_path=folder_build_task_path,
-        console=console,
-    )
 
     console.rule(f"{step_index} - Sample Task Configuration")
     step_index = step_index + 1

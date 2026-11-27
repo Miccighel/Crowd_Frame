@@ -307,9 +307,17 @@ task/batch, both locally and when deployed. Workers do not need an extra login.
 `init.py` writes the public pool ID to the environments instead of shared AWS keys.
 The SDK renews temporary credentials while the app is in use.
 
-The role reads that batch's task files and accesses its ACL/Data tables. Previous
-batch participation checks use read-only ACL counts and worker lists. Downloads
-across several batches continue to use the configured researcher profiles.
+For new batches with a stepper, workers can copy a personal link and use it to
+continue from the last saved step on another browser or device before the
+original deadline. Keep the link private. Opening it in another tab transfers
+saving to that tab. Serve the worker app over HTTPS, or use localhost with the
+published task configuration for testing.
+
+In these batches the guest role reads the task files and calls a worker API.
+The API grants access to one participation and saves its answers and position
+together in the existing ACL/Data tables. A single private resume table is
+shared by the installation. Existing batches and conversational tasks use the
+previous worker flow. Downloads across batches use the researcher profiles.
 Guest credentials are available without proof of participant identity.
 
 `init.py` preserves the existing shared worker user and policy. Rebuild and verify
@@ -339,7 +347,7 @@ The following table details the content of each configuration file.
 |          `task.json`           |           Contains several general settings of the task.           |
 |         `workers.json`         |      Contains settings concerning worker access to the task.       |
 
-> **Note — Blocking & reset:** Crowd_Frame enforces limits via a DynamoDB **ACL**. Workers are blocked if they exceed max tries or the time limit (`time_assessment`). For testing, use a **high `time_assessment`** to avoid accidental blocks. To reset, **clear the task’s ACL records** — this **irreversibly deletes access history**, so use only when starting from a clean slate.
+> **Note — Blocking & reset:** Crowd_Frame enforces limits via a DynamoDB **ACL**. For testing, use a **high `time_assessment`** to avoid accidental blocks. For batches with personal links, use a new test batch to start from a clean slate. Deleting an ACL record revokes its link and permanently removes the access history. For batches using the previous worker flow, clearing the ACL resets access.
 
 ## Admin Dashboard
 

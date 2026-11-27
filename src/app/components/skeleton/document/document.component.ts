@@ -33,6 +33,7 @@ import {CountdownComponent, CountdownConfig} from 'ngx-countdown';
 import {SectionService} from '../../../services/section.service';
 import {UtilsService} from '../../../services/utils.service';
 import {DynamoDBService} from '../../../services/aws/dynamoDB.service';
+import {WorkerParticipationService} from '../../../services/aws/worker-participation.service';
 import {ConfigService} from '../../../services/config.service';
 
 /* Models */
@@ -124,6 +125,7 @@ export class DocumentComponent implements OnInit, AfterViewInit, OnDestroy {
         private snackBar: MatSnackBar,
         private dialog: MatDialog,
         private dynamoDBService: DynamoDBService,
+        private participation: WorkerParticipationService,
         private configService: ConfigService,
         private elementRef: ElementRef
     ) {
@@ -292,6 +294,16 @@ export class DocumentComponent implements OnInit, AfterViewInit, OnDestroy {
             additionalAnswers,
             Math.round(timeLeftMs / 1000)
         );
+
+        if (this.participation.enabled) {
+            try {
+                await this.participation.write('snapshot', {
+                    records: [payload], attempt: this.task.tryCurrent, sequence: this.task.sequenceNumber,
+                    position: this.worker.getPositionCurrent()
+                });
+            } catch { /* The next confirmed answer can still be saved. */ }
+            return;
+        }
 
         await this.dynamoDBService.insertDataRecord(
             this.configService.environment,

@@ -14,8 +14,12 @@ def validate_worker_settings(task_name, batch_name, table_acl_name, table_data_n
     return prefix
 
 
+def worker_scope(bucket, task_name, batch_name):
+    return hashlib.sha256(f'{bucket}/{task_name}/{batch_name}/'.encode()).hexdigest()
+
+
 def build_worker_policy(region, account_id, bucket, deploy_bucket, dataset_bucket, task_name, batch_name,
-                        table_acl_name, table_data_name):
+                        table_acl_name, table_data_name, resume_invoke_arn=None):
     prefix = validate_worker_settings(task_name, batch_name, table_acl_name, table_data_name)
     tables = [table_acl_name, table_data_name]
     table_arn = f'arn:aws:dynamodb:{region}:{account_id}:table/'
@@ -47,15 +51,22 @@ def build_worker_policy(region, account_id, bucket, deploy_bucket, dataset_bucke
     if dataset_bucket:
         statements.insert(2, {'Sid': 'ReadSharedDatasets', 'Effect': 'Allow', 'Action': ['s3:GetObject'],
                               'Resource': [f'arn:aws:s3:::{dataset_bucket}/*']})
+    if resume_invoke_arn:
+        # The resume service owns the ACL/Data operations for this batch.
+        legacy_access = {'ReadWorkerLists', 'CurrentBatchData', 'PreviousACLMetadata', 'PreviousParticipation',
+                         'ListTables'}
+        statements = [statement for statement in statements if statement['Sid'] not in legacy_access]
+        statements.append({'Sid': 'WorkerParticipation', 'Effect': 'Allow',
+                           'Action': 'execute-api:Invoke', 'Resource': resume_invoke_arn})
     return {'Version': '2012-10-17', 'Statement': statements}
 
 
 def configure_workers(identity, iam, region, account_id, bucket, deploy_bucket, dataset_bucket, task_name,
-                      batch_name, table_acl_name, table_data_name, iam_path):
+                      batch_name, table_acl_name, table_data_name, iam_path, resume_invoke_arn=None):
     # Each batch has a separate guest pool and role; historical ACL checks remain read-only.
     role_policy = build_worker_policy(region, account_id, bucket, deploy_bucket, dataset_bucket, task_name,
-                                     batch_name, table_acl_name, table_data_name)
-    suffix = hashlib.sha256(f'{bucket}/{task_name}/{batch_name}/'.encode()).hexdigest()[:12]
+                                     batch_name, table_acl_name, table_data_name, resume_invoke_arn)
+    suffix = worker_scope(bucket, task_name, batch_name)[:12]
     pool_name = f'Crowd_Frame-Workers-{suffix}'
     role_name = f'CrowdFrameWorkers-{region}-{suffix}'
     policy_name = 'CrowdFrameParticipation'

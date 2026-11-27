@@ -34,6 +34,7 @@ export class ConfigService {
     cognito_client_id?: string;
     cognito_identity_pool_id?: string;
     cognito_worker_identity_pool_id?: string;
+    worker_resume_endpoint?: string;
   } = {...environment}
 
   resetTaskNames(): void {

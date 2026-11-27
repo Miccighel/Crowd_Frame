@@ -5400,6 +5400,78 @@
         <target>Inizia</target>
 
       </trans-unit>
+      <trans-unit id="workerPersonalLinkButton" datatype="html">
+        <source>Copy personal link</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/skeleton.component.html</context>
+          <context context-type="linenumber">4</context>
+        </context-group>
+        <target>Copia il link personale</target>
+      </trans-unit>
+      <trans-unit id="workerPersonalLinkHint" datatype="html">
+        <source>Keep this link private to resume your task on another device.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/skeleton.component.html</context>
+          <context context-type="linenumber">6</context>
+        </context-group>
+        <target>Tieni privato questo link per riprendere il task su un altro dispositivo.</target>
+      </trans-unit>
+      <trans-unit id="workerReload" datatype="html">
+        <source>Reload</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/skeleton.component.html</context>
+          <context context-type="linenumber">18</context>
+        </context-group>
+        <target>Ricarica</target>
+      </trans-unit>
+      <trans-unit id="workerPersonalLinkRequired" datatype="html">
+        <source>Open your personal link for this batch to continue your task.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/skeleton.component.ts</context>
+          <context context-type="linenumber">774</context>
+        </context-group>
+        <target>Apri il tuo link personale di questo batch per continuare il task.</target>
+      </trans-unit>
+      <trans-unit id="workerSecureConnection" datatype="html">
+        <source>Open this task over HTTPS to use your personal link.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/skeleton.component.ts</context>
+          <context context-type="linenumber">776</context>
+        </context-group>
+        <target>Apri questo task tramite HTTPS per usare il link personale.</target>
+      </trans-unit>
+      <trans-unit id="workerSaveError" datatype="html">
+        <source>The task could not load or save your progress. Reload to continue from the last saved step.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/skeleton.component.ts</context>
+          <context context-type="linenumber">780</context>
+        </context-group>
+        <target>Impossibile caricare o salvare i progressi. Ricarica per riprendere dall’ultimo passo salvato.</target>
+      </trans-unit>
+      <trans-unit id="workerPersonalLinkCopied" datatype="html">
+        <source>Personal link copied.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/skeleton.component.ts</context>
+          <context context-type="linenumber">792</context>
+        </context-group>
+        <target>Link personale copiato.</target>
+      </trans-unit>
+      <trans-unit id="workerCopyPersonalLink" datatype="html">
+        <source>Copy your personal link</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/skeleton.component.ts</context>
+          <context context-type="linenumber">795</context>
+        </context-group>
+        <target>Copia il tuo link personale</target>
+      </trans-unit>
+      <trans-unit id="workerPersonalLinkExpired" datatype="html">
+        <source>The time allotted to this task has expired.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/skeleton.component.ts</context>
+          <context context-type="linenumber">778</context>
+        </context-group>
+        <target>Il tempo assegnato a questo task è scaduto.</target>
+      </trans-unit>
     </body>
   </file>
 </xliff>

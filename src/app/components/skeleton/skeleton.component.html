@@ -1,5 +1,27 @@
+@if (participation.available) {
+    <div class="instructions-section">
+        <button mat-button type="button" (click)="copyPersonalLink()">
+            <span i18n="@@workerPersonalLinkButton">Copy personal link</span>
+        </button>
+        <span i18n="@@workerPersonalLinkHint">Keep this link private to resume your task on another device.</span>
+    </div>
+}
+
 <!-- ===== OUTCOME: NOT ALLOWED OR COMPLETED ===== -->
-@if (!this.sectionService.taskAllowed || this.sectionService.taskCompleted) {
+@if (participationError) {
+    <div class="instructions-section">
+        <mat-card appearance="outlined">
+            <mat-card-content role="alert">{{ participationError.message }}</mat-card-content>
+            @if (participationError.reload) {
+                <mat-card-actions>
+                    <button mat-button type="button" (click)="reloadParticipation()">
+                        <span i18n="@@workerReload">Reload</span>
+                    </button>
+                </mat-card-actions>
+            }
+        </mat-card>
+    </div>
+} @else if (!this.sectionService.taskAllowed || this.sectionService.taskCompleted) {
     <app-outcome-section
         [worker]="this.worker"
         [triesAllowed]="this.task.settings.allowed_tries"

@@ -3625,6 +3625,8 @@ __metadata:
     "@kolkov/angular-editor": "npm:^3.1.1"
     "@ng-bootstrap/ng-bootstrap": "npm:21.0.0"
     "@popperjs/core": "npm:^2.11.8"
+    "@smithy/core": "npm:^3.35.0"
+    "@smithy/signature-v4": "npm:^5.7.3"
     "@types/node": "npm:^24.19.0"
     "@typescript-eslint/types": "npm:8.69.0"
     "@typescript-eslint/utils": "npm:8.69.0"

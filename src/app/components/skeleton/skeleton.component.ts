@@ -1,3 +1,5 @@
+/// <reference types="@angular/localize" />
+
 /* Angular Core Modules */
 import {
     ChangeDetectionStrategy,
@@ -30,6 +32,7 @@ import {ActionLogger} from "../../services/userActionLogger.service";
 import {SectionService} from "../../services/section.service";
 import {StatusCodes} from "../../services/section.service";
 import {DynamoDBService} from "../../services/aws/dynamoDB.service";
+import {ParticipationError, WorkerParticipation, WorkerParticipationService} from "../../services/aws/worker-participation.service";
 import {UtilsService} from "../../services/utils.service";
 import {DebugService} from "../../services/debug.service";
 import {LocalStorageService} from "../../services/localStorage.service";
@@ -113,6 +116,7 @@ export class SkeletonComponent implements OnInit, OnDestroy {
     worker: Worker;
     /* Check to understand if the generator or the skeleton should be loader */
     generator: boolean;
+    participationError?: {message: string; reload: boolean};
 
     private _stepper!: MatStepper; // actual holder
 
@@ -184,7 +188,8 @@ export class SkeletonComponent implements OnInit, OnDestroy {
         localStorageService: LocalStorageService,
         utilsService: UtilsService,
         debugService: DebugService,
-        ngx: NgxUiLoaderService
+        ngx: NgxUiLoaderService,
+        public participation: WorkerParticipationService
     ) {
         this.changeDetector = changeDetector;
         this.configService = configService;
@@ -317,6 +322,10 @@ export class SkeletonComponent implements OnInit, OnDestroy {
   * - Uses best-effort unit claim helper; behavior is preserved, data consistency is improved.
   */
     public async finalizeWorkerInitialization() {
+        if (this.participation.enabled) {
+            await this.initializeParticipation();
+            return;
+        }
         /* Flag to indicate if a HIT is assigned to the current worker. */
         let hitAssigned = false;
         const env = this.configService.environment;
@@ -700,6 +709,97 @@ export class SkeletonComponent implements OnInit, OnDestroy {
         this.changeDetector.markForCheck();
     }
 
+    private async initializeParticipation() {
+        const env = this.configService.environment;
+        try {
+            const params = {...this.worker.paramsFetched};
+            delete params['resume'];
+            const view = await this.participation.open(params);
+            if (view.state === 'blocked') {
+                this.worker.setParameter('status_code', view.status);
+                this.worker.setParameter('time_expiration_nearest', view.time_expiration_nearest);
+                this.unlockTask(false);
+                return;
+            }
+
+            this.applyParticipation(view);
+            if (view.state === 'paid' || view.state === 'failed') {
+                this.task.tokenInput = view.acl['token_input'];
+                this.task.tokenOutput = view.acl['token_output'];
+                if (view.state === 'paid') {
+                    this.worker.setParameter('status_code', StatusCodes.TASK_ALREADY_COMPLETED);
+                    this.sectionService.taskAlreadyCompleted = true;
+                } else {
+                    this.sectionService.taskFailed = true;
+                }
+                this.unlockTask(false);
+                return;
+            }
+
+            if (this.task.settings.logger_enable) {
+                this.initializeLogger(this.worker.identifier, env.taskName, env.batchName, env.region,
+                    this.client, env.log_on_console);
+            } else {
+                this.actionLogger = null;
+            }
+            this.task.storeDataRecords(await this.participation.records(), true);
+            /* Keep the stored attempt and next sequence even between attempts. */
+            this.applyParticipation(view);
+            await this.performTaskSetup();
+            if (view.state === 'retry') {
+                this.sectionService.taskFailed = true;
+                this.sectionService.taskCompleted = true;
+                this.sectionService.taskInstructionsRead = true;
+            }
+            this.unlockTask(true);
+        } catch (error) {
+            this.showParticipationError(error);
+        }
+    }
+
+    private applyParticipation(view: WorkerParticipation) {
+        if (view.state === 'blocked') return;
+        this.worker.paramsFetched = {...view.acl};
+        this.worker.identifier = view.acl['identifier'];
+        this.task.tryCurrent = Number(view.acl['try_current']);
+        this.task.settings.allowed_tries = view.allowed;
+        this.task.sequenceNumber = view.sequence;
+    }
+
+    private showParticipationError(error: unknown) {
+        const code = error instanceof ParticipationError ? error.code : 'unavailable';
+        let message: string;
+        let reload = false;
+        if (code === 'personal_link' || code === 'invalid_link') {
+            message = $localize`:@@workerPersonalLinkRequired:Open your personal link for this batch to continue your task.`;
+        } else if (code === 'secure_connection') {
+            message = $localize`:@@workerSecureConnection:Open this task over HTTPS to use your personal link.`;
+        } else if (code === 'expired') {
+            message = $localize`:@@workerPersonalLinkExpired:The time allotted to this task has expired.`;
+        } else {
+            message = $localize`:@@workerSaveError:The task could not load or save your progress. Reload to continue from the last saved step.`;
+            reload = true;
+        }
+        this.participationError = {message, reload};
+        this.changeDetector.markForCheck();
+        this.stopGlobalOnNextPaint();
+    }
+
+    async copyPersonalLink() {
+        const link = this.participation.personalLink();
+        try {
+            await navigator.clipboard.writeText(link);
+            this.showSnackbar($localize`:@@workerPersonalLinkCopied:Personal link copied.`, undefined, 2500);
+        } catch {
+            /* Keep the link out of the page selection recorded by the action logger. */
+            window.prompt($localize`:@@workerCopyPersonalLink:Copy your personal link`, link);
+        }
+    }
+
+    reloadParticipation() {
+        window.location.reload();
+    }
+
 
     /* ------------------------------------------------------
        Scan all ACL entries (paged) and return them ordered
@@ -1033,7 +1133,13 @@ export class SkeletonComponent implements OnInit, OnDestroy {
         if (!(this.worker.identifier == null)) {
             if (this.task.dataRecords.length <= 0) {
                 const taskInitialPayload = this.task.buildTaskInitialPayload(this.worker);
-                await this.dynamoDBService.insertDataRecord(env, this.worker, this.task, taskInitialPayload);
+                if (this.participation.enabled) {
+                    this.applyParticipation(await this.participation.write('save', {
+                        records: [taskInitialPayload], attempt: this.task.tryCurrent
+                    }));
+                } else {
+                    await this.dynamoDBService.insertDataRecord(env, this.worker, this.task, taskInitialPayload);
+                }
             }
         }
 
@@ -1129,7 +1235,15 @@ export class SkeletonComponent implements OnInit, OnDestroy {
         return questionnaireFormValidity && documentsFormValidity;
     }
 
-    public performReset() {
+    public async performReset() {
+        if (this.participation.enabled) {
+            try {
+                this.applyParticipation(await this.participation.write('retry', {attempt: this.task.tryCurrent}));
+            } catch (error) {
+                this.showParticipationError(error);
+                return;
+            }
+        }
 
         /* Reset status flags */
         this.sectionService.taskFailed = false;
@@ -1138,7 +1252,7 @@ export class SkeletonComponent implements OnInit, OnDestroy {
         this.sectionService.taskStarted = true;
 
         /* Update try counters */
-        this.task.tryCurrent += 1;
+        if (!this.participation.enabled) this.task.tryCurrent += 1;
 
         /* Restart countdown on the first document (if present) */
         if (this.task.settings.countdownTime >= 0 &&
@@ -1148,10 +1262,10 @@ export class SkeletonComponent implements OnInit, OnDestroy {
 
         /* Compute and persist metadata */
         const triesLeft = this.task.settings.allowed_tries - this.task.tryCurrent;
-        this.worker.setParameter('try_left', String(triesLeft));
+        if (!this.participation.enabled) this.worker.setParameter('try_left', String(triesLeft));
         this.worker.setParameter('try_current', String(this.task.tryCurrent));
 
-        let jumpIndex = this.computeJumpIndex();
+        let jumpIndex = this.participation.enabled ? this.worker.getPositionCurrent() : this.computeJumpIndex();
         this.worker.setParameter('position_current', String(jumpIndex));
 
         /* Force change detection so a valid Stepper ref is ensured */
@@ -1394,16 +1508,23 @@ export class SkeletonComponent implements OnInit, OnDestroy {
         try {
             if (this.worker?.identifier != null) {
                 const commentPayload = this.task.buildCommentPayload(data);
-                await this.dynamoDBService.insertDataRecord(
-                    this.configService.environment,
-                    this.worker,
-                    this.task,
-                    commentPayload
-                );
+                if (this.participation.enabled) {
+                    this.applyParticipation(await this.participation.write('comment', {
+                        records: [commentPayload], attempt: this.task.tryCurrent
+                    }));
+                } else {
+                    await this.dynamoDBService.insertDataRecord(
+                        this.configService.environment,
+                        this.worker,
+                        this.task,
+                        commentPayload
+                    );
+                }
             }
         } catch (err) {
             /* Non-fatal: keep UI responsive even if logging fails */
-            console.error('[Skeleton] Failed to store comment:', err);
+            if (this.participation.enabled) this.showParticipationError(err);
+            else console.error('[Skeleton] Failed to store comment:', err);
         }
     }
 
@@ -1446,6 +1567,17 @@ export class SkeletonComponent implements OnInit, OnDestroy {
         }
 
         let qualityChecks = null;
+        const records: Record<string, any>[] = [];
+        const store = async (payload: Record<string, any>) => {
+            if (this.participation.enabled) {
+                records.push(payload);
+            } else {
+                await this.dynamoDBService.insertDataRecord(
+                    this.configService.environment, this.worker, this.task, payload
+                );
+                this.storePositionCurrent(String(currentElement));
+            }
+        };
 
         /* Finish branch: run quality checks, set outcome flags, and persist ACL status. */
         if (action == "Finish") {
@@ -1463,7 +1595,7 @@ export class SkeletonComponent implements OnInit, OnDestroy {
                 }
 
                 /* Update ACL row with final status (typed StatusCodes). */
-                if (!(this.worker.identifier == null)) {
+                if (!this.participation.enabled && this.worker.identifier != null) {
                     this.worker.setParameter("time_completion", new Date().toUTCString());
 
                     if (this.sectionService.taskSuccessful) {
@@ -1505,13 +1637,7 @@ export class SkeletonComponent implements OnInit, OnDestroy {
                     this.questionnairesForm[completedElementIndex].value,
                     action
                 );
-                await this.dynamoDBService.insertDataRecord(
-                    this.configService.environment,
-                    this.worker,
-                    this.task,
-                    questionnairePayload
-                );
-                this.storePositionCurrent(String(currentElement));
+                await store(questionnairePayload);
             }
 
             if (completedElementType == "S") {
@@ -1542,28 +1668,29 @@ export class SkeletonComponent implements OnInit, OnDestroy {
                     action
                 );
 
-                await this.dynamoDBService.insertDataRecord(
-                    this.configService.environment,
-                    this.worker,
-                    this.task,
-                    documentPayload
-                );
-                this.storePositionCurrent(String(currentElement));
+                await store(documentPayload);
             }
 
             if (
-                completedElementBaseIndex == this.task.getElementsNumber() - 1 &&
+                (this.participation.enabled || completedElementBaseIndex == this.task.getElementsNumber() - 1) &&
                 action == "Finish"
             ) {
                 /* Persist the overall quality checks at the very end. */
                 const qualityChecksPayload = this.task.buildQualityChecksPayload(qualityChecks);
-                await this.dynamoDBService.insertDataRecord(
-                    this.configService.environment,
-                    this.worker,
-                    this.task,
-                    qualityChecksPayload
-                );
-                this.storePositionCurrent(String(currentElement));
+                await store(qualityChecksPayload);
+            }
+        }
+
+        if (this.participation.enabled && records.length) {
+            try {
+                const position = action === "Finish" && !qualityChecks.globalOutcome ? this.computeJumpIndex() : currentElement;
+                const outcome = action === "Finish" ? {successful: !!qualityChecks.globalOutcome} : {};
+                this.applyParticipation(await this.participation.write('save', {
+                    records, position, attempt: this.task.tryCurrent, ...outcome
+                }));
+            } catch (error) {
+                this.showParticipationError(error);
+                return;
             }
         }
 
