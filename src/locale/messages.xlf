@@ -10,7 +10,8 @@
         </context-group>
       </trans-unit>
       <trans-unit id="ngb.carousel.slide-number" datatype="html">
-        <source> Slide <x id="INTERPOLATION"/> of <x id="INTERPOLATION_1"/> </source>
+        <source> Slide <x id="INTERPOLATION" equiv-text="xt slide.
+	 */"/> of <x id="INTERPOLATION_1" equiv-text="eEventSource) {"/> </source>
         <context-group purpose="location">
           <context context-type="sourcefile">.yarn/__virtual__/@ng-bootstrap-ng-bootstrap-virtual-808e1a5bc0/0/cache/@ng-bootstrap-ng-bootstrap-npm-20.0.0-1924674094-cb17fc99be.zip/node_modules/src/carousel/carousel.ts</context>
           <context context-type="linenumber">131</context>

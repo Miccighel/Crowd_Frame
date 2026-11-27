@@ -59,9 +59,7 @@
         <target>Mese precedente</target>
       </trans-unit>
       <trans-unit id="ngb.progressbar.value" datatype="html">
-        <source>
-          <x xmlns="urn:oasis:names:tc:xliff:document:1.2" id="INTERPOLATION"/>
-        </source>
+        <source><x id="INTERPOLATION"/></source>
         <context-group purpose="location">
           <context context-type="sourcefile">.yarn/__virtual__/@ng-bootstrap-ng-bootstrap-virtual-c780a949d0/0/cache/@ng-bootstrap-ng-bootstrap-npm-15.1.2-04c5208d16-4638e289bf.zip/node_modules/src/ngb-config.ts</context>
           <context context-type="linenumber">13</context>
@@ -69,7 +67,8 @@
         <target><x id="INTERPOLATION" /></target>
       </trans-unit>
       <trans-unit id="ngb.carousel.slide-number" datatype="html">
-        <source> Slide <x xmlns="urn:oasis:names:tc:xliff:document:1.2" id="INTERPOLATION"/> of <x xmlns="urn:oasis:names:tc:xliff:document:1.2" id="INTERPOLATION_1"/> </source>
+        <source> Slide <x id="INTERPOLATION" equiv-text="xt slide.
+	 */"/> of <x id="INTERPOLATION_1" equiv-text="eEventSource) {"/> </source>
         <context-group purpose="location">
           <context context-type="sourcefile">.yarn/__virtual__/@ng-bootstrap-ng-bootstrap-virtual-c780a949d0/0/cache/@ng-bootstrap-ng-bootstrap-npm-15.1.2-04c5208d16-4638e289bf.zip/node_modules/src/ngb-config.ts</context>
           <context context-type="linenumber">13</context>
@@ -261,9 +260,7 @@
         <target>Diminuisci i secondi</target>
       </trans-unit>
       <trans-unit id="ngb.timepicker.PM" datatype="html">
-        <source>
-          <x xmlns="urn:oasis:names:tc:xliff:document:1.2" id="INTERPOLATION"/>
-        </source>
+        <source><x id="INTERPOLATION"/></source>
         <context-group purpose="location">
           <context context-type="sourcefile">.yarn/__virtual__/@ng-bootstrap-ng-bootstrap-virtual-c780a949d0/0/cache/@ng-bootstrap-ng-bootstrap-npm-15.1.2-04c5208d16-4638e289bf.zip/node_modules/src/ngb-config.ts</context>
           <context context-type="linenumber">13</context>

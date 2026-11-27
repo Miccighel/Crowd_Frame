@@ -2503,19 +2503,18 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
             print(json.dumps(sample_instructions, indent=4), file=file)
 
     filename = filename_search_engine_config
-    search_engine_config = None
     if os.path.exists(f"{folder_build_task_path}{filename}"):
         search_engine_config = read_json(f"{folder_build_task_path}{filename}")
         console.print(f"Config. file [italic white on green]{filename}[/italic white on green] detected, skipping generation")
     else:
         console.print(f"Config. file [italic white on yellow]{filename}[/italic white on yellow] not detected, generating a sample")
         with open(f"{folder_build_task_path}{filename}", 'w') as file:
-            sample_search_engine = {
+            search_engine_config = {
                 "source": "FakerWebSearch",
                 "domains_filter": []
             }
 
-            print(json.dumps(sample_search_engine, indent=4), file=file)
+            print(json.dumps(search_engine_config, indent=4), file=file)
 
     filename = filename_task_settings_config
     task_settings_config = None
@@ -3216,7 +3215,7 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
             extra_dirs.append(str(local_bin))
 
         merged: list[str] = []
-        for d in extra_dirs + path_parts:
+        for d in path_parts + extra_dirs:
             if d not in merged:
                 merged.append(d)
 
@@ -3419,6 +3418,7 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
     model = Template(filename=f"{folder_build_deploy_path}model.html")
     index_page = model.render(
         task_title=task_title if task_title else None,
+        language_code=language_code,
         task_name=task_name,
         batch_name=batch_name,
         script_version=hashlib.sha256(script_merged_file_path.read_bytes()).hexdigest(),
