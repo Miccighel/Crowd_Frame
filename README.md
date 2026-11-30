@@ -753,6 +753,7 @@ To recruit via Prolific:
 3. **If you do *not* use the API**
 
    - Create the study manually in Prolific:
+     - Set the internal study name to `<task_name>_<batch_name>` so the download script can match the study to its batch.
      - Data collection → **External study link**:
        ```text
        https://<deploy_bucket>.s3.<region>.amazonaws.com/<task_name>/<batch_name>/index.html?workerID={{PROLIFIC_PID}}&platform=prolific
@@ -1027,6 +1028,13 @@ ABEFLAGYVQ7IN4,False,Task-Sample,Batch-Sample,unit_1,1,1,Next,"Wed, 09 Nov 2022 
 |        `workers_mturk_data.csv`         |         MTurk worker/assignment exports.         |
 |    `workers_prolific_study_data.csv`    |        Prolific study/submission exports.        |
 | `workers_prolific_demographic_data.csv` |          Prolific worker demographics.           |
+
+Join the two Prolific CSV files on `study_id` and `submission_id`. Both include `task_name` and `batch_name` for filtering. The column headers are kept even when some fields have no values in the export.
+
+Both Prolific reports use `submission_completion_code` for the code entered by the participant.
+The study report stores the configured codes as a JSON array in `study_completion_codes` and the way Prolific collects the participant ID in `study_prolific_id_option`.
+
+Each download with `prolific_api_token` configured refreshes both Prolific reports for the selected batches. When the token is unavailable, the downloader can reuse saved reports that match the selected studies and current columns.
 
 ## FAQ & Troubleshooting
 

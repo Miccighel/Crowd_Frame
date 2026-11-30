@@ -17,6 +17,7 @@ import warnings
 import xml.etree.ElementTree as Xml
 from datetime import datetime
 from glob import glob
+from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory, mkdtemp
 
@@ -168,7 +169,7 @@ crawling_path_source = f"{crawling_source_dir}/"
 crawling_path_metadata = f"{crawling_metadata_dir}/"
 df_log_partial_folder_path = f"{export_models_dir / 'Logs-Partial'}/"
 
-# Reuse saved platform reports and stage any new reports with the results.
+# Reuse the saved MTurk report or stage a new one with the results.
 def platform_report_path(filename):
     saved_report = models_dir / filename
     if saved_report.is_file():
@@ -178,8 +179,8 @@ def platform_report_path(filename):
 
 # Output CSV paths
 df_mturk_data_path = platform_report_path('workers_mturk_data.csv')
-df_prolific_study_data_path = platform_report_path('workers_prolific_study_data.csv')
-df_prolific_demographic_data_path = platform_report_path('workers_prolific_demographic_data.csv')
+df_prolific_study_data_path = export_models_dir / 'workers_prolific_study_data.csv'
+df_prolific_demographic_data_path = export_models_dir / 'workers_prolific_demographic_data.csv'
 df_acl_path = f"{export_models_dir / 'workers_acl.csv'}"
 df_ip_path = f"{export_models_dir / 'workers_ip_addresses.csv'}"
 df_uag_path = f"{export_models_dir / 'workers_user_agents.csv'}"
@@ -292,6 +293,17 @@ task_data_tables = task_tables['Data']
 task_acl_tables = task_tables['ACL']
 task_log_tables = task_tables['Logger']
 
+# The CSV export uses the ACL tables to discover the workers of each batch.
+missing_acl_batches = [
+    current_batch_name for current_batch_name in task_batch_names
+    if f"Crowd_Frame-{task_name}_{current_batch_name}_ACL" not in available_tables
+]
+if missing_acl_batches:
+    raise RuntimeError(
+        f"Missing ACL tables for batches {', '.join(missing_acl_batches)} in task {task_name}. "
+        "The saved results have been preserved."
+    )
+
 console.print(f"Batch names: [cyan]{', '.join(task_batch_names)}")
 console.print(f"Tables data: [cyan]{', '.join(task_data_tables)}")
 console.print(f"Tables ACL: [cyan]{', '.join(task_acl_tables)}")
@@ -303,32 +315,34 @@ step_index = step_index + 1
 
 for current_batch_name in task_batch_names:
     batch_config_dir = task_config_dir / current_batch_name
-    if batch_config_dir.exists():
-        console.print(f"Task configuration for batch [green]{current_batch_name}[/green] [yellow]already detected[/yellow], skipping download")
-        continue
+    staged_batch_config_dir = export_dir / 'Task' / current_batch_name
 
     task_files = []
     if current_batch_name in s3_batch_names:
         batch_config_prefix = f"{prefix}{current_batch_name}/Task/"
-        response_batch = s3.list_objects_v2(Bucket=aws_private_bucket, Prefix=batch_config_prefix, Delimiter='/')
-        task_files = [path['Key'] for path in response_batch.get('Contents', []) if path['Key'] != batch_config_prefix]
+        for page in paginator.paginate(Bucket=aws_private_bucket, Prefix=batch_config_prefix, Delimiter='/'):
+            task_files.extend(obj['Key'] for obj in page.get('Contents', []) if obj['Key'] != batch_config_prefix)
 
     if task_files:
-        batch_config_dir.mkdir(parents=True, exist_ok=True)
         for file_key in task_files:
             file_name = file_key.split('/')[-1]
             destination_path = batch_config_dir / file_name
             if not destination_path.exists():
                 console.print(f"Source: [cyan on white]{file_key}[/cyan on white], Destination: [cyan on white]{destination_path}[/cyan on white]")
-                s3.download_file(aws_private_bucket, file_key, str(destination_path))
-            else:
-                console.print(f"Source: [cyan on white]{file_key}[/cyan on white] [yellow]already detected[/yellow], skipping download")
+                staged_batch_config_dir.mkdir(parents=True, exist_ok=True)
+                s3.download_file(aws_private_bucket, file_key, str(staged_batch_config_dir / file_name))
     elif current_batch_name in local_batch_configs:
-        local_batch_config = local_batch_configs[current_batch_name]
+        for path in local_batch_configs[current_batch_name].glob('*.json'):
+            destination_path = batch_config_dir / path.name
+            if not destination_path.exists():
+                console.print(f"Source: [cyan on white]{path}[/cyan on white], Destination: [cyan on white]{destination_path}[/cyan on white]")
+                staged_batch_config_dir.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(path, staged_batch_config_dir / path.name)
+
+    if staged_batch_config_dir.is_dir():
         batch_config_dir.mkdir(parents=True, exist_ok=True)
-        for path in local_batch_config.glob('*.json'):
-            shutil.copy2(path, batch_config_dir / path.name)
-        console.print(f"Task configuration for batch [green]{current_batch_name}[/green] copied from [cyan]{local_batch_config}[/cyan]")
+        for staged_file in staged_batch_config_dir.iterdir():
+            staged_file.replace(batch_config_dir / staged_file.name)
 
 
 def fetch_uag_data(worker_file_stem, worker_uag, properties_fetched=None):
@@ -1597,25 +1611,30 @@ if 'mturk' in platforms:
 
 if 'prolific' in platforms:
 
-    console.rule(f"{step_index} - Fetching Prolific Study Data")
-    step_index = step_index + 1
+    study_batches = {
+        f"{task_name}_{current_batch_name}": current_batch_name for current_batch_name in task_batch_names
+    }
+    prolific_batches = set(df_acl.loc[df_acl['platform'] == 'prolific', 'batch_name'])
+    expected_study_names = {
+        study_name for study_name, study_batch_name in study_batches.items() if study_batch_name in prolific_batches
+    }
 
-    column_names = [
-        'worker_id',
+    identifier_columns = ['task_name', 'batch_name', 'study_id', 'submission_id', 'worker_id']
+
+    study_columns = [
+        *identifier_columns,
         'worker_ip',
         "workspace_id",
         "project_id",
-        "study_id",
         "study_date_created",
         "study_date_created_parsed",
         "study_date_published",
         "study_date_published_parsed",
+        "study_publish_at",
         "study_name",
         "study_name_internal",
-        "study_description",
-        "study_completion_code",
-        "study_completion_option",
-        "study_completion_option_id",
+        "study_completion_codes",
+        "study_prolific_id_option",
         "study_status",
         "study_type",
         "study_share_id",
@@ -1634,6 +1653,7 @@ if 'prolific' in platforms:
         "study_receipt",
         "study_currency_code",
         "study_reward",
+        "study_reward_minimum_per_hour",
         "study_reward_average_per_hour",
         "study_reward_average_per_hour_without_adjustment",
         "study_reward_level_below_original_estimate",
@@ -1642,17 +1662,15 @@ if 'prolific' in platforms:
         "study_time_allowed_maximum",
         "study_time_average_taken",
         "study_time_completion_estimated",
-        "study_time_allowed_maximum",
         "study_is_reallocated",
         "study_is_underpaying",
         "study_privacy_notice",
         "study_device_compatibility",
         "study_peripheral_requirements",
         "study_url_external",
-        'submission_id',
         'submission_status',
         'submission_return_requested',
-        'submission_study_code',
+        'submission_completion_code',
         'submission_date_started',
         'submission_date_started_parsed',
         'submission_date_completed',
@@ -1660,153 +1678,223 @@ if 'prolific' in platforms:
         'submission_is_complete',
         'submission_time_elapsed_seconds',
         'submission_reward',
-        'submission_star_awarded'
+        'submission_star_awarded',
+        'submission_bonus_payments',
     ]
 
-    if not os.path.exists(df_prolific_study_data_path):
+    demographic_columns = [
+        *identifier_columns,
+        "workspace_id", "project_id", "study_custom_tncs_accepted",
+        'submission_date_started', 'submission_date_started_parsed',
+        'submission_date_completed', 'submission_date_completed_parsed',
+        'submission_date_reviewed', 'submission_date_reviewed_parsed',
+        'submission_date_archived', 'submission_date_archived_parsed',
+        'submission_time_elapsed_seconds', 'submission_status', 'submission_completion_code',
+        'worker_total_approvals', 'worker_sex', 'worker_age', 'worker_ethnicity_simplified',
+        'worker_country_birth', 'worker_country_residence', 'worker_nationality',
+        'worker_language', 'worker_languages_fluent', 'worker_student_status',
+        'worker_employment_status',
+    ]
 
-        df_prolific_study_data = pd.DataFrame(columns=column_names)
+    # Reuse matching reports when the Prolific API token is unavailable.
+    saved_study_path = models_dir / df_prolific_study_data_path.name
+    saved_demographic_path = models_dir / df_prolific_demographic_data_path.name
+    reuse_prolific_reports = False
+    if not prolific_api_token and saved_study_path.is_file() and saved_demographic_path.is_file():
+        try:
+            saved_study_columns = pd.read_csv(saved_study_path, nrows=0).columns.tolist()
+            saved_demographic_columns = pd.read_csv(saved_demographic_path, nrows=0).columns.tolist()
+            if saved_study_columns == study_columns and saved_demographic_columns == demographic_columns:
+                saved_studies = pd.read_csv(
+                    saved_study_path, usecols=['study_name_internal', 'study_id'], dtype=str, keep_default_na=False
+                )
+                saved_demographics = pd.read_csv(
+                    saved_demographic_path, usecols=['study_id'], dtype=str, keep_default_na=False
+                )
+                saved_study_names = set(saved_studies['study_name_internal'])
+                saved_study_ids = set(saved_studies['study_id'])
+                reuse_prolific_reports = (
+                    expected_study_names <= saved_study_names <= study_batches.keys()
+                    and bool(saved_study_ids)
+                    and '' not in saved_study_ids
+                    and saved_study_ids == set(saved_demographics['study_id'])
+                )
+            else:
+                console.print("[yellow]Saved Prolific reports use a different CSV schema.[/yellow]")
+        except ValueError:
+            console.print("[yellow]Could not check the saved Prolific reports.[/yellow]")
 
-        study_list = requests.get(f"https://api.prolific.com/api/v1/studies/", headers={'Authorization': f"Token {prolific_api_token}"}).json()['results']
+    console.rule(f"{step_index} - Fetching Prolific Study Data")
+    step_index = step_index + 1
+
+    if not reuse_prolific_reports:
+
+        if not prolific_api_token:
+            raise RuntimeError("Set prolific_api_token to fetch the Prolific reports for the selected batches.")
+
+        prolific_headers = {'Authorization': f"Token {prolific_api_token}"}
+        response = requests.get("https://api.prolific.com/api/v1/studies/", headers=prolific_headers)
+        response.raise_for_status()
+        study_list = []
+        seen_study_ids = set()
+        skipped_study_dupes = 0
+        for study_data in response.json()['results']:
+            if study_data.get('internal_name') not in study_batches:
+                continue
+            study_id = study_data['id']
+            if study_id in seen_study_ids:
+                skipped_study_dupes += 1
+                continue
+            seen_study_ids.add(study_id)
+            study_list.append(study_data)
+
+        missing_study_names = expected_study_names - {study_data['internal_name'] for study_data in study_list}
+        if missing_study_names:
+            message = f"Prolific studies not found: {', '.join(sorted(missing_study_names))}"
+            if saved_study_path.is_file() or saved_demographic_path.is_file():
+                raise RuntimeError(f"{message}. The saved results have been preserved.")
+            console.print(f"[yellow]{message}[/yellow]")
+
+        df_prolific_study_data = pd.DataFrame(columns=study_columns)
 
         study_counter = 0
         submissions_counter = 0
 
-        seen_study_ids = set()
         seen_submission_ids = set()
-        skipped_study_dupes = 0
         skipped_submission_dupes = 0
 
-        for study_data in study_list:
-            if task_name in study_data['internal_name']:
+        for study_current in study_list:
 
-                if study_data['id'] in seen_study_ids:
-                    skipped_study_dupes += 1
-                    continue
-                seen_study_ids.add(study_data['id'])
+            console.print(f"Processing study [cyan]{study_current['internal_name']}")
 
-                study_current = None
-                if batch_prefix is not None:
-                    if batch_prefix in study_data['internal_name']:
-                        study_current = study_data
-                else:
-                    study_current = study_data
+            study_counter += 1
 
-                if study_current is not None:
+            if int(study_current['number_of_submissions']) > 0:
 
-                    console.print(f"Processing study [cyan]{study_current['internal_name']}")
+                response = requests.get(
+                    f"https://api.prolific.com/api/v1/studies/{study_current['id']}/",
+                    headers=prolific_headers
+                )
+                response.raise_for_status()
+                study_current_add = response.json()
+                study_batch_name = study_batches[study_current['internal_name']]
+                fees_per_submission = study_current_add.get('fees_per_submission')
+                minimum_reward_per_hour = study_current_add.get(
+                    'minimum_reward_per_hour', study_current.get('minimum_reward_per_hour')
+                )
+                completion_codes = study_current_add.get('completion_codes')
+                if completion_codes is None and study_current_add.get('completion_code'):
+                    completion_codes = [{'code': study_current_add['completion_code']}]
+                study_completion_codes = json.dumps(completion_codes, ensure_ascii=False) if completion_codes is not None else np.nan
+
+                submissions_list = []
+                page_count = 0
+                max_pages = 100
+                next_url = f"https://api.prolific.com/api/v1/studies/{study_current['id']}/submissions/"
+                seen_urls = set()
+
+                with tqdm(total=None, desc="Downloading submissions", unit=" page") as pbar:
+                    while next_url and page_count < max_pages:
+                        if next_url in seen_urls:
+                            pbar.set_postfix_str("repeated next_url, stopping")
+                            break
+                        seen_urls.add(next_url)
+
+                        response = requests.get(next_url, headers=prolific_headers)
+                        if response.status_code != 200:
+                            raise Exception(f"Request failed with status {response.status_code}")
+
+                        submissions_list_response = response.json()
+                        submissions_list.extend(submissions_list_response['results'])
+                        page_count += 1
+                        pbar.update(1)
+
+                        pbar.set_postfix({"page": page_count, "offset": next_url.split("offset=")[-1] if "offset=" in next_url else ""})
+                        next_link = submissions_list_response.get('_links', {}).get('next')
+                        next_url = next_link.get('href') if next_link else None
+
+                if next_url:
+                    raise RuntimeError(
+                        f"Prolific submissions download incomplete for study {study_current['id']} after {page_count} pages. "
+                        "The saved results have been preserved."
+                    )
+
+                for submission_current in tqdm(submissions_list, desc="Processing submissions", unit=" record"):
+
+                    submission_id = submission_current.get('id', None)
+                    if submission_id is None or submission_id in seen_submission_ids:
+                        skipped_submission_dupes += 1
+                        continue
+                    seen_submission_ids.add(submission_id)
 
                     submissions_counter += 1
 
-                    if int(study_current['number_of_submissions']) > 0:
+                    row = {
+                        "task_name": task_name,
+                        "batch_name": study_batch_name,
+                        "study_id": study_current['id'],
+                        "submission_id": submission_id,
+                        "worker_id": submission_current.get('participant_id', np.nan),
+                        "workspace_id": study_current_add.get('workspace', np.nan),
+                        "project_id": study_current_add.get('project', np.nan),
+                        "study_date_created": study_current.get('date_created', np.nan),
+                        "study_date_created_parsed": find_date_string(study_current.get('date_created')) if study_current.get('date_created') else np.nan,
+                        "study_date_published": study_current_add.get('published_at', np.nan),
+                        "study_date_published_parsed": find_date_string(study_current_add.get('published_at')) if study_current_add.get('published_at') else np.nan,
+                        "study_name": study_current.get('name', np.nan),
+                        "study_name_internal": study_current.get('internal_name', np.nan),
+                        "study_completion_codes": study_completion_codes,
+                        "study_prolific_id_option": study_current_add.get('prolific_id_option', np.nan),
+                        "study_status": study_current.get('status', np.nan),
+                        "study_type": study_current.get('study_type', np.nan),
+                        "study_share_id": study_current_add.get('share_id', np.nan),
+                        "study_participant_eligible_count": int(study_current_add.get('eligible_participant_count', 0)),
+                        "study_participant_pool_total": int(study_current_add.get('total_participant_pool', 0)),
+                        "study_number_of_submissions": int(study_current.get('number_of_submissions', 0)),
+                        "study_places_taken": int(study_current.get('places_taken', 0)),
+                        "study_places_total_available": int(study_current.get('total_available_places', 0)),
+                        "study_places_total_cost": float(study_current.get('total_cost', 0.0)),
+                        "study_fees_per_submission": float(fees_per_submission) if fees_per_submission is not None else np.nan,
+                        "study_fees_percentage": float(study_current_add.get('fees_percentage', 0.0)),
+                        "study_fees_percentage_service_margin": float(study_current_add.get('service_margin_percentage', 0.0)),
+                        "study_fees_percentage_vat": float(study_current_add.get('vat_percentage', 0.0)),
+                        "study_fees_discount_from_coupon": float(study_current_add.get('discount_from_coupons', 0.0)),
+                        "study_fees_stars_remaining": float(study_current_add.get('stars_remaining', np.nan)),
+                        "study_receipt": float(study_current_add.get('receipt')) if study_current_add.get('receipt') else np.nan,
+                        "study_currency_code": study_current_add.get('currency_code', np.nan),
+                        "study_reward": float(study_current.get('reward', 0.0)),
+                        "study_reward_minimum_per_hour": float(minimum_reward_per_hour) if minimum_reward_per_hour is not None else np.nan,
+                        "study_reward_average_per_hour": float(study_current_add.get('average_reward_per_hour', 0.0)),
+                        "study_reward_average_per_hour_without_adjustment": float(study_current_add.get('average_reward_per_hour_without_adjustment', 0.0)),
+                        "study_reward_has_had_adjustment": study_current_add.get('has_had_adjustment', np.nan),
+                        "study_reward_level_below_original_estimate": study_current.get('reward_level', {}).get('below_original_estimate', np.nan),
+                        "study_reward_level_below_prolific_min": study_current.get('reward_level', {}).get('below_prolific_min', np.nan),
+                        "study_time_allowed_maximum": float(study_current_add.get('maximum_allowed_time', 0.0)),
+                        "study_time_average_taken": float(study_current_add.get('average_time_taken', 0.0)),
+                        "study_time_completion_estimated": float(study_current_add.get('estimated_completion_time', 0.0)),
+                        "study_is_reallocated": study_current.get('is_reallocated', np.nan),
+                        "study_is_underpaying": study_current.get('is_underpaying', np.nan),
+                        "study_privacy_notice": study_current.get('privacy_notice', np.nan),
+                        "study_publish_at": study_current.get('publish_at', np.nan),
+                        "study_device_compatibility": ':::'.join(study_current_add.get('device_compatibility', [])),
+                        "study_peripheral_requirements": ':::'.join(study_current_add.get('peripheral_requirements', [])) if study_current_add.get('peripheral_requirements') else np.nan,
+                        "study_url_external": study_current_add.get('external_study_url', np.nan),
+                        "worker_ip": submission_current.get('ip', np.nan),
+                        "submission_status": submission_current.get('status', np.nan),
+                        "submission_return_requested": submission_current.get('return_requested', np.nan),
+                        "submission_completion_code": submission_current.get('study_code', np.nan),
+                        "submission_date_started": submission_current.get('started_at', np.nan),
+                        "submission_date_started_parsed": find_date_string(submission_current.get('started_at')) if submission_current.get('started_at') else np.nan,
+                        "submission_date_completed": submission_current.get('completed_at', np.nan),
+                        "submission_date_completed_parsed": find_date_string(submission_current.get('completed_at')) if submission_current.get('completed_at') else np.nan,
+                        "submission_is_complete": submission_current.get('is_complete', np.nan),
+                        "submission_time_elapsed_seconds": int(submission_current.get('time_taken', 0)) if submission_current.get('time_taken') else np.nan,
+                        "submission_reward": float(submission_current.get('reward', np.nan)),
+                        "submission_star_awarded": float(submission_current.get('star_awarded', np.nan)),
+                        "submission_bonus_payments": ':::'.join(map(str, submission_current.get('bonus_payments') or []))
+                    }
 
-                        study_current_add = requests.get(
-                            f"https://api.prolific.com/api/v1/studies/{study_current['id']}/",
-                            headers={'Authorization': f"Token {prolific_api_token}"}
-                        ).json()
-                        del study_current_add['eligibility_requirements']
-                        del study_current_add['description']
-
-                        submissions_list = []
-                        page_count = 0
-                        max_pages = 100
-                        next_url = f"https://api.prolific.com/api/v1/studies/{study_current['id']}/submissions/"
-                        seen_urls = set()
-
-                        with tqdm(total=None, desc="Downloading submissions", unit=" page") as pbar:
-                            while next_url and page_count < max_pages:
-                                if next_url in seen_urls:
-                                    pbar.set_postfix_str("repeated next_url, stopping")
-                                    break
-                                seen_urls.add(next_url)
-
-                                response = requests.get(next_url, headers={'Authorization': f"Token {prolific_api_token}"})
-                                if response.status_code != 200:
-                                    raise Exception(f"Request failed with status {response.status_code}")
-
-                                submissions_list_response = response.json()
-                                submissions_list.extend(submissions_list_response['results'])
-                                page_count += 1
-                                pbar.update(1)
-
-                                pbar.set_postfix({"page": page_count, "offset": next_url.split("offset=")[-1] if "offset=" in next_url else ""})
-                                next_url = submissions_list_response.get('_links', {}).get('next', {}).get('href')
-
-                        for submission_current in tqdm(submissions_list, desc="Processing submissions", unit=" record"):
-
-                            submission_id = submission_current.get('id', None)
-                            if submission_id is None or submission_id in seen_submission_ids:
-                                skipped_submission_dupes += 1
-                                continue
-                            seen_submission_ids.add(submission_id)
-
-                            submissions_counter += 1
-
-                            row = {
-                                "workspace_id": study_current_add.get('workspace', np.nan),
-                                "project_id": study_current_add.get('project', np.nan),
-                                "study_id": study_current.get('id', np.nan),
-                                "study_date_created": study_current.get('date_created', np.nan),
-                                "study_date_created_parsed": find_date_string(study_current.get('date_created')) if study_current.get('date_created') else np.nan,
-                                "study_date_published": study_current_add.get('published_at', np.nan),
-                                "study_date_published_parsed": find_date_string(study_current_add.get('published_at')) if study_current_add.get('published_at') else np.nan,
-                                "study_name": study_current.get('name', np.nan),
-                                "study_name_internal": study_current.get('internal_name', np.nan),
-                                "study_completion_code": study_current_add.get('completion_code', np.nan),
-                                "study_completion_option": study_current_add.get('completion_option', np.nan),
-                                "study_completion_option_id": study_current_add.get('prolific_id_option', np.nan),
-                                "study_status": study_current.get('status', np.nan),
-                                "study_type": study_current.get('study_type', np.nan),
-                                "study_share_id": study_current_add.get('share_id', np.nan),
-                                "study_participant_eligible_count": int(study_current_add.get('eligible_participant_count', 0)),
-                                "study_participant_pool_total": int(study_current_add.get('total_participant_pool', 0)),
-                                "study_number_of_submissions": int(study_current.get('number_of_submissions', 0)),
-                                "study_places_taken": int(study_current.get('places_taken', 0)),
-                                "study_places_total_available": int(study_current.get('total_available_places', 0)),
-                                "study_places_total_cost": float(study_current.get('total_cost', 0.0)),
-                                "study_fees_per_submission": float(study_current_add.get('fees_per_submission', 0.0)),
-                                "study_fees_percentage": float(study_current_add.get('fees_percentage', 0.0)),
-                                "study_fees_percentage_service_margin": float(study_current_add.get('service_margin_percentage', 0.0)),
-                                "study_fees_percentage_vat": float(study_current_add.get('vat_percentage', 0.0)),
-                                "study_fees_discount_from_coupon": float(study_current_add.get('discount_from_coupons', 0.0)),
-                                "study_fees_stars_remaining": float(study_current_add.get('stars_remaining', np.nan)),
-                                "study_receipt": float(study_current_add.get('receipt')) if study_current_add.get('receipt') else np.nan,
-                                "study_currency_code": study_current_add.get('currency_code', np.nan),
-                                "study_reward": float(study_current.get('reward', 0.0)),
-                                "study_reward_minimum_per_hour": float(study_current_add.get('minimum_reward_per_hour', 0.0)),
-                                "study_reward_average_per_hour": float(study_current_add.get('average_reward_per_hour', 0.0)),
-                                "study_reward_average_per_hour_without_adjustment": float(study_current_add.get('average_reward_per_hour_without_adjustment', 0.0)),
-                                "study_reward_has_had_adjustment": study_current_add.get('has_had_adjustment', np.nan),
-                                "study_reward_level_below_original_estimate": study_current.get('reward_level', {}).get('below_original_estimate', np.nan),
-                                "study_reward_level_below_prolific_min": study_current.get('reward_level', {}).get('below_prolific_min', np.nan),
-                                "study_time_allowed_maximum": float(study_current_add.get('maximum_allowed_time', 0.0)),
-                                "study_time_average_taken": float(study_current_add.get('average_time_taken', 0.0)),
-                                "study_time_completion_estimated": float(study_current_add.get('estimated_completion_time', 0.0)),
-                                "study_is_reallocated": study_current.get('is_reallocated', np.nan),
-                                "study_is_underpaying": study_current.get('is_underpaying', np.nan),
-                                "study_privacy_notice": study_current.get('privacy_notice', np.nan),
-                                "study_publish_at": study_current.get('publish_at', np.nan),
-                                "study_device_compatibility": ':::'.join(study_current_add.get('device_compatibility', [])),
-                                "study_peripheral_requirements": ':::'.join(study_current_add.get('peripheral_requirements', [])) if study_current_add.get('peripheral_requirements') else np.nan,
-                                "study_url_external": study_current_add.get('external_study_url', np.nan),
-                                "worker_id": submission_current.get('participant_id', np.nan),
-                                "worker_ip": submission_current.get('ip', np.nan),
-                                "submission_id": submission_id,
-                                "submission_status": submission_current.get('status', np.nan),
-                                "submission_return_requested": submission_current.get('return_requested', np.nan),
-                                "submission_study_code": submission_current.get('study_code', np.nan),
-                                "submission_date_started": submission_current.get('started_at', np.nan),
-                                "submission_date_started_parsed": find_date_string(submission_current.get('started_at')) if submission_current.get('started_at') else np.nan,
-                                "submission_date_completed": submission_current.get('completed_at', np.nan),
-                                "submission_date_completed_parsed": find_date_string(submission_current.get('completed_at')) if submission_current.get('completed_at') else np.nan,
-                                "submission_is_complete": submission_current.get('is_complete', np.nan),
-                                "submission_time_elapsed_seconds": int(submission_current.get('time_taken', 0)) if submission_current.get('time_taken') else np.nan,
-                                "submission_reward": float(submission_current.get('reward', np.nan)),
-                                "submission_star_awarded": float(submission_current.get('star_awarded', np.nan)),
-                                "submission_bonus_payments": ':::'.join(map(str, submission_current.get('bonus_payments', [])))
-                            }
-
-                            df_prolific_study_data.loc[len(df_prolific_study_data)] = row
+                    df_prolific_study_data.loc[len(df_prolific_study_data)] = row
 
         console.print(f"Skipped [red]{skipped_study_dupes}[/red] duplicate studies based on ID.")
         console.print(f"Skipped [red]{skipped_submission_dupes}[/red] duplicate submissions based on ID.")
@@ -1815,7 +1903,6 @@ if 'prolific' in platforms:
         console.print(f"Submissions found for the current task: [green]{submissions_counter}[/green]")
         console.print(f"Dataframe shape: {df_prolific_study_data.shape}")
         if df_prolific_study_data.shape[0] > 0:
-            df_prolific_study_data.dropna(axis=1, how='all', inplace=True)
             df_prolific_study_data.to_csv(df_prolific_study_data_path, index=False)
             console.print(f"Prolific study dataframe serialized at path: [cyan on black]{models_dir / Path(df_prolific_study_data_path).name}")
         else:
@@ -1824,104 +1911,116 @@ if 'prolific' in platforms:
 
     else:
 
-        df_prolific_study_data = pd.read_csv(df_prolific_study_data_path)
-        console.print(f"Prolific dataframe [yellow]already detected[/yellow], skipping creation")
-        console.print(f"Serialized at path: [cyan on black]{df_prolific_study_data_path}")
+        console.print(f"Reusing the Prolific study report at path: [cyan on black]{saved_study_path}")
 
-    if not os.path.exists(df_prolific_demographic_data_path):
+    if not reuse_prolific_reports:
 
         console.rule(f"{step_index} - Fetching Prolific Demographic Data")
         step_index += 1
 
-        column_names = [
-            "worker_id", "workspace_id", "project_id", "study_id", "study_custom_tncs_accepted",
-            "submission_id", 'submission_date_started', 'submission_date_started_parsed',
-            'submission_date_completed', 'submission_date_completed_parsed',
-            'submission_date_reviewed', 'submission_date_reviewed_parsed',
-            'submission_date_archived', 'submission_date_archived_parsed',
-            'submission_time_elapsed_seconds', 'submission_status', 'worker_completion_code_entered',
-            'worker_total_approvals', 'worker_sex', 'worker_age', 'worker_ethnicity_simplified',
-            'worker_country_birth', 'worker_country_residence', 'worker_nationality',
-            'worker_language', 'worker_languages_fluent', 'worker_student_status',
-            'worker_employment_status',
-        ]
+        df_prolific_demo_data = pd.DataFrame(columns=demographic_columns)
 
-        df_prolific_demo_data = pd.DataFrame(columns=column_names)
+        def prolific_fluent_language_values(study_filters):
+            values = set()
+            for study_filter in study_filters:
+                if study_filter.get('filter_id') == 'fluent_languages':
+                    values.update(study_filter['selected_values'])
+                elif study_filter.get('selected_filters'):
+                    values.update(prolific_fluent_language_values(study_filter['selected_filters']))
+            return values
 
-        study_list = requests.get(
-            "https://api.prolific.com/api/v1/studies/",
-            headers={'Authorization': f"Token {prolific_api_token}"}
-        ).json().get('results', [])
+        for study_current in study_list:
+            study_url = f"https://api.prolific.com/api/v1/studies/{study_current['id']}/"
+            response = requests.get(study_url, headers=prolific_headers)
+            response.raise_for_status()
+            study_current_add = response.json()
+            study_batch_name = study_batches[study_current['internal_name']]
 
-        for study_data in study_list:
-            if task_name in study_data.get('internal_name', ''):
-                if batch_prefix is None or batch_prefix in study_data['internal_name']:
-                    study_current = study_data
-                    study_current_add = requests.get(
-                        f"https://api.prolific.com/api/v1/studies/{study_current['id']}/",
-                        headers={'Authorization': f"Token {prolific_api_token}"}
-                    ).json()
+            console.print(f"Processing study [cyan]{study_current['internal_name']}")
 
-                    study_current_add.pop('eligibility_requirements', None)
-                    study_current_add.pop('description', None)
+            with requests.Session() as session:
+                # Prolific limits new filter combinations, so reuse the latest export selection.
+                response = session.get(f"{study_url}demographic-export-history/", headers=prolific_headers)
+                response.raise_for_status()
+                export_history = response.json()
+                export_filters = export_history['filters']
+                if export_history['count'] == 0:
+                    fluent_language_values = prolific_fluent_language_values(study_current_add.get('filters') or [])
+                    if fluent_language_values:
+                        export_filters = [{
+                            'filter_id': 'fluent_languages',
+                            'selected_values': sorted(fluent_language_values),
+                        }]
 
-                    console.print(f"Processing study [cyan]{study_current['internal_name']}")
+                response = session.post(
+                    f"{study_url}demographic-export/", headers=prolific_headers,
+                    json={'filters': export_filters, 'include_filter_id_columns': bool(export_filters)}
+                )
+                response.raise_for_status()
 
-                    with requests.Session() as session:
-                        export_url = f"https://api.prolific.com/api/v1/studies/{study_current['id']}/export/"
-                        response = session.get(export_url, headers={'Authorization': f"Token {prolific_api_token}"})
+                content_type = response.headers.get('Content-Type', '').split(';', 1)[0].strip().lower()
+                decoded_content = response.json() if content_type == 'application/json' else response.content.decode('utf-8')
+                if not isinstance(decoded_content, str):
+                    raise ValueError(f"Invalid demographic export for Prolific study {study_current['id']}.")
 
-                        decoded_content = response.content.decode('utf-8')
-                        reader = csv.reader(decoded_content.splitlines(), delimiter=',')
-                        demo_list = list(reader)
+                reader = csv.reader(StringIO(decoded_content.lstrip('\ufeff'), newline=''), delimiter=',', strict=True)
+                demo_list = [row for row in reader if row]
+                if not demo_list or not {'Submission id', 'Participant id'}.issubset(demo_list[0]):
+                    raise ValueError(f"Missing demographic CSV headers for Prolific study {study_current['id']}.")
 
-                        if len(demo_list) > 1:
-                            df_demo_raw = pd.DataFrame(demo_list[1:], columns=demo_list[0])
+                if len(demo_list) > 1:
+                    df_demo_raw = pd.DataFrame(demo_list[1:], columns=demo_list[0])
 
-                            for _, row_raw in tqdm(df_demo_raw.iterrows(), total=len(df_demo_raw), desc=f"Downloading demographics", unit=" row"):
-                                row = {
-                                    "worker_id": row_raw.get('Participant id', np.nan),
-                                    "workspace_id": study_current_add.get('workspace', np.nan),
-                                    "project_id": study_current_add.get('project', np.nan),
-                                    "study_id": study_current.get('id', np.nan),
-                                    "study_custom_tncs_accepted": row_raw.get('Custom study tncs accepted at', np.nan),
-                                    "submission_id": row_raw.get('Submission id', np.nan),
-                                    'submission_date_started': row_raw.get('Started at', np.nan),
-                                    'submission_date_started_parsed': find_date_string(row_raw.get('Started at'), seconds=True) if row_raw.get('Started at') else np.nan,
-                                    'submission_date_completed': row_raw.get('Completed at', np.nan),
-                                    'submission_date_completed_parsed': find_date_string(row_raw.get('Completed at'), seconds=True) if row_raw.get('Completed at') else np.nan,
-                                    'submission_date_reviewed': row_raw.get('Reviewed at', np.nan),
-                                    'submission_date_reviewed_parsed': find_date_string(row_raw.get('Reviewed at'), seconds=True) if row_raw.get('Reviewed at') else np.nan,
-                                    'submission_date_archived': row_raw.get('Archived at', np.nan),
-                                    'submission_date_archived_parsed': find_date_string(row_raw.get('Archived at'), seconds=True) if row_raw.get('Archived at') else np.nan,
-                                    'submission_time_elapsed_seconds': float(row_raw.get('Time taken')) if row_raw.get('Time taken', '') else np.nan,
-                                    'submission_status': row_raw.get('Status', np.nan),
-                                    'worker_completion_code_entered': row_raw.get('Completion code', np.nan),
-                                    'worker_total_approvals': row_raw.get('Total approvals', np.nan),
-                                    'worker_sex': row_raw.get('Sex', np.nan),
-                                    'worker_age': row_raw.get('Age', np.nan),
-                                    'worker_ethnicity_simplified': row_raw.get('Ethnicity simplified', np.nan),
-                                    'worker_country_birth': row_raw.get('Country of birth', np.nan),
-                                    'worker_country_residence': row_raw.get('Country of residence', np.nan),
-                                    'worker_nationality': row_raw.get('Nationality', np.nan),
-                                    'worker_language': row_raw.get('Language', np.nan),
-                                    'worker_languages_fluent': ":::".join(row_raw.get('Fluent languages', '').split(", ")) if row_raw.get('Fluent languages') else np.nan,
-                                    'worker_student_status': row_raw.get('Student status', np.nan),
-                                    'worker_employment_status': row_raw.get('Employment status', np.nan),
-                                }
-                                df_prolific_demo_data = pd.concat([df_prolific_demo_data, pd.DataFrame([row])], ignore_index=True)
+                    for _, row_raw in tqdm(df_demo_raw.iterrows(), total=len(df_demo_raw), desc=f"Downloading demographics", unit=" row"):
+                        languages_fluent = row_raw.get('fluent_languages') or row_raw.get('Fluent languages')
+                        row = {
+                            "task_name": task_name,
+                            "batch_name": study_batch_name,
+                            "study_id": study_current['id'],
+                            "submission_id": row_raw.get('Submission id', np.nan),
+                            "worker_id": row_raw.get('Participant id', np.nan),
+                            "workspace_id": study_current_add.get('workspace', np.nan),
+                            "project_id": study_current_add.get('project', np.nan),
+                            "study_custom_tncs_accepted": row_raw.get('Custom study tncs accepted at', np.nan),
+                            'submission_date_started': row_raw.get('Started at', np.nan),
+                            'submission_date_started_parsed': find_date_string(row_raw.get('Started at'), seconds=True) if row_raw.get('Started at') else np.nan,
+                            'submission_date_completed': row_raw.get('Completed at', np.nan),
+                            'submission_date_completed_parsed': find_date_string(row_raw.get('Completed at'), seconds=True) if row_raw.get('Completed at') else np.nan,
+                            'submission_date_reviewed': row_raw.get('Reviewed at', np.nan),
+                            'submission_date_reviewed_parsed': find_date_string(row_raw.get('Reviewed at'), seconds=True) if row_raw.get('Reviewed at') else np.nan,
+                            'submission_date_archived': row_raw.get('Archived at', np.nan),
+                            'submission_date_archived_parsed': find_date_string(row_raw.get('Archived at'), seconds=True) if row_raw.get('Archived at') else np.nan,
+                            'submission_time_elapsed_seconds': float(row_raw.get('Time taken')) if row_raw.get('Time taken', '') else np.nan,
+                            'submission_status': row_raw.get('Status', np.nan),
+                            'submission_completion_code': row_raw.get('Completion code', np.nan),
+                            'worker_total_approvals': row_raw.get('Total approvals', np.nan),
+                            'worker_sex': row_raw.get('Sex', np.nan),
+                            'worker_age': row_raw.get('Age', np.nan),
+                            'worker_ethnicity_simplified': row_raw.get('Ethnicity simplified', np.nan),
+                            'worker_country_birth': row_raw.get('Country of birth', np.nan),
+                            'worker_country_residence': row_raw.get('Current country of residence') or row_raw.get('Country of residence', np.nan),
+                            'worker_nationality': row_raw.get('Nationality', np.nan),
+                            'worker_language': row_raw.get('First language') or row_raw.get('Language', np.nan),
+                            'worker_languages_fluent': ":::".join(languages_fluent.split(", ")) if languages_fluent else np.nan,
+                            'worker_student_status': row_raw.get('Student status', np.nan),
+                            'worker_employment_status': row_raw.get('Employment status', np.nan),
+                        }
+                        df_prolific_demo_data = pd.concat([df_prolific_demo_data, pd.DataFrame([row])], ignore_index=True)
 
         if df_prolific_demo_data.shape[0] > 0:
-            df_prolific_demo_data.dropna(axis=1, how='all', inplace=True)
             df_prolific_demo_data.to_csv(df_prolific_demographic_data_path, index=False)
             console.print(f"Prolific demographic dataframe serialized at path: [cyan on black]{models_dir / Path(df_prolific_demographic_data_path).name}")
         else:
             console.print(f"Dataframe shape: {df_prolific_demo_data.shape}")
             console.print(f"Prolific demographic dataframe [yellow]empty[/yellow], dataframe not serialized.")
+        if (
+            (saved_study_path.is_file() and not df_prolific_study_data_path.is_file())
+            or (saved_demographic_path.is_file() and not df_prolific_demographic_data_path.is_file())
+        ):
+            raise RuntimeError("The Prolific reports for the selected batches are incomplete. The saved results have been preserved.")
+
     else:
-        df_prolific_demo_data = pd.read_csv(df_prolific_demographic_data_path)
-        console.print(f"Prolific demographic dataframe [yellow]already detected[/yellow], skipping creation")
-        console.print(f"Serialized at path: [cyan on black]{df_prolific_demographic_data_path}")
+        console.print(f"Reusing the Prolific demographic report at path: [cyan on black]{saved_demographic_path}")
 
 console.rule(f"{step_index} - Building [cyan on white]workers_ip_addresses[/cyan on white] Dataframe")
 step_index = step_index + 1
