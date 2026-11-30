@@ -850,12 +850,13 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
         print(f"An error occurred: {e}")
 
     if distribution:
-        console.print(f"[yellow]CloudFront distribution already created[/yellow], HTTP STATUS CODE: {response['ResponseMetadata']['HTTPStatusCode']}.")
+        console.print("[yellow]CloudFront distribution already created[/yellow].")
     else:
-        distribution = cloudfront_client.create_distribution(DistributionConfig=distribution_config)
+        response = cloudfront_client.create_distribution(DistributionConfig=distribution_config)
+        distribution = response['Distribution']
         console.print(f"[green]Cloudfront distribution initialized[/green], HTTP STATUS CODE: {response['ResponseMetadata']['HTTPStatusCode']}.")
     console.print(f"Domain name: [cyan]{distribution['DomainName']}")
-    console.print(f"Comment: [cyan]{distribution['Comment']}")
+    console.print(f"Comment: [cyan]{distribution.get('DistributionConfig', distribution).get('Comment', '')}")
     cloudfront_endpoint = distribution['DomainName']
     serialize_json(folder_aws_generated_path, f"cloudfront_distribution_{distribution['Id']}.json", distribution)
 
@@ -864,8 +865,7 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
         console.rule(f"{step_index} - Configuring Cloudfront Distribution For {aws_dataset_bucket}")
         step_index = step_index + 1
 
-        cloudfront_client = boto3.Session(profile_name=profile_name).client('cloudfront')
-        origin_domain = f"{aws_dataset_bucket}.s3.us-east-2.amazonaws.com"
+        dataset_origin_domain = f"{aws_dataset_bucket}.s3.us-east-2.amazonaws.com"
         caller_reference = f"{aws_dataset_bucket}-distribution"
         oac_name = f"{aws_dataset_bucket}-oac"
 
@@ -897,87 +897,77 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
 
         # Check if CloudFront distribution already exists
         paginator = cloudfront_client.get_paginator('list_distributions')
-        distribution_found = False
-        distribution = None
-        cloudfront_endpoint = None
+        dataset_distribution = None
 
         try:
             for page in paginator.paginate():
                 for distribution_current in page['DistributionList'].get('Items', []):
                     for origin in distribution_current['Origins']['Items']:
-                        if origin['DomainName'] == origin_domain:
-                            distribution_found = True
-                            distribution = distribution_current
+                        if origin['DomainName'] == dataset_origin_domain:
+                            dataset_distribution = distribution_current
                             break
-                    if distribution_found:
+                    if dataset_distribution:
                         break
-                if distribution_found:
+                if dataset_distribution:
                     break
 
-            if distribution_found:
-                distribution_id = distribution['Id']
-                cloudfront_endpoint = distribution['DomainName']
+            if dataset_distribution:
+                distribution_id = dataset_distribution['Id']
                 console.print(f"[yellow]CloudFront distribution already exists[/yellow], ID: {distribution_id}")
-                console.print(f"Domain name: [cyan]{cloudfront_endpoint}")
-                console.print(f"Comment: [cyan]{distribution.get('Comment', '')}")
-                serialize_json(folder_aws_generated_path, f"cloudfront_distribution_{distribution_id}.json", distribution)
+                serialize_json(folder_aws_generated_path, f"cloudfront_distribution_{distribution_id}.json", dataset_distribution)
             else:
-                console.print(f"[green]No existing CloudFront distribution found for origin '{origin_domain}'[/green]")
+                console.print(f"[green]No existing CloudFront distribution found for origin '{dataset_origin_domain}'[/green]")
         except Exception as e:
             console.print(f"[red]An error occurred while checking existing distributions[/red]: {e}")
             raise
 
-    if distribution:
-        console.print(f"[yellow]CloudFront distribution already created for dataset bucket[/yellow], ID: {distribution['Id']}")
-        cloudfront_endpoint = distribution['DomainName']
-    else:
-        try:
-            response = cloudfront_client.create_distribution(
-                DistributionConfig={
-                    'CallerReference': caller_reference,
-                    'Comment': f"CloudFront distribution for {aws_dataset_bucket}",
-                    'Enabled': True,
-                    'Origins': {
-                        'Quantity': 1,
-                        'Items': [{
-                            'Id': f"S3-{aws_dataset_bucket}",
-                            'DomainName': origin_domain,
-                            'OriginAccessControlId': oac_id,
-                            'S3OriginConfig': {
-                                'OriginAccessIdentity': ''
-                            }
-                        }]
-                    },
-                    'DefaultCacheBehavior': {
-                        'TargetOriginId': f"S3-{aws_dataset_bucket}",
-                        'ViewerProtocolPolicy': 'redirect-to-https',
-                        'AllowedMethods': {
-                            'Quantity': 2,
-                            'Items': ['GET', 'HEAD'],
-                            'CachedMethods': {
+        if not dataset_distribution:
+            try:
+                dataset_response = cloudfront_client.create_distribution(
+                    DistributionConfig={
+                        'CallerReference': caller_reference,
+                        'Comment': f"CloudFront distribution for {aws_dataset_bucket}",
+                        'Enabled': True,
+                        'Origins': {
+                            'Quantity': 1,
+                            'Items': [{
+                                'Id': f"S3-{aws_dataset_bucket}",
+                                'DomainName': dataset_origin_domain,
+                                'OriginAccessControlId': oac_id,
+                                'S3OriginConfig': {
+                                    'OriginAccessIdentity': ''
+                                }
+                            }]
+                        },
+                        'DefaultCacheBehavior': {
+                            'TargetOriginId': f"S3-{aws_dataset_bucket}",
+                            'ViewerProtocolPolicy': 'redirect-to-https',
+                            'AllowedMethods': {
                                 'Quantity': 2,
-                                'Items': ['GET', 'HEAD']
-                            }
-                        },
-                        'Compress': True,
-                        'ForwardedValues': {
-                            'QueryString': False,
-                            'Cookies': {'Forward': 'none'}
-                        },
-                        'MinTTL': 86400
+                                'Items': ['GET', 'HEAD'],
+                                'CachedMethods': {
+                                    'Quantity': 2,
+                                    'Items': ['GET', 'HEAD']
+                                }
+                            },
+                            'Compress': True,
+                            'ForwardedValues': {
+                                'QueryString': False,
+                                'Cookies': {'Forward': 'none'}
+                            },
+                            'MinTTL': 86400
+                        }
                     }
-                }
-            )
-            distribution = response['Distribution']
-            cloudfront_endpoint = distribution['DomainName']
-            console.print(f"[green]CloudFront distribution for dataset bucket created[/green], HTTP STATUS CODE: {response['ResponseMetadata']['HTTPStatusCode']}")
-            serialize_json(folder_aws_generated_path, f"cloudfront_distribution_{distribution['Id']}.json", response)
-        except Exception as e:
-            console.print(f"[red]Failed to create CloudFront distribution[/red]: {e}")
-            raise
+                )
+                dataset_distribution = dataset_response['Distribution']
+                console.print(f"[green]CloudFront distribution for dataset bucket created[/green], HTTP STATUS CODE: {dataset_response['ResponseMetadata']['HTTPStatusCode']}")
+                serialize_json(folder_aws_generated_path, f"cloudfront_distribution_{dataset_distribution['Id']}.json", dataset_response)
+            except Exception as e:
+                console.print(f"[red]Failed to create CloudFront distribution[/red]: {e}")
+                raise
 
-    console.print(f"Domain name: [cyan]{cloudfront_endpoint}")
-    console.print(f"Comment: [cyan]{distribution['Comment']}")
+        console.print(f"Domain name: [cyan]{dataset_distribution['DomainName']}")
+        console.print(f"Comment: [cyan]{dataset_distribution.get('DistributionConfig', dataset_distribution).get('Comment', '')}")
 
     console.rule(f"{step_index} - Task Configuration Synchronization")
     step_index = step_index + 1
@@ -1018,8 +1008,8 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
     ):
         """
         One-shot sync:
-          - finds batches under f"{task_name}/" where batch_name is contained in the batch dir
-          - picks the newest remote object per expected filename across all matching batches
+          - prefers the exact batch or falls back to a single partial match
+          - stops when several partial matches make the configuration source ambiguous
           - compares LastModified vs local mtime; downloads if remote is newer or local missing
         """
 
@@ -1031,20 +1021,29 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
         # Collect batch names (top-level dirs under task_name/)
         prefix_root = f"{task_name}/"
         paginator = s3.get_paginator("list_objects_v2")
-        matching_batches = []
+        matching_batches = set()
 
         for page in paginator.paginate(Bucket=aws_private_bucket, Prefix=prefix_root, Delimiter="/"):
             for cp in page.get("CommonPrefixes", []):
                 name = cp["Prefix"].split("/")[1]  # "TaskName/BatchX/" -> "BatchX"
                 if batch_name in name:
-                    matching_batches.append(name)
+                    matching_batches.add(name)
+
+        if batch_name in matching_batches:
+            matching_batches = {batch_name}
+        elif len(matching_batches) > 1:
+            raise RuntimeError(
+                f"Multiple batches match {batch_name!r} under {task_name!r}: "
+                f"{', '.join(sorted(matching_batches))}. Use an exact batch name."
+            )
 
         if not matching_batches:
             console.print(f"[yellow]No batches found[/yellow] under [blue]{task_name}/[/blue] matching '{batch_name}'")
 
-        # Build newest remote per filename across all matching batches
+        # Build newest remote per filename in the selected batch
         newest_remote_by_name = {}  # filename -> obj dict with Key, LastModified, ...
         for bn in matching_batches:
+            console.print(f"Remote configuration batch: [blue]{bn}[/blue]")
             prefix = f"{task_name}/{bn}/Task/"
             for page in paginator.paginate(Bucket=aws_private_bucket, Prefix=prefix):
                 for obj in page.get("Contents", []):
