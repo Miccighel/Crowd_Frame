@@ -1786,6 +1786,8 @@ if 'prolific' in platforms:
                 study_completion_codes = json.dumps(completion_codes, ensure_ascii=False) if completion_codes is not None else np.nan
 
                 submissions_list = []
+                submission_ids = set()
+                total_submissions = None
                 page_count = 0
                 max_pages = 100
                 next_url = f"https://api.prolific.com/api/v1/studies/{study_current['id']}/submissions/"
@@ -1803,15 +1805,24 @@ if 'prolific' in platforms:
                             raise Exception(f"Request failed with status {response.status_code}")
 
                         submissions_list_response = response.json()
-                        submissions_list.extend(submissions_list_response['results'])
+                        page_submissions = submissions_list_response['results']
+                        submissions_list.extend(page_submissions)
+                        submission_ids.update(submission['id'] for submission in page_submissions if submission.get('id'))
+                        reported_count = (submissions_list_response.get('meta') or {}).get('count')
+                        if type(reported_count) is int and reported_count >= 0:
+                            total_submissions = reported_count
+
                         page_count += 1
                         pbar.update(1)
 
                         pbar.set_postfix({"page": page_count, "offset": next_url.split("offset=")[-1] if "offset=" in next_url else ""})
-                        next_link = submissions_list_response.get('_links', {}).get('next')
+                        # Prolific can return a next link even when the response contains every submission.
+                        next_link = (submissions_list_response.get('_links') or {}).get('next')
                         next_url = next_link.get('href') if next_link else None
+                        if len(submission_ids) == total_submissions:
+                            next_url = None
 
-                if next_url:
+                if next_url or (total_submissions is not None and len(submission_ids) != total_submissions):
                     raise RuntimeError(
                         f"Prolific submissions download incomplete for study {study_current['id']} after {page_count} pages. "
                         "The saved results have been preserved."
