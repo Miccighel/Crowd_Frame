@@ -742,7 +742,7 @@ export class SkeletonComponent implements OnInit, OnDestroy {
             } else {
                 this.actionLogger = null;
             }
-            this.task.storeDataRecords(await this.participation.records(), true);
+            this.task.storeDataRecords(await this.participation.records(view.acl['unit_id']), true);
             /* Keep the stored attempt and next sequence even between attempts. */
             this.applyParticipation(view);
             await this.performTaskSetup();

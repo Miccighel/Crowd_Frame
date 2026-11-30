@@ -78,13 +78,14 @@ export class WorkerParticipationService {
         return view;
     }
 
-    async records(): Promise<JSON[]> {
+    async records(unitId: string): Promise<JSON[]> {
         const records: JSON[] = [];
         let after: string | null = null;
         do {
             const page = await this.request<{records: JSON[]; after: string | null}>('records', {after});
             for (const record of page.records) {
                 record['data'] = JSON.parse(record['data']);
+                record['unit_id'] = unitId;
                 records.push(record);
             }
             after = page.after;

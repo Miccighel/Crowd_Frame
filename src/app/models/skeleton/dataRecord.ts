@@ -25,10 +25,13 @@ export class DataRecord {
         this.time = new Date(rawRecord['time']);
         this.element = rawRecord['element']
         this.data = rawRecord['data']
-        let sequenceParts = this.sequence.split("-")
-        for (let sequencePart of sequenceParts) {
-            if (sequencePart.includes('unit'))
-                this.unitId = sequencePart
+        this.unitId = rawRecord['unit_id']
+        if (this.unitId == null) {
+            let sequenceParts = this.sequence.split("-")
+            for (let sequencePart of sequenceParts) {
+                if (sequencePart.includes('unit'))
+                    this.unitId = sequencePart
+            }
         }
     }
 

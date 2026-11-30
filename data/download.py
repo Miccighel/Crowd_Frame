@@ -5,6 +5,7 @@
 import asyncio
 import csv
 import hashlib
+import ipaddress
 import json
 import os
 import pprint
@@ -871,6 +872,21 @@ previous_worker_snapshots = {}
 worker_files_to_move = set()
 
 
+def data_sequence_scope(sequence_key, worker_id):
+    remainder = sequence_key.removeprefix(f"{worker_id}-")
+    worker_ip, separator, unit_id = remainder.partition('-')
+    if separator:
+        if worker_ip in ('', 'unknown', 'undefined', 'null'):
+            return worker_ip, unit_id
+        try:
+            ipaddress.ip_address(worker_ip)
+        except ValueError:
+            pass
+        else:
+            return worker_ip, unit_id
+    return None, remainder
+
+
 def write_worker_snapshot(path, snapshots):
     with path.open('w', encoding='utf-8') as file:
         json.dump(snapshots, file, ensure_ascii=False, indent=4, separators=(',', ':'))
@@ -952,24 +968,12 @@ with console.status(f"Workers Amount: {len(worker_identifiers)}", spinner="aesth
 
                     data_sequences = {}
                     for element in worker_session:
-                        sequence = element['sequence']['S'].split("-")
-                        if len(sequence) > 4:
-                            worker_id = sequence[0]
-                            worker_ip = sequence[1]
-                            unit_id = sequence[2]
-                            sequence_key = f"{worker_id}-{worker_ip}-{unit_id}"
-                            if sequence_key not in data_sequences:
-                                data_sequences[sequence_key] = []
-                        else:
-                            worker_id = sequence[0]
-                            unit_id = sequence[1]
-                            sequence_key = f"{worker_id}-{unit_id}"
-                            if sequence_key not in data_sequences:
-                                data_sequences[sequence_key] = []
-                        data_sequences[sequence_key].append(element)
+                        sequence_key, current_try, sequence_number_current = element['sequence']['S'].rsplit('-', 2)
+                        data_sequences.setdefault(sequence_key, []).append((element, current_try, sequence_number_current))
 
                     for data_sequence_key, worker_session_across_tries in data_sequences.items():
 
+                        worker_ip, unit_id = data_sequence_scope(data_sequence_key, worker_id)
                         snapshot = {
                             "sequence_key": data_sequence_key,
                             "source_path": worker_snapshot_path,
@@ -1001,23 +1005,9 @@ with console.status(f"Workers Amount: {len(worker_identifiers)}", spinner="aesth
 
                         sequence_number = 0
 
-                        for element in worker_session_across_tries:
-
-                            sequence = element['sequence']['S'].split("-")
+                        for element, current_try, sequence_number_current in worker_session_across_tries:
                             data = json.loads(element['data']['S'])
                             time = element['time']['S']
-
-                            if len(sequence) > 4:
-                                worker_id = sequence[0]
-                                worker_ip = sequence[1]
-                                unit_id = sequence[2]
-                                current_try = sequence[3]
-                                sequence_number_current = sequence[4]
-                            else:
-                                worker_id = sequence[0]
-                                unit_id = sequence[1]
-                                current_try = sequence[2]
-                                sequence_number_current = sequence[3]
 
                             if data:
                                 if data['info']['element'] == 'data':
@@ -1212,9 +1202,9 @@ with console.status(f"Workers Amount: {len(worker_identifiers)}", spinner="aesth
                                         worker_properties_unhandled.append(property_key)
                                         console.print(f"Worker {worker_id} property unhandled: [orange]{property_key}")
                             snapshot['worker']['properties_fetched'] = properties_fetched_copy
-                            if len(sequence) > 4:
+                            if worker_ip is not None:
                                 for ip_current, ip_data_current in worker_ip_addresses[worker_id].items():
-                                    if snapshot['task']['batch_name'] in worker_ip_batches[worker_id][ip_current] and ip_current in sequence_key:
+                                    if snapshot['task']['batch_name'] in worker_ip_batches[worker_id][ip_current] and ip_current == worker_ip:
                                         snapshot['ip']['info'][ip_current] = {}
                                         snapshot['ip']['info'][ip_current][snapshot['task']['batch_name']] = worker_ip_addresses[worker_id][ip_current]['batches'][snapshot['task']['batch_name']]
                                         snapshot['ip']['serialization'][ip_current] = ip_data[ip_current]
