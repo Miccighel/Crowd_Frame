@@ -1029,6 +1029,8 @@ ABEFLAGYVQ7IN4,False,Task-Sample,Batch-Sample,unit_1,1,1,Next,"Wed, 09 Nov 2022 
 |    `workers_prolific_study_data.csv`    |        Prolific study/submission exports.        |
 | `workers_prolific_demographic_data.csv` |          Prolific worker demographics.           |
 
+The MTurk report uses the task link from each HIT to match the selected batches and includes the approved assignments.
+
 Join the two Prolific CSV files on `study_id` and `submission_id`. Both include `task_name` and `batch_name` for filtering. The column headers are kept even when some fields have no values in the export.
 
 Both Prolific reports use `submission_completion_code` for the code entered by the participant.

@@ -17,6 +17,7 @@ import warnings
 import xml.etree.ElementTree as Xml
 from datetime import datetime
 from glob import glob
+from html.parser import HTMLParser
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory, mkdtemp
@@ -44,7 +45,7 @@ from dotenv import load_dotenv
 from pytz import timezone
 from rich.columns import Columns
 from rich.console import Console
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 # Local application imports
 from data.shared import (
@@ -169,16 +170,8 @@ crawling_path_source = f"{crawling_source_dir}/"
 crawling_path_metadata = f"{crawling_metadata_dir}/"
 df_log_partial_folder_path = f"{export_models_dir / 'Logs-Partial'}/"
 
-# Reuse the saved MTurk report or stage a new one with the results.
-def platform_report_path(filename):
-    saved_report = models_dir / filename
-    if saved_report.is_file():
-        return str(saved_report)
-    return str(export_models_dir / filename)
-
-
 # Output CSV paths
-df_mturk_data_path = platform_report_path('workers_mturk_data.csv')
+df_mturk_data_path = export_models_dir / 'workers_mturk_data.csv'
 df_prolific_study_data_path = export_models_dir / 'workers_prolific_study_data.csv'
 df_prolific_demographic_data_path = export_models_dir / 'workers_prolific_demographic_data.csv'
 df_acl_path = f"{export_models_dir / 'workers_acl.csv'}"
@@ -236,10 +229,6 @@ for region_data in ec2_client.describe_regions()['Regions']:
 
 if batch_prefix is None:
     batch_prefix = ''
-
-next_token = ''
-hit_counter = 0
-token_counter = 0
 
 dynamo_db_tables = []
 paginator = dynamo_db.get_paginator('list_tables')
@@ -1514,100 +1503,109 @@ if 'mturk' in platforms:
     console.rule(f"{step_index} - Fetching MTurk Data")
     step_index = step_index + 1
 
-    try:
+    class MTurkTaskLinks(HTMLParser):
 
-        with console.status(f"Downloading HITs, Token: {next_token}, Total: {token_counter}", spinner="aesthetic") as status:
+        def __init__(self):
+            super().__init__()
+            self.links = set()
 
-            if not os.path.exists(df_mturk_data_path):
+        def handle_starttag(self, tag, attrs):
+            attrs = dict(attrs)
+            if tag == 'a' and attrs.get('id') == 'task-link' and attrs.get('href'):
+                self.links.add(attrs['href'].strip())
 
-                console.print(f"[yellow]HITs data[/yellow] file not detected, creating it.")
-                hit_df = pd.DataFrame(columns=[
-                    "HITId", "HITTypeId", "Title", "Description", "Keywords", "Reward", "CreationTime", "MaxAssignments",
-                    "RequesterAnnotation", "AssignmentDurationInSeconds", "AutoApprovalDelayInSeconds", "Expiration",
-                    "NumberOfSimilarHITs", "LifetimeInSeconds", "AssignmentId", "WorkerId", "AssignmentStatus", "AcceptTime",
-                    "SubmitTime", "AutoApprovalTime", "ApprovalTime", "RejectionTime", "RequesterFeedback", "WorkTimeInSeconds",
-                    "LifetimeApprovalRate", "Last30DaysApprovalRate", "Last7DaysApprovalRate"
-                ])
+    # The published MTurk wrapper includes a link to the task and batch.
+    mturk_paths = {
+        f"/{task_name}/{current_batch_name}{suffix}": current_batch_name
+        for current_batch_name in task_batch_names
+        for suffix in ('', '/', '/index.html')
+    }
+    mturk_batches = set(df_acl.loc[df_acl['platform'] == 'mturk', 'batch_name']).intersection(task_batch_names)
+    found_mturk_batches = set()
+    seen_hit_ids = set()
+    seen_assignment_ids = set()
+    rows = []
 
-                while next_token != '' or next_token is not None:
+    hit_df = pd.DataFrame(columns=[
+        'task_name', 'batch_name',
+        "HITId", "HITTypeId", "Title", "Description", "Keywords", "Reward", "CreationTime", "MaxAssignments",
+        "RequesterAnnotation", "AssignmentDurationInSeconds", "AutoApprovalDelayInSeconds", "Expiration",
+        "NumberOfSimilarHITs", "LifetimeInSeconds", "AssignmentId", "WorkerId", "AssignmentStatus", "AcceptTime",
+        "SubmitTime", "AutoApprovalTime", "ApprovalTime", "RejectionTime", "RequesterFeedback", "WorkTimeInSeconds",
+        "LifetimeApprovalRate", "Last30DaysApprovalRate", "Last7DaysApprovalRate", "Input.token_input", "Input.token_output"
+    ])
 
-                    if next_token == '':
-                        response = mturk.list_hits()
-                    else:
-                        response = mturk.list_hits(NextToken=next_token)
+    hit_pages = mturk.get_paginator('list_hits')
+    assignment_pages = mturk.get_paginator('list_assignments_for_hit')
+    with console.status("Downloading MTurk HITs", spinner="aesthetic") as status:
+        for page in hit_pages.paginate():
+            for item in page['HITs']:
+                hit_id = item['HITId']
+                if hit_id in seen_hit_ids:
+                    continue
+                seen_hit_ids.add(hit_id)
+                hit_status = item if item.get('Question') else mturk.get_hit(HITId=hit_id)['HIT']
+                question_text = hit_status.get('Question')
+                if not question_text:
+                    continue
 
-                    try:
+                question = Xml.fromstring(question_text)
+                html_content = question.findtext('{*}HTMLContent') or ''
+                if html_content:
+                    parser = MTurkTaskLinks()
+                    parser.feed(html_content)
+                    parser.close()
+                    links = parser.links
+                else:
+                    external_url = question.findtext('{*}ExternalURL')
+                    links = {external_url.strip()} if external_url else set()
 
-                        next_token = response['NextToken']
-                        num_results = response['NumResults']
-                        hits = response['HITs']
+                if len(links) != 1:
+                    continue
+                link = urlparse(next(iter(links)))
+                if link.scheme not in ('http', 'https') or not link.hostname:
+                    continue
+                hit_batch = mturk_paths.get(unquote(link.path))
+                if hit_batch is None:
+                    continue
 
-                        status.update(f"Downloading HITs, Token: {next_token}, Total: {token_counter}")
+                found_mturk_batches.add(hit_batch)
+                status.update(f"Downloading approved MTurk assignments for batch [cyan]{hit_batch}[/cyan]")
+                hit_fields = {key: value for key, value in hit_status.items()
+                              if key not in ('Question', 'QualificationRequirements')}
+                hit_fields.update(task_name=task_name, batch_name=hit_batch)
 
-                        for item in hits:
+                for line in html_content.splitlines():
+                    line = sanitize_string(line)
+                    if 'tokenInputtext' in line:
+                        hit_fields['Input.token_input'] = line.replace('tokenInputtext', '')
+                    if 'tokenOutputonchangeiftokenOutputval' in line:
+                        hit_fields['Input.token_output'] = line.replace('tokenOutputonchangeiftokenOutputval', '').split(" ")[0]
 
-                            row = {}
-                            hit_id = item['HITId']
-                            available_records = hit_df.loc[hit_df['HITId'] == hit_id]
+                for assignment_page in assignment_pages.paginate(HITId=hit_id, AssignmentStatuses=['Approved']):
+                    for assignment in assignment_page['Assignments']:
+                        assignment_id = assignment['AssignmentId']
+                        if assignment_id in seen_assignment_ids:
+                            continue
+                        seen_assignment_ids.add(assignment_id)
+                        row = {**hit_fields, **{key: value for key, value in assignment.items() if key != 'Answer'}}
+                        if assignment.get('Answer'):
+                            answer = Xml.fromstring(assignment['Answer']).find('{*}Answer')
+                            if answer is not None:
+                                row[f"Answer.{answer.findtext('{*}QuestionIdentifier')}"] = answer.findtext('{*}FreeText')
+                        rows.append(row)
 
-                            status.update(f"HIT Id: {hit_id}, Available Records: {len(available_records)}, Total: {hit_counter}")
+    missing_mturk_batches = mturk_batches - found_mturk_batches
+    if missing_mturk_batches:
+        message = f"MTurk HITs not found for batches {', '.join(sorted(missing_mturk_batches))} in task {task_name}"
+        if (models_dir / df_mturk_data_path.name).is_file():
+            raise RuntimeError(f"{message}. The saved results have been preserved.")
+        console.print(f"[yellow]{message}[/yellow]")
 
-                            if len(available_records) <= 0:
-
-                                hit_status = mturk.get_hit(HITId=hit_id)['HIT']
-                                token_input = None
-                                token_output = None
-                                question_parsed = Xml.fromstring(hit_status['Question'])
-                                for child in question_parsed:
-                                    for string_splitted in child.text.split("\n"):
-                                        string_sanitized = sanitize_string(string_splitted)
-                                        if len(string_sanitized) > 0:
-                                            if 'tokenInputtext' in string_sanitized:
-                                                token_input = string_sanitized.replace('tokenInputtext', '')
-                                            if 'tokenOutputonchangeiftokenOutputval' in string_sanitized:
-                                                token_output = string_sanitized.replace('tokenOutputonchangeiftokenOutputval', '').split(" ")[0]
-                                hit_status[f"Input.token_input"] = token_input
-                                hit_status[f"Input.token_output"] = token_output
-                                hit_status.pop('Question')
-                                hit_status.pop('QualificationRequirements')
-
-                                for hit_status_attribute, hit_status_value in hit_status.items():
-                                    row[hit_status_attribute] = hit_status_value
-
-                                hit_assignments = mturk.list_assignments_for_hit(HITId=hit_id, AssignmentStatuses=['Approved'])
-                                for hit_assignment in hit_assignments['Assignments']:
-
-                                    answer_parsed = Xml.fromstring(hit_assignment['Answer'])[0]
-                                    tag_title = None
-                                    tag_value = None
-                                    for child in answer_parsed:
-                                        if 'QuestionIdentifier' in child.tag:
-                                            tag_title = child.text
-                                        if 'FreeText' in child.tag:
-                                            tag_value = child.text
-                                    hit_assignment[f"Answer.{tag_title}"] = tag_value
-                                    hit_assignment.pop('Answer')
-
-                                    for hit_assignment_attribute, hit_assignment_value in hit_assignment.items():
-                                        row[hit_assignment_attribute] = hit_assignment_value
-
-                                    hit_df = pd.concat([hit_df, pd.DataFrame([row])], ignore_index=True)
-
-                            hit_counter = hit_counter + 1
-
-                        token_counter += 1
-                        hit_df.to_csv(df_mturk_data_path, index=False)
-                    except KeyError:
-                        console.print(f"Found tokens: {token_counter}, HITs: {hit_counter}")
-                        break
-            else:
-                hit_df = pd.read_csv(df_mturk_data_path)
-
-        console.print(f"MTurk HITs data available at path: [cyan on white]{df_mturk_data_path}")
-
-    except ClientError as error:
-        console.print(f"MTurk HITs data not available.")
-        handle_aws_error(error.response)
+    if rows:
+        hit_df = pd.concat([hit_df, pd.DataFrame(rows)], ignore_index=True)
+    hit_df.to_csv(df_mturk_data_path, index=False)
+    console.print(f"MTurk HITs data serialized at path: [cyan on white]{models_dir / df_mturk_data_path.name}")
 
 if 'prolific' in platforms:
 
@@ -4242,7 +4240,7 @@ for staged_resource in export_resources_dir.iterdir():
 # Remove old result files that have no rows in this selection.
 result_csv_paths = (
     df_acl_path, df_ip_path, df_uag_path, df_docs_path, df_log_path, df_quest_path,
-    df_comm_path, df_data_path, df_notes_path, df_dim_path, df_url_path, df_crawl_path,
+    df_comm_path, df_data_path, df_notes_path, df_dim_path, df_url_path, df_crawl_path, df_mturk_data_path,
 )
 result_files = {Path(path) for path in result_csv_paths}
 result_files.add(export_models_dir / 'Logs-Partial.zip')
