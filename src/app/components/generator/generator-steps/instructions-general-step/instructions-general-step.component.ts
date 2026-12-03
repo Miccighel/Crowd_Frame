@@ -4,9 +4,9 @@ import {UntypedFormArray, UntypedFormBuilder, UntypedFormGroup, Validators} from
 /* Services */
 import {ConfigService} from "../../../../services/config.service";
 import {S3Service} from "../../../../services/aws/s3.service";
-import {LocalStorageService} from "../../../../services/localStorage.service";
+import {LocalStorageService} from "../../../../services/local-storage.service";
 /* Models */
-import {BaseInstruction} from "../../../../models/skeleton/instructions/baseInstruction";
+import {BaseInstruction} from "../../../../models/skeleton/instructions/base-instruction";
 
 @Component({
     selector: 'app-instructions-step',

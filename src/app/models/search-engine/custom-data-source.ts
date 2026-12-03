@@ -1,7 +1,7 @@
 import { CollectionViewer, DataSource } from '@angular/cdk/collections';
 import { BehaviorSubject, Observable, of } from 'rxjs';
 import { catchError, finalize } from 'rxjs/operators';
-import {BaseResponse} from "./baseResponse";
+import {BaseResponse} from "./base-response";
 
 // Assume that your custom data source interacts with an API to fetch data.
 // Modify the fetchData method according to your API structure.

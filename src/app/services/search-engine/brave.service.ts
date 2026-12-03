@@ -5,8 +5,8 @@ import { Observable } from "rxjs";
 import {
     BraveWebSearchResponse,
     BraveSearchResult
-} from "../../models/searchEngine/braveWebSearchResponse";
-import { BaseResponse } from "../../models/searchEngine/baseResponse";
+} from "../../models/search-engine/brave-web-search-response";
+import { BaseResponse } from "../../models/search-engine/base-response";
 
 @Injectable({
     providedIn: "root"

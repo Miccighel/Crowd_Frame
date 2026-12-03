@@ -2,7 +2,7 @@
 import {ChangeDetectionStrategy, Component, Input, OnInit} from '@angular/core';
 
 /* Models */
-import {BaseInstruction} from '../../../models/skeleton/instructions/baseInstruction';
+import {BaseInstruction} from '../../../models/skeleton/instructions/base-instruction';
 
 /* Instruction-like shape accepted by this component (extends project base) */
 type InstructionLike = BaseInstruction & {

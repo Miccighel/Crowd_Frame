@@ -5,7 +5,7 @@ import {doHighlight, TextHighlighter} from "@funktechno/texthighlighter/lib";
 /* Models */
 import {Task} from "../../../../../models/skeleton/task";
 import {Note} from "../../../../../models/skeleton/annotators/notes";
-import {NoteStandard} from "../../../../../models/skeleton/annotators/notesStandard";
+import {NoteStandard} from "../../../../../models/skeleton/annotators/notes-standard";
 /* Services */
 import {SectionService} from "../../../../../services/section.service";
 import {DeviceDetectorService} from "ngx-device-detector";

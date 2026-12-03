@@ -61,7 +61,7 @@ import {DocumentVideoComponent} from './components/skeleton/document/elements/el
 
 import {ButtonDirective, SearchEngineBodyDirective, InputDirective, RadioDirective, SkeletonDirective} from './components/skeleton/skeleton.directive';
 
-import {TruncatePipe} from './pipes/truncatePipe';
+import {TruncatePipe} from './pipes/truncate.pipe';
 import {SafePipe} from './pipes/safe.pipe';
 import {FilterPipe} from './pipes/filter.pipe';
 
@@ -71,7 +71,7 @@ import {QuestionItemComponent} from './components/generator/generator-steps/ques
 import {JustificationFieldComponent} from "./components/skeleton/document/dimension/justification-field/justification-field.component";
 
 import {SectionService} from './services/section.service';
-import {ActionLogger} from './services/userActionLogger.service';
+import {ActionLogger} from './services/action-logger.service';
 import {WorkerAuthService} from './services/aws/worker-auth.service';
 
 function initActionLogger(actionLogger: ActionLogger): () => Observable<any> {

@@ -77,7 +77,7 @@ import {
 
 /* Services */
 import {ConfigService} from "../../../../services/config.service";
-import {LocalStorageService} from "../../../../services/localStorage.service";
+import {LocalStorageService} from "../../../../services/local-storage.service";
 import {S3Service} from "../../../../services/aws/s3.service";
 
 /* Models */

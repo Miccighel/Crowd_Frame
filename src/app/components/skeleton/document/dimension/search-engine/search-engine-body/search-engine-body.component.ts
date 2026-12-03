@@ -30,24 +30,24 @@ import {
     DisplayModality,
     PreRetrievedResultsSettings,
     SearchEngineSettings
-} from "../../../../../../models/searchEngine/searchEngineSettings";
-import {CustomDataSource} from "../../../../../../models/searchEngine/customDataSource";
-import {BaseResponse} from "../../../../../../models/searchEngine/baseResponse";
-import {DataRecord} from "../../../../../../models/skeleton/dataRecord";
+} from "../../../../../../models/search-engine/search-engine-settings";
+import {CustomDataSource} from "../../../../../../models/search-engine/custom-data-source";
+import {BaseResponse} from "../../../../../../models/search-engine/base-response";
+import {DataRecord} from "../../../../../../models/skeleton/data-record";
 import {Dimension} from "app/models/skeleton/dimension";
-import {PubmedSearchResponse} from "../../../../../../models/searchEngine/pubmedSearchResponse";
-import {FakeSearchResponse} from "../../../../../../models/searchEngine/fakeSearchResponse";
-import {BraveWebSearchResponse} from "../../../../../../models/searchEngine/braveWebSearchResponse";
-import {GoogleWebSearchResponse} from "../../../../../../models/searchEngine/googleWebSearchResponse";
-import {BraveService} from "../../../../../../services/searchEngine/brave.service";
-import {GoogleService} from "../../../../../../services/searchEngine/google.service";
-import {PreRetrievedResult} from "../../../../../../models/searchEngine/preRetrievedResult";
+import {PubmedSearchResponse} from "../../../../../../models/search-engine/pubmed-search-response";
+import {FakeSearchResponse} from "../../../../../../models/search-engine/fake-search-response";
+import {BraveWebSearchResponse} from "../../../../../../models/search-engine/brave-web-search-response";
+import {GoogleWebSearchResponse} from "../../../../../../models/search-engine/google-web-search-response";
+import {BraveService} from "../../../../../../services/search-engine/brave.service";
+import {GoogleService} from "../../../../../../services/search-engine/google.service";
+import {PreRetrievedResult} from "../../../../../../models/search-engine/pre-retrieved-result";
 import {SectionService} from "../../../../../../services/section.service";
 import {ConfigService} from "../../../../../../services/config.service";
 import {CookieService} from "ngx-cookie-service";
 import {S3Service} from "../../../../../../services/aws/s3.service";
-import {PubmedService} from "../../../../../../services/searchEngine/pudmed.service";
-import {FakerService} from "../../../../../../services/searchEngine/faker.service";
+import {PubmedService} from "../../../../../../services/search-engine/pubmed.service";
+import {FakerService} from "../../../../../../services/search-engine/faker.service";
 
 @Component({
     selector: "app-search-engine-body",

@@ -8,9 +8,9 @@ import {
 } from "@angular/forms";
 /* Services */
 import { ConfigService } from "../../../../services/config.service";
-import { LocalStorageService } from "../../../../services/localStorage.service";
+import { LocalStorageService } from "../../../../services/local-storage.service";
 /* Models */
-import { SearchEngineSettings } from "../../../../models/searchEngine/searchEngineSettings";
+import { SearchEngineSettings } from "../../../../models/search-engine/search-engine-settings";
 import { S3Service } from "../../../../services/aws/s3.service";
 
 interface SourceType {

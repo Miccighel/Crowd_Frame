@@ -2,9 +2,9 @@ import {HttpClient} from '@angular/common/http';
 import {HttpHeaders} from '@angular/common/http';
 import {Injectable} from '@angular/core';
 import {Observable} from 'rxjs';
-import {HitResponse} from '../models/solver/hitResponse';
-import {HitRequest} from '../models/solver/hitRequest';
-import {HitSolution} from '../models/solver/hitSolution';
+import {HitResponse} from '../models/solver/hit-response';
+import {HitRequest} from '../models/solver/hit-request';
+import {HitSolution} from '../models/solver/hit-solution';
 
 @Injectable({
     providedIn: 'root'

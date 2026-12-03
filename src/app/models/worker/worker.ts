@@ -1,4 +1,4 @@
-import {WorkerSettings} from "./workerSettings";
+import {WorkerSettings} from "./worker-settings";
 
 export class Worker {
 

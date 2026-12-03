@@ -3,14 +3,14 @@ import {ChangeDetectorRef, Component, EventEmitter, OnInit, Output, ChangeDetect
 import {UntypedFormArray, UntypedFormBuilder, UntypedFormGroup, Validators} from "@angular/forms";
 /* Services */
 import {ConfigService} from "../../../../services/config.service";
-import {LocalStorageService} from "../../../../services/localStorage.service";
+import {LocalStorageService} from "../../../../services/local-storage.service";
 import {NgxUiLoaderService} from "ngx-ui-loader";
 import {UtilsService} from "../../../../services/utils.service";
-import {HitsSolverService} from "../../../../services/hitsSolver.service";
+import {HitsSolverService} from "../../../../services/hits-solver.service";
 import {ReadFile, ReadMode} from "ngx-file-helpers";
 /* Models */
 import {Hit} from "../../../../models/skeleton/hit";
-import {AttributeMain, DocumentCategory, TaskSettings} from "../../../../models/skeleton/taskSettings";
+import {AttributeMain, DocumentCategory, TaskSettings} from "../../../../models/skeleton/task-settings";
 import {S3Service} from "../../../../services/aws/s3.service";
 
 interface AnnotatorType {

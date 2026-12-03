@@ -18,7 +18,7 @@ import {MatStepper} from '@angular/material/stepper';
 /* Services */
 import {S3Service, S3Config} from '../../services/aws/s3.service';
 import {ConfigService} from '../../services/config.service';
-import {LocalStorageService} from '../../services/localStorage.service';
+import {LocalStorageService} from '../../services/local-storage.service';
 
 /* Models */
 import {AngularEditorConfig} from '@kolkov/angular-editor';

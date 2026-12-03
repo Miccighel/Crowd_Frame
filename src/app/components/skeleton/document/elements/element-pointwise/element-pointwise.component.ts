@@ -17,7 +17,7 @@ import {DeviceDetectorService} from 'ngx-device-detector';
 
 /* Models */
 import {Task} from '../../../../../models/skeleton/task';
-import {AttributeMain, AttributePost} from '../../../../../models/skeleton/taskSettings';
+import {AttributeMain, AttributePost} from '../../../../../models/skeleton/task-settings';
 import {Worker} from '../../../../../models/worker/worker';
 
 @Component({

@@ -25,7 +25,7 @@ import {Task} from '../../../../models/skeleton/task';
 import {Dimension, ScaleCategorical, ScaleInterval, ScaleMagnitude} from '../../../../models/skeleton/dimension';
 /* Components */
 import {Worker} from '../../../../models/worker/worker';
-import {DataRecord} from '../../../../models/skeleton/dataRecord';
+import {DataRecord} from '../../../../models/skeleton/data-record';
 
 @Component({
     selector: 'app-dimension',

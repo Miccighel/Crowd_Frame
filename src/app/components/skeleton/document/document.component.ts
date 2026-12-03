@@ -32,7 +32,7 @@ import {CountdownComponent, CountdownConfig} from 'ngx-countdown';
 /* Services */
 import {SectionService} from '../../../services/section.service';
 import {UtilsService} from '../../../services/utils.service';
-import {DynamoDBService} from '../../../services/aws/dynamoDB.service';
+import {DynamoDBService} from '../../../services/aws/dynamodb.service';
 import {WorkerParticipationService} from '../../../services/aws/worker-participation.service';
 import {ConfigService} from '../../../services/config.service';
 

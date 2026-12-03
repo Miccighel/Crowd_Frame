@@ -21,8 +21,8 @@ import {
 import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
 
 import {Task} from '../../models/skeleton/task';
-import {TaskSettings} from '../../models/skeleton/taskSettings';
-import {SearchEngineSettings} from '../../models/searchEngine/searchEngineSettings';
+import {TaskSettings} from '../../models/skeleton/task-settings';
+import {SearchEngineSettings} from '../../models/search-engine/search-engine-settings';
 import {SectionService} from '../../services/section.service';
 import {ConfigService} from '../../services/config.service';
 import {S3Service} from '../../services/aws/s3.service';

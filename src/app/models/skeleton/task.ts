@@ -1,20 +1,20 @@
 /* Settings */
-import {TaskSettings} from "./taskSettings";
+import {TaskSettings} from "./task-settings";
 /* Models */
 import {Hit} from "./hit";
-import {DataRecord} from "./dataRecord";
-import {BaseInstruction} from "./instructions/baseInstruction";
-import {EvaluationInstruction} from "./instructions/evaluationInstruction";
+import {DataRecord} from "./data-record";
+import {BaseInstruction} from "./instructions/base-instruction";
+import {EvaluationInstruction} from "./instructions/evaluation-instruction";
 import {Document} from "../../../../data/build/skeleton/document";
 import {Questionnaire} from "./questionnaires/questionnaire";
 import {Dimension, ScaleInterval, ScaleMagnitude} from "./dimension";
 /* Annotator */
 import {Note} from "./annotators/notes";
-import {NoteStandard} from "./annotators/notesStandard";
-import {NoteLaws} from "./annotators/notesLaws";
+import {NoteStandard} from "./annotators/notes-standard";
+import {NoteLaws} from "./annotators/notes-laws";
 /* Search Engine */
-import {PreRetrievedResultsSettings, SearchEngineSettings} from "../searchEngine/searchEngineSettings";
-import {PreRetrievedResult} from "../searchEngine/preRetrievedResult";
+import {PreRetrievedResultsSettings, SearchEngineSettings} from "../search-engine/search-engine-settings";
+import {PreRetrievedResult} from "../search-engine/pre-retrieved-result";
 
 export class Task {
 

@@ -10,7 +10,7 @@ import {
 /* Material */
 import {MatDialog} from '@angular/material/dialog';
 /* Models */
-import {BaseInstruction} from '../../../models/skeleton/instructions/baseInstruction';
+import {BaseInstruction} from '../../../models/skeleton/instructions/base-instruction';
 import {Task} from '../../../models/skeleton/task';
 import {Worker} from '../../../models/worker/worker';
 /* Services */

@@ -26,7 +26,7 @@ import {
 
 /* Services ---------------------------------------------------------------- */
 import {SectionService} from '../../../services/section.service';
-import {LocalStorageService} from '../../../services/localStorage.service';
+import {LocalStorageService} from '../../../services/local-storage.service';
 
 /* Models ------------------------------------------------------------------ */
 import {
@@ -41,7 +41,7 @@ import {
 import {Question} from '../../../models/skeleton/questionnaires/question';
 import {Task} from '../../../models/skeleton/task';
 import {Worker} from '../../../models/worker/worker';
-import {DataRecord} from '../../../models/skeleton/dataRecord';
+import {DataRecord} from '../../../models/skeleton/data-record';
 
 /* Material ---------------------------------------------------------------- */
 import {MatStepper} from '@angular/material/stepper';

@@ -4,7 +4,7 @@ import {Subject} from 'rxjs';
 import {Title} from '@angular/platform-browser';
 
 import {Task} from '../../../../../../models/skeleton/task';
-import {PreRetrievedResult} from '../../../../../../models/searchEngine/preRetrievedResult';
+import {PreRetrievedResult} from '../../../../../../models/search-engine/pre-retrieved-result';
 import {SectionService} from '../../../../../../services/section.service';
 import {NgxUiLoaderService} from "ngx-ui-loader";
 

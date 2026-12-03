@@ -21,7 +21,7 @@ import {WorkerChecksStepComponent} from "../worker-checks-step/worker-checks-ste
 
 import {S3Service} from 'app/services/aws/s3.service';
 import {ConfigService} from "../../../../services/config.service";
-import {LocalStorageService} from "../../../../services/localStorage.service";
+import {LocalStorageService} from "../../../../services/local-storage.service";
 
 type PreviewKey =
     | 'questionnaires'

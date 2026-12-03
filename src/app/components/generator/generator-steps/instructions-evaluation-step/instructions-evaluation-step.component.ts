@@ -4,10 +4,10 @@ import {UntypedFormArray, UntypedFormBuilder, UntypedFormGroup} from "@angular/f
 /* Services */
 import {ConfigService} from "../../../../services/config.service";
 import {S3Service} from "../../../../services/aws/s3.service";
-import {LocalStorageService} from "../../../../services/localStorage.service";
+import {LocalStorageService} from "../../../../services/local-storage.service";
 /* Models */
-import {BaseInstruction} from "../../../../models/skeleton/instructions/baseInstruction";
-import {EvaluationInstruction} from "../../../../models/skeleton/instructions/evaluationInstruction";
+import {BaseInstruction} from "../../../../models/skeleton/instructions/base-instruction";
+import {EvaluationInstruction} from "../../../../models/skeleton/instructions/evaluation-instruction";
 
 @Component({
     selector: 'app-instructions-evaluation-step',

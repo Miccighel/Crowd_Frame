@@ -1,10 +1,10 @@
 /* Core */
 import {ChangeDetectionStrategy, ChangeDetectorRef, Component, Input} from '@angular/core';
 /* Models */
-import {NoteLaws} from '../../../../../models/skeleton/annotators/notesLaws';
+import {NoteLaws} from '../../../../../models/skeleton/annotators/notes-laws';
 import {Note} from '../../../../../models/skeleton/annotators/notes';
 import {Task} from '../../../../../models/skeleton/task';
-import {NoteStandard} from '../../../../../models/skeleton/annotators/notesStandard';
+import {NoteStandard} from '../../../../../models/skeleton/annotators/notes-standard';
 /* Services */
 import {DeviceDetectorService} from 'ngx-device-detector';
 import {SectionService} from '../../../../../services/section.service';

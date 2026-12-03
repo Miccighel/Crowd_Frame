@@ -1,4 +1,4 @@
-import {Annotator} from "../taskSettings";
+import {Annotator} from "../task-settings";
 
 export abstract class Note {
 

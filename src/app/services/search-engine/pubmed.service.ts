@@ -7,11 +7,11 @@ import { HttpClient } from "@angular/common/http";
 
 import {
     PubmedSearchResponse
-} from "../../models/searchEngine/pubmedSearchResponse";
+} from "../../models/search-engine/pubmed-search-response";
 import {
     PubmedSummaryResponse
-} from "../../models/searchEngine/pubmedSummaryResponse";
-import { BaseResponse } from "../../models/searchEngine/baseResponse";
+} from "../../models/search-engine/pubmed-summary-response";
+import { BaseResponse } from "../../models/search-engine/base-response";
 
 @Injectable({
     providedIn: "root"

@@ -39,7 +39,7 @@ import {NgxUiLoaderService} from 'ngx-ui-loader';
 /* App services */
 import {ConfigService} from '../../services/config.service';
 import {S3Service, S3Config} from '../../services/aws/s3.service';
-import {DynamoDBService} from '../../services/aws/dynamoDB.service';
+import {DynamoDBService} from '../../services/aws/dynamodb.service';
 import {AdminAuthService} from '../../services/aws/admin-auth.service';
 import {firstValueFrom, Subscription} from 'rxjs';
 

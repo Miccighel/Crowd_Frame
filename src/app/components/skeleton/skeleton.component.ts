@@ -28,20 +28,20 @@ import {catchError, tap, takeUntil} from "rxjs/operators";
 import {ConfigService} from "../../services/config.service";
 import {S3Service} from "../../services/aws/s3.service";
 import {DeviceDetectorService} from "ngx-device-detector";
-import {ActionLogger} from "../../services/userActionLogger.service";
+import {ActionLogger} from "../../services/action-logger.service";
 import {SectionService} from "../../services/section.service";
 import {StatusCodes} from "../../services/section.service";
-import {DynamoDBService} from "../../services/aws/dynamoDB.service";
+import {DynamoDBService} from "../../services/aws/dynamodb.service";
 import {ParticipationError, WorkerParticipation, WorkerParticipationService} from "../../services/aws/worker-participation.service";
 import {UtilsService} from "../../services/utils.service";
 import {DebugService} from "../../services/debug.service";
-import {LocalStorageService} from "../../services/localStorage.service";
+import {LocalStorageService} from "../../services/local-storage.service";
 import {NgxUiLoaderService} from "ngx-ui-loader";
 
 /* Models */
 import {Task} from "../../models/skeleton/task";
 import {Worker} from "../../models/worker/worker";
-import {WorkerSettings} from "../../models/worker/workerSettings";
+import {WorkerSettings} from "../../models/worker/worker-settings";
 import {Hit} from "../../models/skeleton/hit";
 import {GoldChecker} from "../../../../data/build/skeleton/goldChecker";
 

@@ -3,7 +3,7 @@
  * Each field of such dimensions must be mapped to an attribute of this class and set up in the constructor as it is shown.
  */
 
-import {BaseInstruction} from "./instructions/baseInstruction";
+import {BaseInstruction} from "./instructions/base-instruction";
 
 export class Dimension {
 

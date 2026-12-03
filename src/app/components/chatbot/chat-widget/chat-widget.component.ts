@@ -12,7 +12,7 @@ import {
 import {fadeIn} from "../animations";
 import {NgxUiLoaderService} from "ngx-ui-loader";
 import {S3Service} from "../../../services/aws/s3.service";
-import {DynamoDBService} from "../../../services/aws/dynamoDB.service";
+import {DynamoDBService} from "../../../services/aws/dynamodb.service";
 import {SectionService, StatusCodes} from "../../../services/section.service";
 import {ConfigService} from "../../../services/config.service";
 /* Models */

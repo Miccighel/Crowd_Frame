@@ -1,4 +1,4 @@
-import {BaseInstruction} from "./baseInstruction";
+import {BaseInstruction} from "./base-instruction";
 export class EvaluationInstruction {
 
     instructions: Array<BaseInstruction>

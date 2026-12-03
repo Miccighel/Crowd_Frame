@@ -1,4 +1,4 @@
-import {PreRetrievedResult} from "./preRetrievedResult";
+import {PreRetrievedResult} from "./pre-retrieved-result";
 
 export class SearchEngineSettings {
 

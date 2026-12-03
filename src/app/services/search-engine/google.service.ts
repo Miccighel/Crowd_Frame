@@ -7,8 +7,8 @@ import {Observable} from "rxjs";
 import {
     GoogleWebSearchResponse,
     GoogleSearchItem
-} from "../../models/searchEngine/googleWebSearchResponse";
-import {BaseResponse} from "../../models/searchEngine/baseResponse";
+} from "../../models/search-engine/google-web-search-response";
+import {BaseResponse} from "../../models/search-engine/base-response";
 
 @Injectable({
     providedIn: "root"

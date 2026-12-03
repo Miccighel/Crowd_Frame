@@ -18,12 +18,12 @@ import {MatChipInputEvent} from '@angular/material/chips';
 import {COMMA, ENTER, SPACE} from '@angular/cdk/keycodes';
 
 /* Services */
-import {LocalStorageService} from '../../../../services/localStorage.service';
+import {LocalStorageService} from '../../../../services/local-storage.service';
 import {ConfigService} from '../../../../services/config.service';
 import {S3Service} from '../../../../services/aws/s3.service';
 
 /* Models */
-import {WorkerSettings} from '../../../../models/worker/workerSettings';
+import {WorkerSettings} from '../../../../models/worker/worker-settings';
 
 /* Single-select batch mode */
 type BatchMode = 'none' | 'blacklist' | 'whitelist';
