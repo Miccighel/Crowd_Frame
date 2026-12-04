@@ -7,25 +7,25 @@
                 <mat-card-title class="red-title main-title"><span i18n>Connection Issue</span></mat-card-title>
             }
             @case ('TASK_SUCCESSFUL') {
-                <mat-card-title class="green-title main-title"><span i18n>Submission Successful</span></mat-card-title>
+                <mat-card-title class="green-title main-title"><span i18n>Responses received</span></mat-card-title>
             }
             @case ('TASK_ALREADY_COMPLETED') {
-                <mat-card-title class="green-title main-title"><span i18n>Submission Already Completed</span></mat-card-title>
+                <mat-card-title class="green-title main-title"><span i18n>You already completed this task</span></mat-card-title>
             }
             @case ('TASK_FAILED_WITH_TRIES') {
-                <mat-card-title class="red-title main-title"><span i18n>Submission Failed</span></mat-card-title>
+                <mat-card-title class="red-title main-title"><span i18n>Quality checks not passed</span></mat-card-title>
             }
             @case ('TASK_FAILED_NO_TRIES') {
-                <mat-card-title class="red-title main-title"><span i18n>Submission Failed</span></mat-card-title>
+                <mat-card-title class="red-title main-title"><span i18n>No attempts left</span></mat-card-title>
             }
             @case ('TASK_OVERBOOKING') {
-                <mat-card-title class="yellow-title main-title"><span i18n>Task Overbooked</span></mat-card-title>
+                <mat-card-title class="yellow-title main-title"><span i18n>All slots are currently assigned</span></mat-card-title>
             }
             @case ('TASK_TIME_EXPIRED') {
                 <mat-card-title class="red-title main-title"><span i18n>Time Expired</span></mat-card-title>
             }
             @case ('TASK_COMPLETED_BY_OTHERS') {
-                <mat-card-title class="yellow-title main-title"><span i18n>Task Completed</span></mat-card-title>
+                <mat-card-title class="yellow-title main-title"><span i18n>All assignments are complete</span></mat-card-title>
             }
             @case ('WORKER_RETURNING_BLOCK') {
                 <mat-card-title class="red-title main-title"><span i18n>Blocked</span></mat-card-title>
@@ -76,9 +76,7 @@
                 }
                 @case ('TASK_FAILED_WITH_TRIES') {
                     <p>
-                        <span i18n>Your responses did not pass one or more quality checks. You still have </span>
-                        <strong>{{ triesLeft }}</strong>
-                        <span i18n> attempt(s) available. Reset the task to try again.</span>
+                        <span i18n="@@workerRetryAvailable">Your responses did not pass one or more quality checks. Attempts remaining: <strong>{{ triesLeft }}</strong>.</span>
                     </p>
                 }
                 @case ('TASK_FAILED_NO_TRIES') {
@@ -153,7 +151,7 @@
             <textarea
                 matInput
                 [attr.disabled]="commentSent"
-                placeholder="Your comment here"
+                placeholder="Your comment here" i18n-placeholder="@@workerCommentPlaceholder"
                 formControlName="comment"
                 rows="5"
             ></textarea>
@@ -202,25 +200,25 @@
                 @case ('toloka') {
                     <mat-card-content class="description">
                         <p><span i18n>Copy the tokens below and paste them on the platform to complete your work.</span></p>
-                        <h1><span i18n>Token Input:</span> {{ tokenInput }}</h1>
-                        <h1><span i18n>Token Output:</span> {{ tokenOutput }}</h1>
+                        <h1><span i18n>Input token:</span> {{ tokenInput }}</h1>
+                        <h1><span i18n>Output token:</span> {{ tokenOutput }}</h1>
                     </mat-card-content>
                 }
                 @case ('prolific') {
                     <mat-card-content class="description">
-                        <p><span i18n>Use the button below to be redirected to Prolific and complete your submission.</span></p>
+                        <p><span i18n>Continue to Prolific to complete your submission.</span></p>
                     </mat-card-content>
                     <div class="completion-div">
                         <button mat-flat-button color="primary" class="button-completion" (click)="completeTask()">
-                            <span i18n>Complete</span>
+                            <span i18n>Continue to Prolific</span>
                         </button>
                     </div>
                 }
                 @default {
                     <mat-card-content class="description">
                         <p><span i18n>This task was not published on a platform. Please copy and keep your tokens.</span></p>
-                        <h1><span i18n>Token Input:</span> {{ tokenInput }}</h1>
-                        <h1><span i18n>Token Output:</span> {{ tokenOutput }}</h1>
+                        <h1><span i18n>Input token:</span> {{ tokenInput }}</h1>
+                        <h1><span i18n>Output token:</span> {{ tokenOutput }}</h1>
                     </mat-card-content>
                 }
             }
@@ -230,10 +228,10 @@
     <!-- TASK RESET -->
     @if (statusKey == 'TASK_FAILED_WITH_TRIES') {
         <mat-card appearance="outlined">
-            <mat-card-title class="sub-title"><span i18n>Task Reset</span></mat-card-title>
+            <mat-card-title class="sub-title"><span i18n>New attempt</span></mat-card-title>
             <mat-divider [inset]="true"></mat-divider>
             <mat-card-content class="description">
-                <p><span i18n>Click the button to reset your current submission. Your previous inputs will be preserved.</span></p>
+                <p><span i18n>Select Start a new attempt to try again. Your previous answers will still be saved.</span></p>
             </mat-card-content>
 
             <!-- Centered action row -->
@@ -242,7 +240,7 @@
                     mat-flat-button
                     color="primary"
                     (click)="performReset.emit(true)">
-                    <span i18n>Reset</span>
+                    <span i18n>Start a new attempt</span>
                 </button>
             </mat-card-actions>
         </mat-card>

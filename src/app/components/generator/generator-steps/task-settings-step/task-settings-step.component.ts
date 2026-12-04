@@ -51,20 +51,20 @@ export class TaskSettingsStepComponent implements OnInit {
     formStep: UntypedFormGroup;
 
     annotatorTypes: AnnotatorType[] = [
-        {value: "options", viewValue: "Options"},
-        {value: "laws", viewValue: "Laws"}
+        {value: "options", viewValue: $localize`:@@generatorAnnotatorOptions:Options`},
+        {value: "laws", viewValue: $localize`:@@generatorAnnotatorLaws:Laws`}
     ];
     modalityTypes: ModalityType[] = [
-        {value: "pointwise", viewValue: "Pointwise"},
-        {value: "pairwise", viewValue: "Pairwise"}
+        {value: "pointwise", viewValue: $localize`:@@generatorAssessmentPointwise:Pointwise`},
+        {value: "pairwise", viewValue: $localize`:@@generatorAssessmentPairwise:Pairwise`}
     ];
     countdownBehavior: ModalityType[] = [
-        {value: "disable_forms", viewValue: "Disable Forms"},
-        {value: "hide_attributes", viewValue: "Hide Attributes"}
+        {value: "disable_forms", viewValue: $localize`:@@generatorCountdownDisableForms:Disable Forms`},
+        {value: "hide_attributes", viewValue: $localize`:@@generatorCountdownHideAttributes:Hide Attributes`}
     ];
     additionalTimeModalities: ModalityType[] = [
-        {value: "attribute", viewValue: "Attribute"},
-        {value: "position", viewValue: "Position"}
+        {value: "attribute", viewValue: $localize`:@@generatorCountdownByAttribute:Attribute`},
+        {value: "position", viewValue: $localize`:@@generatorCountdownByPosition:Position`}
     ];
 
     batchesTree: Array<JSON>;
@@ -558,7 +558,7 @@ export class TaskSettingsStepComponent implements OnInit {
             const source = docs === undefined ? JSON.parse(this.docsFile.content) : docs;
             this.docsParsed = this.HitsSolverService.validateDocuments(source);
         } catch (error) {
-            this.errorMessage = error instanceof SyntaxError ? "The document file is not valid JSON." : error.message;
+            this.errorMessage = error instanceof SyntaxError ? $localize`:@@solverInvalidJson:The document file is not valid JSON.` : error.message;
         }
         this.docsParsedString = JSON.stringify(this.docsParsed);
         this.docsDetected = this.docsParsed.length;
@@ -615,7 +615,7 @@ export class TaskSettingsStepComponent implements OnInit {
 
             if (this.docCategoriesFA.length == 0) {
                 this.docsDetected = 0;
-                this.errorMessage = "There's no category with a balanced number of documents.";
+                this.errorMessage = $localize`:@@solverNoBalancedCategory:There's no category with a balanced number of documents.`;
             }
         }
 
@@ -815,7 +815,7 @@ export class TaskSettingsStepComponent implements OnInit {
         }
         if ([min_docs_rep, workers_number, ...Object.values(selectedWorkerAssignment)]
             .some(value => !Number.isInteger(value) || value < 1)) {
-            this.solutionStatus = "Use positive whole numbers for document repetitions, the number of HITs, and category quotas.";
+            this.solutionStatus = $localize`:@@solverInvalidQuotas:Use positive whole numbers for document repetitions, the number of HITs, and category quotas.`;
             return;
         }
 
@@ -830,7 +830,7 @@ export class TaskSettingsStepComponent implements OnInit {
         );
 
         this.solverPending = true;
-        this.solutionStatus = "Waiting for the solver";
+        this.solutionStatus = $localize`:@@solverWaiting:Waiting for the solver`;
         this.ngxService.startBackground(this.solverLoaderId);
         this.solverRequest = this.HitsSolverService.solve(req).pipe(
             map(solution => this.HitsSolverService.createHits(solution, docs, req)),
@@ -843,16 +843,16 @@ export class TaskSettingsStepComponent implements OnInit {
             })
         ).subscribe({
             next: () => {
-                this.solutionStatus = "Solution from the solver has been received";
+                this.solutionStatus = $localize`:@@solverSolutionReceived:Solution from the solver has been received`;
             },
             error: error => {
                 if (error instanceof TimeoutError) {
-                    this.solutionStatus = "The solver did not finish in time.";
+                    this.solutionStatus = $localize`:@@solverTimeout:The solver did not finish in time.`;
                 } else if (error instanceof HttpErrorResponse) {
                     const reason = error.status === 422 ? (error.error?.additional_info ?? error.error?.reason) : undefined;
                     this.solutionStatus = typeof reason === "string"
                         ? reason
-                        : "The solver request failed. Check whether the solver is running.";
+                        : $localize`:@@solverRequestFailed:The solver request failed. Check whether the solver is running.`;
                 } else {
                     this.solutionStatus = error.message;
                 }

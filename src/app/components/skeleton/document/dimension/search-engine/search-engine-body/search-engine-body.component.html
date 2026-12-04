@@ -8,7 +8,7 @@
     }
     <div class="search-bar">
         <mat-form-field id="search-textarea" appearance="outline">
-            <mat-label><span i18n>Insert your query</span></mat-label>
+            <mat-label><span i18n>Enter a search query</span></mat-label>
             <input #searchInput matInput type="search" formControlName="query" (change)="this.saveQueryText(searchInput.value)"/>
         </mat-form-field>
         <button mat-flat-button color="primary"

@@ -15,7 +15,7 @@
                 <tr>
                     <td class="p-0">
                         <mat-form-field matLine class="width-100" appearance="fill">
-                            <mat-label><span i18n>Modality</span></mat-label>
+                            <mat-label><span i18n>Assessment mode</span></mat-label>
                             <mat-select matInput formControlName="modality" (selectionChange)="emitModality($event)">
                                 <!-- track by item instance (safe) -->
                                 @for (modalityType of modalityTypes; track modalityType) {
@@ -38,14 +38,14 @@
                 <tr>
                     <td class="p-0 pr-16px">
                         <mat-form-field matLine class="width-100" appearance="fill">
-                            <mat-label><span i18n>Allowed Tries</span></mat-label>
+                            <mat-label><span i18n>Maximum attempts</span></mat-label>
                             <input matInput type="number" min="0" formControlName="allowed_tries"/>
                             <app-error-message [formField]="formStep.get('allowed_tries')"></app-error-message>
                         </mat-form-field>
                     </td>
                     <td class="p-0">
                         <mat-form-field matLine class="width-100" appearance="fill">
-                            <mat-label><span i18n>Time Check Amount</span></mat-label>
+                            <mat-label><span i18n>Minimum time per step (seconds)</span></mat-label>
                             <input matInput type="number" min="0" formControlName="time_check_amount"/>
                             <app-error-message [formField]="formStep.get('time_check_amount')"></app-error-message>
                         </mat-form-field>
@@ -60,7 +60,7 @@
                 <tr>
                     <td class="p-0">
                         <mat-form-field matLine class="width-100" appearance="fill">
-                            <mat-label><span i18n>Time Assessment</span></mat-label>
+                            <mat-label><span i18n>Task time limit (hours)</span></mat-label>
                             <input matInput type="number" min="0" formControlName="time_assessment"/>
                             <app-error-message [formField]="formStep.get('time_assessment')"></app-error-message>
                         </mat-form-field>
@@ -72,7 +72,7 @@
 
             <!-- Logging -->
             <mat-slide-toggle color="primary" class="mt-16px mb-16px" formControlName="logger" (change)="updateLogger()">
-                <span i18n>Logger</span>
+                <span i18n>Enable event logging</span>
             </mat-slide-toggle>
 
             @if (formStep.get('logger').value) {
@@ -127,7 +127,7 @@
                                     (filePick)="selectDocsFile($event)"
                                     (readEnd)="updateDocsFile()"
                                     accept="application/json">
-                                <span i18n>Select documents file</span>
+                                <span i18n>Choose a document file</span>
                             </button>
 
                             @if (!this.docsFileName) {
@@ -167,7 +167,7 @@
                                     <mat-form-field matLine class="width-100"
                                                     [hideRequiredMarker]="this.documentsOptions().get('min_docs_repetitions').valid"
                                                     appearance="fill">
-                                        <mat-label><span i18n>Minimum documents repetitions in hits</span></mat-label>
+                                        <mat-label><span i18n>Minimum HITs per document</span></mat-label>
                                         <input matInput type="number" min="1" formControlName="min_docs_repetitions" [readonly]="solverPending" required placeholder="1"/>
                                     </mat-form-field>
                                 </td>
@@ -202,13 +202,13 @@
                                                     </mat-checkbox>
                                                 }
                                                 @if (!ctrl.get('balanced')?.value) {
-                                                    <span class="highlight-orange"><span i18n>Unbalanced attribute</span></span>
+                                                    <span class="highlight-orange"><span i18n>Unequal document counts across values</span></span>
                                                 }
                                             </td>
 
                                             <td class="p-0 center">
                                                 <mat-form-field class="width-100" appearance="fill">
-                                                    <mat-label><span i18n>Worker assignments</span></mat-label>
+                                                    <mat-label><span i18n>Documents per value per HIT</span></mat-label>
                                                     <input matInput type="number" placeholder="0" formControlName="worker_assignment" min="1"/>
                                                 </mat-form-field>
                                             </td>
@@ -227,7 +227,7 @@
                                         <button mat-flat-button color="primary" class="mb-16px indent"
                                                 (click)="this.checkCategoriesSelection()"
                                                 [disabled]="this.hitDimension != 0">
-                                            <span i18n>Check selection</span>
+                                            <span i18n>Validate category quotas</span>
                                         </button>
                                     </td>
                                     <td>
@@ -242,7 +242,7 @@
                                     <td>
                                         @if (this.hitDimension == -1) {
                                             <mat-error class="mb-8px indent">
-                                                <span i18n>Error in the worker assignment typed values. Please, review your selection.</span>
+                                                <span i18n>Check the category quotas. Each selected category must give the same total number of documents per HIT.</span>
                                             </mat-error>
                                         }
                                     </td>
@@ -257,7 +257,7 @@
                                     <mat-form-field matLine class="width-100"
                                                     [hideRequiredMarker]="this.documentsOptions().get('workers_number').valid"
                                                     appearance="fill">
-                                        <mat-label><span i18n>Workers number</span></mat-label>
+                                        <mat-label><span i18n>Number of HITs</span></mat-label>
                                         <input matInput type="number" min="1" formControlName="workers_number" [readonly]="solverPending" required placeholder="1"/>
                                     </mat-form-field>
                                 </td>
@@ -298,7 +298,7 @@
             <mat-divider [inset]="true"></mat-divider>
 
             <!-- Hits file -->
-            <h3 class="lighter"><span i18n>Hits & Attributes</span></h3>
+            <h3 class="lighter"><span i18n>HITs and document attributes</span></h3>
             <table class="width-100 mt-16px">
                 <tr>
                     <td>
@@ -307,7 +307,7 @@
                                 (filePick)="cancelSolverRequest(); hitsFile = $event"
                                 (readEnd)="updateHitsFile()"
                                 accept="application/json">
-                            <span i18n>Select Hits File</span>
+                            <span i18n>Choose a HIT file</span>
                         </button>
 
                         @if (!this.hitsFileName) {
@@ -319,7 +319,7 @@
                         @if (this.hitsDetected > 0) {
                             <code>
                                 <span i18n>Filename: </span>{{ this.hitsFileName }},
-                                <span i18n>Hits detected: </span>{{ this.hitsDetected }},
+                                <span i18n>HITs found: </span>{{ this.hitsDetected }},
                                 <span i18n>Filesize: </span>{{ this.hitsSize }} Kb
                             </code>
                         }
@@ -345,11 +345,12 @@
                         <h3>{{ this.hitsAttributes[valueIndex] }}</h3>
 
                         <mat-form-field class="width-100" appearance="fill">
-                            <input matInput type="text" placeholder="name_pretty" formControlName="name_pretty"/>
+                            <mat-label><span i18n>Display name</span></mat-label>
+                            <input matInput type="text" formControlName="name_pretty"/>
                         </mat-form-field>
 
                         <mat-checkbox color="primary" formControlName="show" (change)="updateHitAttribute(valueIndex)">
-                            <span i18n>Show</span>
+                            <span i18n>Show to participants</span>
                         </mat-checkbox>
 
                         <mat-checkbox color="primary" formControlName="annotate" (change)="updateHitAttribute(valueIndex)">
@@ -456,7 +457,7 @@
 
             @if (this.formStep.get('setCountdownTime')?.value) {
                 <mat-form-field matLine class="width-100" appearance="fill">
-                    <mat-label><span i18n>Time</span></mat-label>
+                    <mat-label><span i18n>Countdown duration (seconds)</span></mat-label>
                     <input matInput type="number" min="0" formControlName="countdown_time"/>
                     <app-error-message [formField]="formStep.get('countdown_time')"></app-error-message>
                 </mat-form-field>
@@ -464,7 +465,7 @@
 
             @if (this.formStep.get('setCountdownTime')?.value) {
                 <mat-form-field class="width-100" appearance="fill">
-                    <mat-label><span i18n>Behavior</span></mat-label>
+                    <mat-label><span i18n>When time runs out</span></mat-label>
                     <mat-select matInput formControlName="countdown_behavior" required>
                         @for (cb of countdownBehavior; track cb) {
                             <mat-option [value]="cb.value">
@@ -480,13 +481,13 @@
                 <mat-slide-toggle color="primary" class="mb-16px"
                                   formControlName="setAdditionalTimes"
                                   (change)="resetAdditionalTimes()">
-                    <span i18n>Additional Times</span>
+                    <span i18n>Extra time</span>
                 </mat-slide-toggle>
             }
 
             @if (this.formStep.get('setCountdownTime')?.value && this.formStep.get('setAdditionalTimes')?.value) {
                 <mat-form-field class="width-100" appearance="fill">
-                    <mat-label><span i18n>Modality</span></mat-label>
+                    <mat-label><span i18n>Add time by</span></mat-label>
                     <mat-select matInput formControlName="countdown_modality"
                                 (selectionChange)="updateCountdownModality()" required>
                         @for (atm of additionalTimeModalities; track atm) {

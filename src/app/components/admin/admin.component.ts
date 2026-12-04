@@ -203,7 +203,7 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
     ngOnInit(): void {
         this.authSubscription = this.auth.sessionEnded.subscribe(() => {
             this.clearWorkspace();
-            this.loginError = 'Your session has expired. Please sign in again.';
+            this.loginError = $localize`:@@adminLoginExpired:Your session has expired. Please sign in again.`;
             this.loginAttempted = true;
             this.cdr.markForCheck();
         });
@@ -264,7 +264,7 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
     }
 
     private showToast(message: string, durationMs: number): void {
-        this.snackbar.open(message, 'Dismiss', {duration: durationMs});
+        this.snackbar.open(message, $localize`:@@adminToastDismiss:Dismiss`, {duration: durationMs});
     }
 
     /* ───────────────────────────── Auth ──────────────────────────────────── */
@@ -273,7 +273,7 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
         if (this.loginPending || this.loginGranted) return;
         this.loginForm.patchValue({username, password});
         if (!this.loginForm.valid) {
-            this.showToast('Please, fill in all fields.', 4000);
+            this.showToast($localize`:@@adminLoginMissingFields:Please fill in all fields.`, 4000);
             return;
         }
 
@@ -285,14 +285,14 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
             if (this.destroyed) return;
             this.loginGranted = true;
             this.loginAttempted = true;
-            this.showToast(`Login successful. Welcome back, ${username}.`, 5000);
+            this.showToast($localize`:@@adminLoginSuccess:Login successful. Welcome back, ${username}:username:.`, 5000);
             this.activePanel = 'acl';
             this.reloadAcl();
         } catch (error: any) {
             this.loginAttempted = true;
             this.loginError = ['NotAuthorizedException', 'UserNotFoundException'].includes(error?.name)
-                ? 'Invalid credentials.'
-                : error?.message || 'Login unsuccessful. Please retry.';
+                ? $localize`:@@adminLoginInvalidCredentials:Invalid credentials.`
+                : error?.message || $localize`:@@adminLoginFailed:Login unsuccessful. Please retry.`;
         } finally {
             this.passwordControl.reset('');
             this.loginPending = false;
@@ -437,7 +437,7 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
 
         const identifier = String(this.dataTable.identifierCtrl.value || '').trim();
         if (!identifier) {
-            this.showToast('Insert identifier to query DATA.', 2500);
+            this.showToast('Enter a worker ID to load records.', 2500);
             return;
         }
 
@@ -482,7 +482,7 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
 
         const identifier = String(this.dataTable.identifierCtrl.value || '').trim();
         if (!identifier) {
-            this.showToast('Insert identifier to query DATA.', 2500);
+            this.showToast('Enter a worker ID to load records.', 2500);
             return;
         }
 

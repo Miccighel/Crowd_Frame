@@ -29,22 +29,22 @@
                                         <mat-icon aria-hidden="true">error_outline</mat-icon>
 
                                         @if (e['duplicateNames']) {
-                                            <span>Duplicate names: {{ e['duplicateNames'].join(', ') }}</span>
+                                            <span i18n>Duplicate names: {{ e['duplicateNames'].join(', ') }}</span>
                                         }
                                         @if (e['insufficientAnswers']) {
-                                            <span>MCQ/List need ≥2 answers: {{ e['insufficientAnswers'].join(', ') }}</span>
+                                            <span i18n>MCQ/List need ≥2 answers: {{ e['insufficientAnswers'].join(', ') }}</span>
                                         }
                                         @if (e['emptySections']) {
-                                            <span>Empty sections: {{ e['emptySections'].join(', ') }}</span>
+                                            <span i18n>Empty sections: {{ e['emptySections'].join(', ') }}</span>
                                         }
                                         @if (e['invalidRepeaters']) {
-                                            <span>Repeaters need times ≥1: {{ e['invalidRepeaters'].join(', ') }}</span>
+                                            <span i18n>Enter at least one repetition for: {{ e['invalidRepeaters'].join(', ') }}</span>
                                         }
                                         @if (e['invalidDependencies']) {
-                                            <span>Dependencies: {{ e['invalidDependencies'].length }} issue(s)</span>
+                                            <span i18n>Dependencies: {{ e['invalidDependencies'].length }} issue(s)</span>
                                         }
                                         @if (e['likertMapping'] || e['likertMappingUnique']) {
-                                            <span>Likert mapping needs unique labels/values (≥2)</span>
+                                            <span i18n>Likert mapping needs unique labels/values (≥2)</span>
                                         }
                                     </div>
                                 }
@@ -104,7 +104,7 @@
                                     <!-- Allow Back -->
                                     <div>
                                         <mat-slide-toggle color="primary" formControlName="allow_back">
-                                            <span i18n>Allow Back</span>
+                                            <span i18n>Allow going back</span>
                                         </mat-slide-toggle>
                                     </div>
                                 </div>

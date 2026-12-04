@@ -8,6 +8,7 @@ import docker
 import os
 import pandas as pd
 import subprocess
+import sys
 import datefinder
 import glob
 import random
@@ -80,7 +81,6 @@ folder_build_deploy_path = f"{DATA_DIR}/build/deploy/"
 folder_build_skeleton_path = f"{DATA_DIR}/build/skeleton/"
 
 folder_tasks_path = f"{DATA_DIR}/tasks/"
-folder_locales_path = f"{CORE_DIR}/src/locale/"
 
 filename_hits_config = "hits.json"
 filename_dimensions_config = "dimensions.json"
@@ -171,6 +171,10 @@ if platform == 'toloka':
 
 validate_administrator_settings(admin_user, admin_password, task_name, batch_name)
 validate_worker_settings(task_name, batch_name, table_acl_name, table_data_name)
+
+if language_code == 'it':
+    subprocess.run([sys.executable, str(CORE_DIR / 'scripts' / 'update_translations.py'), '--check'],
+                   cwd=CORE_DIR, check=True)
 
 console.rule(f"{step_index} - Configuration Policy")
 step_index = step_index + 1
@@ -3241,41 +3245,6 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
 
     node_env = _build_node_env(CORE_DIR)
     yarn_exe = _resolve_exe("yarn", node_env)
-    xlf_merge_exe = _resolve_exe("xlf-merge", node_env)
-
-    # ------------------------------------------------------------------
-    # i18n extraction + merge (run from CORE_DIR)
-    # ------------------------------------------------------------------
-
-    if language_code != "en-US":
-        locale_file_existing_path = f"{folder_locales_path}messages.{language_code}.xlf"
-        locale_file_existing_temp_path = f"{folder_locales_path}messages.{language_code}-old.xlf"
-
-        if os.path.exists(locale_file_existing_path):
-            status.update("Copying previous translations, please wait")
-            shutil.copy(locale_file_existing_path, locale_file_existing_temp_path)
-
-        _run_streamed(
-            [yarn_exe, "run", "translate"],
-            "Extracting i18n translations, please wait",
-            cwd=CORE_DIR,
-            env=node_env,
-        )
-
-        if os.path.exists(locale_file_existing_temp_path):
-            _run_streamed(
-                [
-                    xlf_merge_exe,
-                    "merge",
-                    locale_file_existing_temp_path,
-                    f"{folder_locales_path}messages.xlf",
-                    locale_file_existing_path,
-                ],
-                "Updating translation files, please wait",
-                cwd=CORE_DIR,
-                env=node_env,
-            )
-            os.remove(locale_file_existing_temp_path)
 
     # ------------------------------------------------------------------
     # Angular build (run from CORE_DIR)

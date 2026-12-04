@@ -46,7 +46,7 @@
                                        (event)="handleCountdown($event)">
                             </countdown>
                         </div>
-                        <div class="time-remaining">Time remaining</div>
+                        <div class="time-remaining" i18n>Time remaining</div>
                     </mat-card-content>
                     <mat-card-footer class="countdown-footer">
                         <mat-progress-bar #countdownProgressBar mode="determinate"></mat-progress-bar>
@@ -65,7 +65,7 @@
 
             @let assessmentLocked = task.isAssessmentLocked(documentIndex);
             @if (assessmentLocked) {
-                <p role="status">Time is up. You can continue if your answers are valid.</p>
+                <p role="status" i18n>Time is up. You can continue if your answers are valid.</p>
             }
 
             <!-- main annotation / dimension blocks -->

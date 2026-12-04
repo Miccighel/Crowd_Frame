@@ -15,7 +15,7 @@
                 <tr>
                     <td class="p-0">
                         <mat-form-field matLine class="width-100" appearance="fill">
-                            <mat-label><span i18n>Source</span></mat-label>
+                            <mat-label><span i18n>Search engine</span></mat-label>
                             <mat-select matInput formControlName="source">
                                 @for (sourceType of sourceTypes; track sourceType) {
                                     <mat-option [value]="sourceType.value">
@@ -39,7 +39,7 @@
                         class="mt-16px mb-16px indent"
                         (click)="addDomain()"
                     >
-                        <span i18n>Add Domain To Filter</span>
+                        <span i18n>Add domain filter</span>
                     </button>
 
                     @for (domain of domains().controls; track domain; let domainIndex = $index) {

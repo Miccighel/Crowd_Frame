@@ -48,25 +48,25 @@ export class HitsSolverService {
 
     validateDocuments(docs: unknown): JSON[] {
         if (!Array.isArray(docs) || docs.length === 0) {
-            throw new Error("The document file must contain a nonempty JSON array.");
+            throw new Error($localize`:@@solverDocumentArrayRequired:The document file must contain a nonempty JSON array.`);
         }
 
         const ids = new Set<string>();
         for (const [index, document] of docs.entries()) {
             const position = index + 1;
             if (!document || typeof document !== "object" || Array.isArray(document)) {
-                throw new Error(`Document ${position} must be a JSON object.`);
+                throw new Error($localize`:@@solverInvalidDocument:Document ${position}:position: must be a JSON object.`);
             }
             if (!Object.hasOwn(document, "id")) {
-                throw new Error(`Document ${position} is missing the id field.`);
+                throw new Error($localize`:@@solverDocumentMissingId:Document ${position}:position: is missing the id field.`);
             }
 
             const id = document["id"];
             if (typeof id !== "string" || !id.trim()) {
-                throw new Error(`Document ${position} needs an id that is a nonempty string.`);
+                throw new Error($localize`:@@solverInvalidDocumentId:Document ${position}:position: needs an id that is a nonempty string.`);
             }
             if (ids.has(id)) {
-                throw new Error(`Document ${position} has a duplicate id.`);
+                throw new Error($localize`:@@solverDuplicateDocumentId:Document ${position}:position: has a duplicate id.`);
             }
             ids.add(id);
         }
@@ -101,14 +101,14 @@ export class HitsSolverService {
             switchMap(response => {
                 const taskId = response?.task_id;
                 if (typeof taskId !== "string" || !taskId || response.url !== `/running/${encodeURIComponent(taskId)}`) {
-                    throw new Error("The solver returned an invalid request status.");
+                    throw new Error($localize`:@@solverInvalidRequestStatus:The solver returned an invalid request status.`);
                 }
 
                 return this.client.get<HitSolutionStatus>(`${this.solverEndPoint}${response.url}`).pipe(
                     repeat({delay: 2000}),
                     filter(status => {
                         if (typeof status?.finished !== "boolean") {
-                            throw new Error("The solver could not report the status of this request.");
+                            throw new Error($localize`:@@solverMissingRequestStatus:The solver could not report the status of this request.`);
                         }
                         return status.finished;
                     }),
@@ -139,16 +139,16 @@ export class HitsSolverService {
     createHits(response: HitSolution, docs: Array<JSON>, request: HitRequest): Hit[] {
         const assignments = response?.solution?.Workers;
         if (!Array.isArray(assignments) || assignments.length !== request.workers.length) {
-            throw new Error("The solver returned an unexpected number of HITs.");
+            throw new Error($localize`:@@solverUnexpectedHitCount:The solver returned an unexpected number of HITs.`);
         }
         if (response.cost?.violations !== 0) {
-            throw new Error("The solver returned an allocation with unsatisfied constraints.");
+            throw new Error($localize`:@@solverUnsatisfiedConstraints:The solver returned an allocation with unsatisfied constraints.`);
         }
 
         const workerIds = new Set(request.workers.map(worker => worker.id));
         for (const assignment of assignments) {
             if (!workerIds.delete(assignment?.Id)) {
-                throw new Error("The solver returned an unknown or duplicate worker assignment.");
+                throw new Error($localize`:@@solverInvalidWorkerAssignment:The solver returned an unknown or duplicate worker assignment.`);
             }
         }
 
@@ -160,16 +160,16 @@ export class HitsSolverService {
         const hits = assignments.map((assignment, index) => {
             const ids = assignment?.Assignments;
             if (!Array.isArray(ids) || ids.length !== hitSize) {
-                throw new Error("The solver returned a HIT with an incorrect number of documents.");
+                throw new Error($localize`:@@solverInvalidDocumentCount:The solver returned a HIT with an incorrect number of documents.`);
             }
 
             if (new Set(ids).size !== ids.length) {
-                throw new Error("The solver returned a HIT with duplicate documents.");
+                throw new Error($localize`:@@solverDuplicateHitDocuments:The solver returned a HIT with duplicate documents.`);
             }
 
             const documents = ids.map(id => {
                 const document = docsById.get(id);
-                if (!document) throw new Error("The solver returned an unknown document.");
+                if (!document) throw new Error($localize`:@@solverUnknownDocument:The solver returned an unknown document.`);
                 repetitions.set(id, (repetitions.get(id) ?? 0) + 1);
                 return document;
             });
@@ -182,7 +182,7 @@ export class HitsSolverService {
                 }
                 if (counts.size !== category.levels.length ||
                     category.levels.some(level => counts.get(level) !== category.worker_assignments)) {
-                    throw new Error("The solver returned a HIT that does not meet the category quotas.");
+                    throw new Error($localize`:@@solverUnmetCategoryQuotas:The solver returned a HIT that does not meet the category quotas.`);
                 }
             }
 
@@ -196,7 +196,7 @@ export class HitsSolverService {
         });
 
         if ([...docsById.keys()].some(id => (repetitions.get(id) ?? 0) < request.min_item_repetitions)) {
-            throw new Error("The solver returned fewer repetitions than requested for some documents.");
+            throw new Error($localize`:@@solverUnmetDocumentRepetitions:The solver returned fewer repetitions than requested for some documents.`);
         }
         return hits;
     }

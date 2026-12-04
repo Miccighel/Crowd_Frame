@@ -504,10 +504,10 @@ return sample
 #### In the Generator
 
 1. Start Docker with Compose, set `enable_solver=true` in `data/.env` and run `python init.py` from the `data` folder. This starts the solver version specified in `data/docker/docker-compose.yml`. [Environment Variables](#environment-variables)
-2. Run `yarn serve` from the project root, open `/admin` and select **Generator**. Angular forwards requests to the solver. In **Task Settings**, select **Select documents file** and load a nonempty JSON array of documents. Give each document a unique, nonempty string in its `id` field. Use string values for the attributes you want to use as categories. [Local Development](#local-development)
-3. Set **Minimum documents repetitions in hits**. Select the attributes to use as categories. Each selected category can have up to six values and must have the same number of documents for each value. Set **Worker assignments** to the number of documents from each value to put in one HIT. For example, if `topic` has the values `science` and `culture`, set **Worker assignments** to `2` to put two documents from each topic in a HIT of four documents.
-4. Select **Check selection**. Each selected category must give the same total number of documents per HIT. **Workers number** is the number of HITs to create. The Generator suggests a minimum by dividing the document count times the minimum repetitions by the HIT size and rounding up. The solver still needs to find an allocation that meets all the selected quotas.
-5. Select **Send request to the solver**. The Generator waits up to two minutes and keeps the previous HITs if the solver fails or returns an invalid allocation. Review the new HITs in **Task Settings**, then select **Upload** in **Summary**.
+2. Run `yarn serve` from the project root, open `/admin` and select **Generator**. Angular forwards requests to the solver. In **Task Settings**, select **Choose a document file** and load a nonempty JSON array of documents. Give each document a unique, nonempty string in its `id` field. Use string values for the attributes you want to use as categories. [Local Development](#local-development)
+3. Set **Minimum HITs per document**. Select the attributes to use as categories. Each selected category can have up to six values and must have the same number of documents for each value. Set **Documents per value per HIT** to the number of documents from each value to put in one HIT. For example, if `topic` has the values `science` and `culture`, set **Documents per value per HIT** to `2` to put two documents from each topic in a HIT of four documents.
+4. Select **Validate category quotas**. Each selected category must give the same total number of documents per HIT. **Number of HITs** is the number of HITs to create. The Generator suggests a minimum by dividing the document count times the minimum repetitions by the HIT size and rounding up. The solver still needs to find an allocation that meets all the selected quotas.
+5. Select **Send request to the solver**. The Generator waits up to two minutes and keeps the previous HITs if the solver fails or returns an invalid allocation. Review the new HITs in **Task Settings**, then select **Upload configuration** in **Summary**.
 
 #### Solver from the Terminal
 
@@ -712,11 +712,32 @@ export class GoldChecker {
 
 ### Test the Backend
 
-The worker page uses the AWS settings from `data/build/environments/environment.ts` for access, assignments and saves. In batches with personal links, the worker API reads `hits.json`, `task.json` and `workers.json` from the private S3 bucket even when the local app reads its JSON files from disk. To test changes to those files end to end, rerun `init.py` for the test batch. If you make the changes in the Generator, use **Upload** to publish them to S3. [Task Configuration](#task-configuration)
+The worker page uses the AWS settings from `data/build/environments/environment.ts` for access, assignments and saves. In batches with personal links, the worker API reads `hits.json`, `task.json` and `workers.json` from the private S3 bucket even when the local app reads its JSON files from disk. To test changes to those files end to end, rerun `init.py` for the test batch. If you make the changes in the Generator, use **Upload configuration** to publish them to S3. [Task Configuration](#task-configuration)
 
 To test resume, use a test batch that supports personal links and open the worker page on `http://localhost:4200` or `http://127.0.0.1:4200`. Start an attempt, save some progress and use **Copy personal link**. Open the link in another browser on the same computer to check that the attempt resumes from the saved step. [Worker Access](#worker-access)
 
 Keep generated files and credentials outside version control.
+
+### Update Translations
+
+Run these commands from the repository root with the `Crowd_Frame` environment active. Update the catalogs when you change interface text or update a dependency that supplies its own messages. Use `i18n` in Angular templates and `$localize` for interface text in TypeScript.
+
+1. Extract the current English messages and update the Italian catalog.
+
+   ```bash
+   yarn translate
+   python scripts/update_translations.py
+   ```
+
+2. Fill in the empty `<target>` elements in `src/locale/messages.it.xlf`. The script leaves these empty for new messages and for translations that need review after a change. Keep the placeholder IDs in the Italian text.
+3. Check the catalog and build the Italian app. Review and commit both catalog files.
+
+   ```bash
+   python scripts/update_translations.py --check
+   yarn ng build --configuration production-it
+   ```
+
+`init.py` checks the saved catalog before an Italian deployment and uses it for the build.
 
 ## Dependency Maintenance
 

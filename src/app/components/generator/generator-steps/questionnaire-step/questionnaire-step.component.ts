@@ -120,8 +120,8 @@ export class QuestionnaireStepComponent implements OnInit {
         {value: "standard", viewValue: "Standard"},
     ];
     questionnairePosition: QuestionnairePositionOption[] = [
-        {value: "start", viewValue: "Start"},
-        {value: "end", viewValue: "End"},
+        {value: "start", viewValue: $localize`:@@generatorQuestionnairePositionStart:Start`},
+        {value: "end", viewValue: $localize`:@@generatorQuestionnairePositionEnd:End`},
     ];
 
     /* Serialized preview bound to the next step */

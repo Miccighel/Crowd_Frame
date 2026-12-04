@@ -17,4 +17,3 @@ pytz
 requests
 rich
 tqdm
-xlf-merge

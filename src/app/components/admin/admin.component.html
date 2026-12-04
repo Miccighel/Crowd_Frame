@@ -8,7 +8,7 @@
   [bgsPosition]="'bottom-right'"
   [bgsSize]="80"
   [bgsType]="'ball-spin-clockwise'"
-  [text]="'Working…'"
+  text="Working…" i18n-text="@@adminWorking"
   [textColor]="'#FFFFFF'"
   [textPosition]="'bottom-center'">
 </ngx-ui-loader>
@@ -20,25 +20,25 @@
       <mat-card-header>
         <div class="login-title">
           <mat-icon class="brand-icon">admin_panel_settings</mat-icon>
-          <h1 class="brand">Admin</h1>
+          <h1 class="brand" i18n="@@adminLoginTitle">Admin access</h1>
         </div>
       </mat-card-header>
 
       <mat-card-content>
         <form id="admin-login-form" [formGroup]="loginForm" (ngSubmit)="verifyAdminCredentials(usernameInput.value, passwordInput.value)" novalidate>
           <mat-form-field appearance="outline" floatLabel="always" class="w-100">
-            <mat-label>Insert your username</mat-label>
-            <input #usernameInput matInput id="admin-username" name="username" type="text" placeholder="your_username" formControlName="username" autocomplete="section-admin username" autocapitalize="none" spellcheck="false"/>
+            <mat-label i18n="@@adminLoginUsername">Username</mat-label>
+            <input #usernameInput matInput id="admin-username" name="username" type="text" formControlName="username" autocomplete="section-admin username" autocapitalize="none" spellcheck="false"/>
             @if (loginForm.get('username')?.hasError('required')) {
-              <mat-error>This field is required</mat-error>
+              <mat-error i18n="@@adminLoginRequired">This field is required</mat-error>
             }
           </mat-form-field>
 
           <mat-form-field appearance="outline" floatLabel="always" class="w-100">
-            <mat-label>Insert your password</mat-label>
-            <input #passwordInput matInput id="admin-password" name="password" type="password" placeholder="your_password" formControlName="password" autocomplete="section-admin current-password"/>
+            <mat-label i18n="@@adminLoginPassword">Password</mat-label>
+            <input #passwordInput matInput id="admin-password" name="password" type="password" formControlName="password" autocomplete="section-admin current-password"/>
             @if (loginForm.get('password')?.hasError('required')) {
-              <mat-error>This field is required</mat-error>
+              <mat-error i18n="@@adminLoginRequired">This field is required</mat-error>
             }
           </mat-form-field>
 
@@ -51,7 +51,7 @@
       <mat-card-actions align="end">
         <button mat-flat-button color="primary" type="submit" form="admin-login-form" [disabled]="loginPending">
           <mat-icon>login</mat-icon>
-          <span>Login</span>
+          <span i18n="@@adminLoginSubmit">Sign in</span>
         </button>
       </mat-card-actions>
     </mat-card>
@@ -84,7 +84,7 @@
         <a mat-list-item (click)="setActivePanel('data')" [class.active]="activePanel === 'data'">
           <mat-icon matListItemIcon>table_chart</mat-icon>
           <div matListItemTitle>Data</div>
-          <div matListItemLine>Worker data records</div>
+          <div matListItemLine>Worker records</div>
         </a>
 
         <a mat-list-item (click)="setActivePanel('storage')" [class.active]="activePanel === 'storage'">
@@ -95,7 +95,7 @@
 
         <a mat-list-item (click)="setActivePanel('health')" [class.active]="activePanel === 'health'">
           <mat-icon matListItemIcon>rule_settings</mat-icon>
-          <div matListItemTitle>Deployment health</div>
+          <div matListItemTitle>ACL and HIT token check</div>
           <div matListItemLine>ACL ↔ HIT tokens</div>
         </a>
 
@@ -121,7 +121,7 @@
 
         <span class="flex-spacer"></span>
         <button mat-button (click)="logout()">
-          <mat-icon>logout</mat-icon><span>Logout</span>
+          <mat-icon>logout</mat-icon><span>Sign out</span>
         </button>
       </mat-toolbar>
 
@@ -152,7 +152,7 @@
                 <span class="flex-spacer"></span>
 
                 <mat-form-field appearance="outline" class="w-220">
-                  <mat-label>Filter (client-side)</mat-label>
+                  <mat-label>Filter loaded records</mat-label>
                   <input matInput [ngModel]="aclTable.filter" (ngModelChange)="onAclFilterChanged($event)" placeholder="Type to filter JSON…">
                 </mat-form-field>
                 <span class="muted count-label">Showing {{ aclTable.view.length }} item(s)</span>
@@ -248,7 +248,7 @@
               <div class="section-header mb-12">
                 <h2 class="section-title">
                   <mat-icon>table_chart</mat-icon>
-                  <span>Worker data records</span>
+                  <span>Worker records</span>
                 </h2>
                 <p class="section-subtitle">
                   Inspect task submissions stored in the DATA table. Load records for a specific identifier,
@@ -260,7 +260,7 @@
               <!-- Actions -->
               <div class="actions-row gap-12 mb-12">
                 <mat-form-field appearance="outline" class="w-220">
-                  <mat-label>Identifier</mat-label>
+                  <mat-label>Worker ID</mat-label>
                   <input matInput [formControl]="dataTable.identifierCtrl" placeholder="worker_123 …">
                 </mat-form-field>
 
@@ -268,7 +268,7 @@
                   mat-stroked-button
                   (click)="reloadData()"
                   [disabled]="dataTable.loading || !dataTable.identifierCtrl.value">
-                  <mat-icon>file_download</mat-icon><span>Load</span>
+                  <mat-icon>file_download</mat-icon><span>Load first page</span>
                 </button>
 
                 <!-- Load *all* records for this identifier -->
@@ -276,7 +276,7 @@
                   mat-stroked-button
                   (click)="loadAllData()"
                   [disabled]="dataTable.loading || !dataTable.identifierCtrl.value">
-                  <mat-icon>unfold_more</mat-icon><span>Load all</span>
+                  <mat-icon>unfold_more</mat-icon><span>Load all for this worker</span>
                 </button>
 
                 <!-- Global scan: load all DATA records -->
@@ -284,13 +284,13 @@
                   mat-stroked-button
                   (click)="loadAllDataGlobal()"
                   [disabled]="dataTable.loading">
-                  <mat-icon>table_view</mat-icon><span>Scan all</span>
+                  <mat-icon>table_view</mat-icon><span>Scan entire table</span>
                 </button>
 
                 <span class="flex-spacer"></span>
 
                 <mat-form-field appearance="outline" class="w-220">
-                  <mat-label>Filter (client-side)</mat-label>
+                  <mat-label>Filter loaded records</mat-label>
                   <input
                     matInput
                     [ngModel]="dataTable.filter"
@@ -394,7 +394,7 @@
               <div class="section-header mb-12">
                 <h2 class="section-title">
                   <mat-icon>cloud_lock</mat-icon>
-                  <span>Private bucket objects</span>
+                  <span>Private files</span>
                 </h2>
                 <p class="section-subtitle">
                   Browse S3 objects under the current task and batch prefix. Use the filter to narrow down keys,
@@ -485,7 +485,7 @@
               <div class="section-header mb-12">
                 <h2 class="section-title">
                   <mat-icon>rule_settings</mat-icon>
-                  <span>Deployment health</span>
+                  <span>ACL and HIT token check</span>
                 </h2>
                 <p class="section-subtitle">
                   Compare ACL rows for the current public IP against the tokens defined in <code>hits.json</code>.
@@ -507,7 +507,7 @@
                   (click)="applySelectedFixes()"
                   [disabled]="deploymentMismatches.length === 0">
                   <mat-icon>done_all</mat-icon>
-                  <span>Apply selected</span>
+                  <span>Apply selected fixes</span>
                 </button>
               </div>
 

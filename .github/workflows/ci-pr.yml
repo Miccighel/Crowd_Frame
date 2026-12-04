@@ -310,6 +310,11 @@ jobs:
             echo "::notice title=Lint skipped::No 'lint' target configured for ${APP_NAME}."
           fi
 
+      - name: Check Italian translations
+        run: |
+          yarn ng extract-i18n --output-path "$RUNNER_TEMP/crowd-frame-i18n"
+          python3 scripts/update_translations.py --check --source "$RUNNER_TEMP/crowd-frame-i18n/messages.xlf"
+
   build:
     name: Build (production) - ${{ matrix.locale }}
     runs-on: ubuntu-latest

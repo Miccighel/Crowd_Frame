@@ -49,22 +49,22 @@ export class DimensionsStepComponent implements OnInit {
     formStep: UntypedFormGroup;
 
     scaleTypes: ScaleType[] = [
-        {value: "categorical", viewValue: "Categorical"},
-        {value: "interval", viewValue: "Interval"},
-        {value: "magnitude_estimation", viewValue: "Magnitude Estimation"},
+        {value: "categorical", viewValue: $localize`:@@generatorScaleCategorical:Categorical`},
+        {value: "interval", viewValue: $localize`:@@generatorScaleInterval:Interval`},
+        {value: "magnitude_estimation", viewValue: $localize`:@@generatorScaleMagnitudeEstimation:Magnitude Estimation`},
     ];
     styleTypes: StyleType[] = [
-        {value: "list", viewValue: "List"},
-        {value: "matrix", viewValue: "Matrix"},
+        {value: "list", viewValue: $localize`:@@generatorScaleStyleList:List`},
+        {value: "matrix", viewValue: $localize`:@@generatorScaleStyleMatrix:Matrix`},
     ];
     positionTypes: PositionType[] = [
-        {value: "top", viewValue: "Top"},
-        {value: "middle", viewValue: "Middle"},
-        {value: "bottom", viewValue: "Bottom"},
+        {value: "top", viewValue: $localize`:@@generatorScalePositionTop:Top`},
+        {value: "middle", viewValue: $localize`:@@generatorScalePositionMiddle:Middle`},
+        {value: "bottom", viewValue: $localize`:@@generatorScalePositionBottom:Bottom`},
     ];
     orientationTypes: OrientationType[] = [
-        {value: "horizontal", viewValue: "Horizontal"},
-        {value: "vertical", viewValue: "Vertical"},
+        {value: "horizontal", viewValue: $localize`:@@generatorScaleOrientationHorizontal:Horizontal`},
+        {value: "vertical", viewValue: $localize`:@@generatorScaleOrientationVertical:Vertical`},
     ];
 
     configurationSerialized = "";

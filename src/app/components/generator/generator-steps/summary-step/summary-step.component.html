@@ -33,7 +33,7 @@
                         }
                     </button>
                     <button mat-button (click)="copyFull(previews.questionnaires.full)">
-                        <span i18n>Copy full</span>
+                        <span i18n>Copy full JSON</span>
                     </button>
                 </div>
 
@@ -50,7 +50,7 @@
                         }
                     </button>
                     <button mat-button (click)="copyFull(previews.dimensions.full)">
-                        <span i18n>Copy full</span>
+                        <span i18n>Copy full JSON</span>
                     </button>
                 </div>
 
@@ -67,7 +67,7 @@
                         }
                     </button>
                     <button mat-button (click)="copyFull(previews.general.full)">
-                        <span i18n>Copy full</span>
+                        <span i18n>Copy full JSON</span>
                     </button>
                 </div>
 
@@ -84,7 +84,7 @@
                         }
                     </button>
                     <button mat-button (click)="copyFull(previews.evaluation.full)">
-                        <span i18n>Copy full</span>
+                        <span i18n>Copy full JSON</span>
                     </button>
                 </div>
 
@@ -101,7 +101,7 @@
                         }
                     </button>
                     <button mat-button (click)="copyFull(previews.search.full)">
-                        <span i18n>Copy full</span>
+                        <span i18n>Copy full JSON</span>
                     </button>
                 </div>
 
@@ -118,7 +118,7 @@
                         }
                     </button>
                     <button mat-button (click)="copyFull(previews.task.full)">
-                        <span i18n>Copy full</span>
+                        <span i18n>Copy full JSON</span>
                     </button>
                 </div>
 
@@ -135,13 +135,13 @@
                         }
                     </button>
                     <button mat-button (click)="copyFull(previews.workers.full)">
-                        <span i18n>Copy full</span>
+                        <span i18n>Copy full JSON</span>
                     </button>
                 </div>
 
                 <mat-divider [inset]="true"></mat-divider>
 
-                <h4 class="mb-0"><span i18n>Hits Overview</span>:</h4>
+                <h4 class="mb-0"><span i18n>HIT overview</span>:</h4>
                 <pre><code>{{ previews.hits.expanded ? previews.hits.full : previews.hits.short }}</code></pre>
                 <div class="mb-12">
                     <button mat-button (click)="toggleExpand('hits')">
@@ -152,7 +152,7 @@
                         }
                     </button>
                     <button mat-button (click)="copyFull(previews.hits.full)">
-                        <span i18n>Copy full</span>
+                        <span i18n>Copy full JSON</span>
                     </button>
                 </div>
 
@@ -160,7 +160,7 @@
             </ng-container>
         }
 
-        <h4 class="mb-0"><span i18n>Validity Check</span>:</h4>
+        <h4 class="mb-0"><span i18n>Configuration checks</span>:</h4>
         <mat-list>
             @if (questionnairesValid) {
                 <mat-list-item class="step-valid"><span><span i18n>Step #1 - Questionnaires</span>: <span class="step-validity-check"><span i18n>valid</span></span></span></mat-list-item>
@@ -266,7 +266,7 @@
                 color="accent"
                 [disabled]="!(questionnairesValid && dimensionsValid && generalInstrValid && evalInstrValid && searchValid && taskSettingsValid && workerChecksValid)"
                 (click)="uploadConfiguration()">
-                <span i18n>Upload</span>
+                <span i18n>Upload configuration</span>
             </button>
         }
 

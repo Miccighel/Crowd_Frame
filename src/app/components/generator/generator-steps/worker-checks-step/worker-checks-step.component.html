@@ -10,7 +10,7 @@
         <mat-card-content>
             <!-- Global enable/disable -->
             <mat-slide-toggle color="primary" class="mb-16px" formControlName="block">
-                <span i18n>Enable Worker Blacklist</span>
+                <span i18n>Block repeat participation</span>
             </mat-slide-toggle>
 
             <mat-divider [inset]="true"></mat-divider>
@@ -19,16 +19,18 @@
 
             <!-- Blacklist (input chips) -->
             <mat-form-field class="width-100" appearance="fill">
-                <mat-label><span i18n>Worker IDs Blacklisted</span></mat-label>
+                <mat-label><span i18n>Blocked worker IDs</span></mat-label>
                 <mat-chip-grid #blacklistChips formControlName="blacklist">
                     @for (workerId of blacklistedWorkerId; track workerId) {
                         <mat-chip-row [removable]="true" (removed)="removeBlacklistedId(workerId)">
                             {{ workerId }}
-                            <mat-icon matChipRemove><span i18n>cancel</span></mat-icon>
+                            <button type="button" matChipRemove aria-label="Remove worker ID" i18n-aria-label>
+                                <mat-icon>cancel</mat-icon>
+                            </button>
                         </mat-chip-row>
                     }
                     <input
-                        placeholder="New worker ID ..."
+                        placeholder="New worker ID ..." i18n-placeholder
                         [matChipInputFor]="blacklistChips"
                         [matChipInputSeparatorKeyCodes]="separatorKeysCodes"
                         [matChipInputAddOnBlur]="true"
@@ -43,16 +45,18 @@
 
             <!-- Whitelist (input chips) -->
             <mat-form-field class="width-100" appearance="fill">
-                <mat-label><span i18n>Worker IDs Whitelisted</span></mat-label>
+                <mat-label><span i18n>Allowed worker IDs</span></mat-label>
                 <mat-chip-grid #whitelistChips formControlName="whitelist">
                     @for (workerId of whitelistedWorkerId; track workerId) {
                         <mat-chip-row [removable]="true" (removed)="removeWhitelistedId(workerId)">
                             {{ workerId }}
-                            <mat-icon matChipRemove><span i18n>cancel</span></mat-icon>
+                            <button type="button" matChipRemove aria-label="Remove worker ID" i18n-aria-label>
+                                <mat-icon>cancel</mat-icon>
+                            </button>
                         </mat-chip-row>
                     }
                     <input
-                        placeholder="New worker ID ..."
+                        placeholder="New worker ID ..." i18n-placeholder
                         [matChipInputFor]="whitelistChips"
                         [matChipInputSeparatorKeyCodes]="separatorKeysCodes"
                         [matChipInputAddOnBlur]="true"

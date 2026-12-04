@@ -39,7 +39,7 @@ export class AdminAuthService {
         const generation = this.generation;
         const env = this.config.environment;
         if (!env.cognito_user_pool_id || !env.cognito_client_id || !env.cognito_identity_pool_id) {
-            throw new Error('Admin login is not configured. Run init.py to configure Cognito.');
+            throw new Error($localize`:@@adminLoginNotConfigured:Admin login is not configured. Run init.py to configure Cognito.`);
         }
         this.client ??= new CognitoIdentityProviderClient({region: env.region});
         try {
@@ -48,13 +48,13 @@ export class AdminAuthService {
                 AuthFlow: 'USER_PASSWORD_AUTH',
                 AuthParameters: {USERNAME: username, PASSWORD: password}
             }));
-            if (generation !== this.generation) throw new Error('Login cancelled.');
+            if (generation !== this.generation) throw new Error($localize`:@@adminLoginCancelled:Login cancelled.`);
             if (response.ChallengeName) {
-                throw new Error('This account requires an additional login step. Contact the administrator.');
+                throw new Error($localize`:@@adminLoginChallenge:This account requires an additional login step. Contact the administrator.`);
             }
             const result = response.AuthenticationResult;
             this.validateTokens(result);
-            if (!result.RefreshToken) throw new Error('Cognito did not return a refresh token.');
+            if (!result.RefreshToken) throw new Error($localize`:@@adminLoginMissingRefreshToken:Cognito did not return a refresh token.`);
             const session: AdminSession = {
                 generation,
                 idToken: result.IdToken,
@@ -105,13 +105,13 @@ export class AdminAuthService {
 
     private assertCurrent(session: AdminSession): void {
         if (this.session !== session || session.generation !== this.generation) {
-            throw new Error('Admin session has ended. Please sign in again.');
+            throw new Error($localize`:@@adminLoginEnded:Admin session has ended. Please sign in again.`);
         }
     }
 
     private validateTokens(result?: AuthenticationResultType): void {
         if (!result?.IdToken || !result.ExpiresIn || result.ExpiresIn <= 0) {
-            throw new Error('Cognito returned an incomplete login session.');
+            throw new Error($localize`:@@adminLoginIncompleteSession:Cognito returned an incomplete login session.`);
         }
     }
 
@@ -150,7 +150,7 @@ export class AdminAuthService {
             const credentials = await provider();
             this.assertCurrent(session);
             if (!credentials.sessionToken || !credentials.expiration) {
-                throw new Error('Cognito did not return temporary AWS credentials.');
+                throw new Error($localize`:@@adminLoginMissingAwsCredentials:Cognito did not return temporary AWS credentials.`);
             }
             session.credentials = credentials;
             return credentials;

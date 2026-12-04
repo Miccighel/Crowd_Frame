@@ -46,11 +46,11 @@ export class SearchEngineStepComponent implements OnInit {
      *  - PubmedSearch          → PubMed (biomedical literature)
      */
     sourceTypes: SourceType[] = [
-        { value: null,              viewValue: "No search engine (disable)" },
-        { value: "BraveWebSearch",  viewValue: "Brave (general web search)" },
-        { value: "GoogleWebSearch", viewValue: "Google (Programmable Search)" },
-        { value: "FakerWebSearch",  viewValue: "Faker (synthetic debug search)" },
-        { value: "PubmedSearch",    viewValue: "PubMed (biomedical articles)" },
+        { value: null,              viewValue: $localize`:@@generatorNoSearchEngine:No search engine` },
+        { value: "BraveWebSearch",  viewValue: $localize`:@@generatorSearchBrave:Brave (general web search)` },
+        { value: "GoogleWebSearch", viewValue: $localize`:@@generatorSearchGoogle:Google (Programmable Search)` },
+        { value: "FakerWebSearch",  viewValue: $localize`:@@generatorSearchFaker:Faker (synthetic debug search)` },
+        { value: "PubmedSearch",    viewValue: $localize`:@@generatorSearchPubMed:PubMed (biomedical articles)` },
     ];
 
     @Output() formEmitter: EventEmitter<UntypedFormGroup>;
