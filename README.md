@@ -1,10 +1,11 @@
 # Crowd_Frame
 
+A software system that lets you design and deploy diverse types of crowdsourcing tasks.
+
 <!-- Project status -->
-[![CI](https://img.shields.io/github/actions/workflow/status/Miccighel/Crowd_Frame/ci-pr.yml?branch=master)](https://github.com/Miccighel/Crowd_Frame/actions/workflows/ci-pr.yml)
+[![Pull Request CI](https://github.com/Miccighel/Crowd_Frame/actions/workflows/ci-pr.yml/badge.svg?event=pull_request)](https://github.com/Miccighel/Crowd_Frame/actions/workflows/ci-pr.yml)
 [![Release](https://img.shields.io/github/v/release/Miccighel/Crowd_Frame)](https://github.com/Miccighel/Crowd_Frame/releases)
 [![License](https://img.shields.io/github/license/Miccighel/Crowd_Frame)](LICENSE)
-[![Downloads](https://img.shields.io/github/downloads/Miccighel/Crowd_Frame/total)](https://github.com/Miccighel/Crowd_Frame/releases)
 
 <!-- Tech stack -->
 ![Angular](https://img.shields.io/badge/Angular-22-DD0031?logo=angular&logoColor=white)
@@ -24,131 +25,61 @@
 [![Requirements](https://img.shields.io/badge/pip-requirements.txt-3775A9?logo=pypi&logoColor=white)](requirements.txt)
 
 <!-- Infra -->
-![AWS](https://img.shields.io/badge/Deploy-AWS-232F3E?logo=amazon-aws&logoColor=white)
+![AWS](https://img.shields.io/badge/Deploy-AWS-232F3E)
 
 <!-- Social -->
 [![Stars](https://img.shields.io/github/stars/Miccighel/Crowd_Frame?style=social)](https://github.com/Miccighel/Crowd_Frame/stargazers)
 
 ![GitHub Contributors Image](https://contrib.rocks/image?repo=Miccighel/Crowd_Frame)
 
-:star: Star us on GitHub — it motivates us a lot!
+:star: Star us on GitHub.
 
-### A software system that lets you design and deploy diverse types of crowdsourcing tasks.
-
-[![ForTheBadge built-with-science](http://ForTheBadge.com/images/badges/built-with-science.svg)](https://GitHub.com/Miccighel/Crowd_Frame)
+[![Built with Science](https://forthebadge.com/badges/built-with-science.svg)](#original-article)
 
 ## Table of Contents
 
 <ul>
     <li><a href="#prerequisites">Prerequisites</a></li>
     <li><a href="#quickstart">Quickstart</a></li>
-    <li><a href="#getting-started">Getting Started</a></li>
+    <li><a href="#aws-profile">AWS Profile</a></li>
     <li><a href="#environment-variables">Environment Variables</a></li>
     <li><a href="#task-configuration">Task Configuration</a></li>
-    <li><a href="#admin-dashboard">Admin Dashboard</a></li>
     <li><a href="#hits-allocation">HITs Allocation</a></li>
     <li><a href="#quality-checks">Quality Checks</a></li>
-    <li><a href="#local-development">Local Development</a></li>
-    <li><a href="#dependency-maintenance">Dependency Maintenance</a></li>
-    <li><a href="#task-performing">Task Performing</a></li>
+    <li><a href="#worker-recruitment">Worker Recruitment</a></li>
+    <li><a href="#admin-dashboard">Admin Dashboard</a></li>
     <li><a href="#task-results">Task Results</a></li>
     <li><a href="#faq--troubleshooting">FAQ & Troubleshooting</a></li>
+    <li><a href="#local-development">Local Development</a></li>
+    <li><a href="#dependency-maintenance">Dependency Maintenance</a></li>
     <li><a href="#contributing">Contributing</a></li>
-    <li><a href="#releases--ci-policy">Release & CI Policy</a></li>
     <li><a href="#original-article">Original Article</a></li>
 </ul>
 
 ## Prerequisites
 
-- **AWS CLI v2**
-- **Node.js 24 LTS** recommended for the Angular frontend
-- **Yarn 4** via Corepack
-- **Miniconda** (to create the Python 3.13 environment)
-- **Docker** *(optional; only if `enable_solver=true`)*
-
-**AWS:** use a profile that can create/use **S3** and **DynamoDB**:
-
-```bash
-aws configure --profile your_iam_user
-aws sts get-caller-identity --profile your_iam_user
-```
+- **Git** to clone the repository.
+- **AWS CLI v2** to set up the AWS profile.
+- **Node.js 24 LTS**. Use the version in [`.nvmrc`](.nvmrc).
+- **Yarn 4.19.0** via Corepack. The project uses Plug’n’Play.
+- **Conda** to create the Python 3.13 environment. You can install Conda with Miniconda or Anaconda.
+- **Docker with Compose** if you set `enable_solver=true`.
 
 ## Quickstart
 
-```bash
-# 1) Clone and enter the repo
-git clone https://github.com/Miccighel/Crowd_Frame.git
-cd Crowd_Frame
-
-# 2) Enable Yarn via Corepack and install dependencies
-corepack enable
-corepack prepare yarn@4.19.0 --activate
-yarn install --immutable
-
-# 3) Create and activate the Python env (Python 3.13 is installed here)
-conda env create -f environment.yml
-conda activate Crowd_Frame
-
-# 4) Prepare env and initialize
-cd data
-# Create .env as shown below
-python init.py
-
-# 5) (Optional) sanity checks
-aws --version; node -v; yarn -v; python --version
-
-# 6) Open the deployed task
-# https://<deploy_bucket>.s3.<region>.amazonaws.com/<task_name>/<batch_name>/index.html
-```
-
-See task examples: [`examples/`](https://github.com/Miccighel/Crowd_Frame/tree/master/examples)
-
-## Getting Started
-
-1. Create an [AWS account](https://aws.amazon.com/).
-
-2. Create a new [IAM user](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_users_create.html) called `your_iam_user`.
-
-3. For quick testing, attach the **AdministratorAccess** policy to `your_iam_user`.  
-   *(For production use, replace this with a least-privilege policy.)*
-
-   ```json
-   {
-     "Version": "2012-10-17",
-     "Statement": [{ "Effect": "Allow", "Action": "*", "Resource": "*" }]
-   }
-   ```
-
-4. Generate an access key pair for `your_iam_user`.
-
-5. Configure an AWS CLI profile and verify it works:
-
-   ```bash
-   aws configure --profile your_iam_user
-   aws sts get-caller-identity --profile your_iam_user
-   ```
-
-6. Credentials file locations:
-
-   - **Windows**: `C:\Users\<your_os_user>\.aws\credentials`
-   - **macOS/Linux**: `~/.aws/credentials`
-
-   Example credentials entry:
-
-   ```ini
-   [your_iam_user]
-   aws_access_key_id=your_key
-   aws_secret_access_key=your_secret
-   ```
-
-7. Clone the repo and enter it:
+1. Get the project source. If you download a GitHub release, extract the source archive and open its folder. To clone the repository, use these commands.
 
    ```bash
    git clone https://github.com/Miccighel/Crowd_Frame.git
    cd Crowd_Frame
    ```
 
-8. Enable Yarn via Corepack and install Node dependencies:
+2. Use the Node version in `.nvmrc`. If you use `nvm`, run these commands from the repository root.
+
+   ```bash
+   nvm install
+   nvm use
+   ```
 
    ```bash
    corepack enable
@@ -156,227 +87,283 @@ See task examples: [`examples/`](https://github.com/Miccighel/Crowd_Frame/tree/m
    yarn install --immutable
    ```
 
-9. Install **Miniconda** (or Anaconda), then create the Python environment:
+3. Create and activate the Conda environment.
 
    ```bash
    conda env create -f environment.yml
    conda activate Crowd_Frame
    ```
 
-10. Move to the `data` folder:
+4. To check which versions are active in your shell, run these commands.
 
-    ```bash
-    cd data
-    ```
+   ```bash
+   aws --version
+   node --version
+   yarn --version
+   python --version
+   ```
 
-11. Create `data/.env` *(the file must be named exactly `.env`)* and set the required variables:
+5. Set up the AWS profile for the account where you want to deploy the batch. [AWS Profile](#aws-profile)
+6. Create `data/.env` using the [example configuration](#example-configuration) and set `profile_name` to the AWS profile you just configured. To start with your own task files, place them in `data/build/task/`. [Manual Configuration](#manual-configuration)
 
-    ```ini
-    mail_contact=your_email_address
-    platform=none
-    budget_limit=your_usd_budget_limit
-    task_name=your_task_name
-    batch_name=your_batch_name
-    admin_user=your_admin_username
-    admin_password=your_admin_password
-    server_config=none
-    aws_region=your_aws_region
-    aws_private_bucket=your_private_bucket_name
-    aws_deploy_bucket=your_deploy_bucket_name
-    profile_name=your_iam_user
-    ```
+   If you plan to use MTurk or Prolific, set `platform` before running `init.py`. [Worker Recruitment](#worker-recruitment)
 
-12. Run the initializer:
+   Run `init.py` from the `data` folder.
 
-    ```bash
-    python init.py
-    ```
+   ```bash
+   cd data
+   python init.py
+   ```
 
-13. This script will:
+7. `init.py` sets up the AWS resources, synchronizes the task files and creates examples for missing files. After deployment, open the HTTPS task URL shown under **Deploy Bucket Endpoint**.
 
-    - read `data/.env`
-    - set up the AWS infrastructure
-    - generate an empty task configuration
-    - deploy the task to the public bucket
+   ```text
+   https://<deploy_bucket>.s3.<region>.amazonaws.com/<task_name>/<batch_name>/index.html
+   ```
 
-14. Open your task:
+   To use CloudFront, take the **Domain name** from the part of the `init.py` output that shows the distribution for your deployment bucket. Use it in the addresses below. The first opens the task and the second opens the [admin dashboard](#admin-dashboard).
 
-    ```
-    https://<deploy_bucket>.s3.<region>.amazonaws.com/<task_name>/<batch_name>/index.html
-    ```
+   ```text
+   https://<cloudfront_domain>/<task_name>/<batch_name>/
+   https://<cloudfront_domain>/<task_name>/<batch_name>/admin
+   ```
 
-Crowd_Frame uses AWS services (e.g., S3, DynamoDB, optionally CloudFront) to deploy tasks and store data. Usage may fall within the AWS Free Tier, depending on your account and workload.
-You can cap spending via `budget_limit`; when it’s reached, the scripts stop creating new resources/deployments (existing AWS charges may still apply).
+## AWS Profile
+
+1. Create an AWS account if needed. Create an IAM user for setup. [AWS Account](https://aws.amazon.com/) · [Create an IAM User](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_users_create.html)
+
+2. Give the user permission to provision the task resources and pass the required roles with `iam:PassRole`. For a first run in a test account, you can attach the AWS managed `AdministratorAccess` policy. It grants full access to AWS services and resources in the account. [AWS Policy](https://docs.aws.amazon.com/aws-managed-policy/latest/reference/AdministratorAccess.html) · [Attach a Policy to an IAM User](https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies_manage-attach-detach.html)
+
+3. Create an access key for the setup user and run `aws configure`. Enter the access key ID, the secret access key, the region you will use for `aws_region` and `json` as the output format.
+
+   ```bash
+   aws configure --profile your_iam_user
+   aws sts get-caller-identity --profile your_iam_user
+   ```
+
+   Check that `Account` in the result is the AWS account where you want to create the batch.
+
+4. Check the saved profile in `~/.aws/credentials` on macOS and Linux or `%USERPROFILE%\.aws\credentials` on Windows. `init.py` uses this standard file to save the `config-user` and `mturk-user` profiles. [AWS CLI Credentials](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-files.html)
+
+   ```ini
+   [your_iam_user]
+   aws_access_key_id = your_access_key_id
+   aws_secret_access_key = your_secret_access_key
+   ```
 
 ## Environment Variables
 
-The following table lists the variables you can set in `your_repo_folder/data/.env`.
+### Example Configuration
 
-|          Variable           | Description                                                                              | Mandatory | Value                                 |
-|:---------------------------:|:-----------------------------------------------------------------------------------------|:---------:|:--------------------------------------|
-|        `profile_name`       | IAM profile name created in Step 2. Defaults to `default` if unspecified.               |     ❌     | `your_iam_user`                       |
-|        `mail_contact`       | Contact email for AWS budget notifications.                                              |     ✅     | Valid email address                   |
-|          `platform`         | Deployment platform. Use `none` for manual recruitment.                                 |     ✅     | `none`, `mturk`, `prolific` |
-|        `budget_limit`       | Monthly budget cap in USD (e.g., `5.0`).                                                |     ✅     | Positive float                        |
-|         `task_name`         | Task identifier.                                                                         |     ✅     | Any string                            |
-|         `batch_name`        | Batch identifier.                                                                        |     ✅     | Any string                            |
-|         `task_title`        | Custom task title.                                                                       |     ❌     | Any string                            |
-|        `batch_prefix`       | Prefix to group/filter multiple batches.                                                 |     ❌     | Any string                            |
-|         `admin_user`        | Cognito admin username.                                                                  |     ✅     | 1-128 characters, no spaces            |
-|       `admin_password`      | Initial Cognito admin password.                                                          |     ✅     | 12-256 characters, no spaces           |
-|         `aws_region`        | AWS region (e.g., `us-east-1`).                                                          |     ✅     | Valid region                          |
-|     `aws_private_bucket`    | Private S3 bucket for configuration and data.                                            |     ✅     | Unique string                         |
-|     `aws_deploy_bucket`     | Public S3 bucket used to deploy the task.                                                |     ✅     | Unique string                         |
-|     `aws_dataset_bucket`    | Optional S3 bucket for additional datasets.                                              |     ❌     | Unique string                         |
-|       `server_config`       | Worker logging backend: `aws` (managed), `custom` (your endpoint), or `none` (disabled). |     ✅     | `aws`, `custom`, `none`               |
-|       `enable_solver`       | Enable the local HIT solver (automatic allocation). Requires Docker.                     |     ❌     | `true` or `false`                     |
-|      `enable_crawling`      | Enable crawling of search results retrieved in-task.                                     |     ❌     | `true` or `false`                     |
-|    `prolific_api_token`     | Prolific API token used to create studies via the Researcher API (`platform=prolific`).  |     ❌     | String                                |
-|    `prolific_project_id`    | Prolific project ID for new studies. If unset, the user’s `current_project_id` is used.  |     ❌     | String                                |
-|  `prolific_completion_code` | Custom Prolific completion code. If unset, a deterministic code based on task/batch is used. |  ❌   | String                                |
-|       `ip_info_token`       | Token for `ipinfo.com`.                                                                  |     ❌     | String                                |
-|   `ip_geolocation_api_key`  | API key for `ipgeolocation.io`.                                                          |     ❌     | String                                |
-|       `ipapi_api_key`       | API key for `ipapi.com`.                                                                 |     ❌     | String                                |
-|      `user_stack_token`     | API key for `userstack.com` (user-agent parsing).                                        |     ❌     | String                                |
-|       `brave_api_key`       | API key for Brave Search Web API.                                                        |     ❌     | String                                |
-|      `google_api_key`       | API key for Google Custom Search JSON API.                                               |     ❌     | String                                |
-|         `google_cx`         | Google Programmable Search Engine ID (Custom Search Engine `cx`).                        |     ❌     | String                                |
-|     `pubmed_api_key`        | API key for NCBI PubMed eUtils (used to increase rate limits; optional but recommended). |     ❌     | String                                |
+Create `data/.env` with these settings for your first deployment. Replace the sample values with your own. Recruitment is manual by default. `server_config=none` skips AWS logger setup.
+
+Use different names for `aws_private_bucket` and `aws_deploy_bucket`. Choose available names when creating new buckets. For the deployment bucket, use lowercase letters, digits and hyphens so its S3 HTTPS address works. [S3 Bucket Naming Rules](https://docs.aws.amazon.com/AmazonS3/latest/userguide/bucketnamingrules.html)
+
+```ini
+task_name=ExampleTask
+batch_name=Pilot
+admin_user=admin
+admin_password=replace_with_your_password
+server_config=none
+profile_name=your_iam_user
+aws_region=us-east-2
+aws_private_bucket=crowdframeprivatesample
+aws_deploy_bucket=crowdframepublicsample
+budget_limit=10.00
+mail_contact=researcher@example.org
+```
+
+Omit `profile_name` if you use the `default` AWS profile.
+
+The **Required When** column shows which variables you need when running `init.py` for setup or `python -m data.download` to download results.
+
+### Task and Deployment
+
+| Variable | Description | Required When | Values and Defaults |
+|:---------|:------------|:--------------|:--------------------|
+| `task_name` | Task identifier. | Setup and download | See the naming rules below |
+| `batch_name` | Batch identifier. | Setup | See the naming rules below |
+| `task_title` | Custom title displayed in the task. | Optional | Title text |
+| `language_code` | Interface language for this batch. | Optional | `en-US` (English, default) or `it` (Italian) |
+| `platform` | Recruitment platform. | Optional | `none` (manual recruitment, default), `mturk` or `prolific` |
+| `admin_user` | Cognito username for signing in to the admin dashboard. | Setup | 1 to 128 characters without spaces |
+| `admin_password` | Initial password for signing in to the admin dashboard. | Setup | 12 to 256 characters without spaces |
+| `server_config` | Logging backend selected during setup. | Setup | `aws` to configure AWS logging, `custom` to enter your own endpoint or `none` to skip AWS logger setup |
+| `enable_solver` | Enable automatic HIT allocation using the local solver. Requires Docker with Compose. | Optional | `true` or `false` (default) |
+
+Use letters `A` to `Z` or `a` to `z`, digits, underscores, hyphens or periods in `task_name` and `batch_name`. These identifiers form part of the DynamoDB table names, which can be up to 255 characters long. [DynamoDB Naming Rules](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/HowItWorks.NamingRulesDataTypes.html)
+
+Write the task instructions, questionnaires and document text in the language your participants should read. The app displays this content as supplied in the task files. [Configuration Files](#configuration-files)
+
+Use **Enable event logging** in the Generator's **Task Settings** or the `logger` field in `task.json` to control whether the app sends logs. **Logging server URL** sets `server_endpoint`. If set, it takes precedence over the endpoint from setup.
+
+### AWS and Budget
+
+| Variable | Description | Required When | Values and Defaults |
+|:---------|:------------|:--------------|:--------------------|
+| `profile_name` | AWS CLI profile for setup and DynamoDB exports. | Optional | `default` or another configured profile |
+| `aws_region` | AWS region for setup and export. | Setup and download | AWS region, such as `us-east-2` |
+| `aws_private_bucket` | Private S3 bucket for task files and configuration. | Setup and download | S3 bucket name |
+| `aws_deploy_bucket` | Public S3 bucket for the deployed app. | Setup | Separate S3 bucket name |
+| `aws_dataset_bucket` | S3 bucket for additional datasets. Its CloudFront configuration points to an origin in `us-east-2`. | Optional | S3 bucket name. Omit the variable if unused. |
+| `budget_limit` | Monthly cost target in USD for the shared `crowdsourcing-tasks` budget. The amount is applied when the budget is created. | Setup | Positive amount, such as `5.00` |
+| `mail_contact` | Contact email for AWS budget notifications. | Creating an AWS budget action | Valid email address |
+
+When it creates a budget action, `init.py` configures AWS Budgets to apply `AWSDenyAll` to `config-user`, `mturk-user` and the batch's worker role when actual costs reach 95% of the budget. The script keeps existing actions as configured. Review the budget and its IAM targets in AWS Budgets when you deploy a new batch. [AWS Budget Actions](https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-controls.html)
+
+### Prolific Settings
+
+| Variable | Description | Required When | Values and Defaults |
+|:---------|:------------|:--------------|:--------------------|
+| `prolific_api_token` | Token used to access the Prolific Researcher API. | Setup with `platform=prolific` or fetching new Prolific reports | Prolific Researcher API token |
+| `prolific_project_id` | Project for the draft study. | Prolific setup if the API provides no current project | Prolific project ID. Defaults to the researcher's `current_project_id` when available. |
+| `prolific_completion_code` | Code used by the app's **Complete** button. | Using **Complete** to submit a Prolific code | Completion code from the Prolific study |
+
+### Download Settings
+
+| Variable | Description | Required When | Values and Defaults |
+|:---------|:------------|:--------------|:--------------------|
+| `batch_prefix` | Text to match anywhere in batch names during download. | Optional | Text, such as `Pilot`. Leave empty to include all available batches for the task. |
+| `enable_crawling` | Save pages found by the search engine during download. | Optional | `true` or `false` (default) |
+| `ip_info_token` | IP address lookup with `ipinfo.io`. | Using IPinfo | API token |
+| `ip_geolocation_api_key` | IP address and browser identification with `ipgeolocation.io`. | Using IPGeolocation | API key |
+| `ipapi_api_key` | IP address lookup with `ipapi.com`. | Using ipapi | API key |
+| `user_stack_token` | Browser identification with `userstack.com`. | Using Userstack | API key |
+
+The downloader sends `ipapi_api_key` and `user_stack_token` over HTTP when it uses those services.
 
 ### Search Provider API Keys
 
-Crowd_Frame can optionally use external search providers inside the task UI
-(Brave Search, Google Custom Search, PubMed).  
-All of these integrations are optional: if a key is not configured, that provider
-cannot be selected in the Generator (Step 5).
+To enable search in the task, choose a provider in Step 5 of the Generator. Set the values for your provider in `data/.env` before building the app. The build includes these values in the JavaScript sent to the browser.
+
+| Variable | Description | Required When | Values and Defaults |
+|:---------|:------------|:--------------|:--------------------|
+| `brave_api_key` | Key for Brave Web Search. See the deployment note below. | Using Brave Search | API key |
+| `google_api_key` | Key for an existing Google Custom Search JSON API project. | Using Google Custom Search | API key |
+| `google_cx` | Google Programmable Search Engine ID. Set it along with `google_api_key`. | Using Google Custom Search | Search engine ID (`cx`) |
+| `pubmed_api_key` | Key for PubMed search in the app. | Using PubMed in the task | NCBI API key |
 
 #### Brave Search (`brave_api_key`)
 
+Brave requires keeping the API key private. `init.py` includes any `brave_api_key` it reads from `data/.env` in the public build, even when Brave is disabled in the task. For a public deployment, leave the key unset and use another search provider. [Brave Search API Authentication](https://api-dashboard.search.brave.com/documentation/guides/authentication)
+
 1. Create an account and log into the Brave Search API dashboard.
-2. Create an API key for the **Web** search endpoint.
-3. Set the key as `brave_api_key` in `data/.env`.
+2. Activate a plan with Web Search access and create an API key. [Brave Search API Quickstart](https://api-dashboard.search.brave.com/documentation/quickstart)
+3. For a local test, run `init.py` without the key. Then set `brave_api_key` only in `data/build/environments/environment.ts` and serve the app on localhost. `init.py` regenerates this file each time it runs. [Local Development](#local-development)
 
 #### Google Custom Search (`google_api_key`, `google_cx`)
 
-1. In the Google Cloud Console, create a project and enable the **Custom Search API**.
-2. Under **APIs & Services → Credentials**, create an API key and set it as `google_api_key`.
-3. Create a **Programmable Search Engine** (Custom Search Engine) and copy its `cx` identifier.
+Google has closed this API to new customers and plans to end it on January 1, 2027. These steps apply to existing customers. [Google Custom Search JSON API](https://developers.google.com/custom-search/v1/overview)
+
+1. Open a Google Cloud project that already has access to the **Custom Search API**.
+2. Find the API key under **APIs & Services → Credentials** and set it as `google_api_key`.
+3. Open your **Programmable Search Engine** and copy its `cx` identifier.
 4. Set this identifier as `google_cx` in `data/.env`.
 
 #### PubMed eUtils (`pubmed_api_key`)
 
 1. Log into **My NCBI** (or create an NCBI account).
-2. Generate an **API key** for NCBI E-utilities from your account settings.
-3. Set this key as `pubmed_api_key` in `data/.env`. If omitted, PubMed still works,
-   but with the default (lower) rate limits.
+2. Generate an **API key** for NCBI E-utilities from your account settings. The key increases the request limit. [NCBI Account Settings](https://www.ncbi.nlm.nih.gov/books/NBK53593/)
+3. Set this key as `pubmed_api_key` in `data/.env` if you select PubMed in the Generator. The app includes the key in its PubMed search requests.
 
 ## Task Configuration
 
-Use the Generator (admin panel) to configure your deployed task:
+You can configure a task by editing its JSON files or by using the Generator. Both methods use the same configuration files. [Configuration Files](#configuration-files)
 
-1. Open the admin panel by adding `/admin` to the task URL, e.g.
-   `https://<deploy_bucket>.s3.<region>.amazonaws.com/<task_name>/<batch_name>/admin`
-2. Sign in with the Cognito admin account initialized from `data/.env` (`admin_user`, `admin_password`). Login is required both locally and in the deployed app.
-3. Click the `Generator` tab.
-4. Go through each configuration step and upload the final configuration.
+### Manual Configuration
+
+1. Copy the JSON files from an example directly into `data/build/task/`. Create the folder if needed. [Examples](examples/)
+2. Edit the files for your task. Set `task_name` and `batch_name` in `data/.env` for this deployment.
+3. Run `python init.py` from the `data` folder. The script uploads the configuration to the private S3 bucket and creates samples for any files missing both locally and in S3. [Quickstart](#quickstart)
+
+To create `hits.json` with the solver, follow the [terminal instructions](#solver-from-the-terminal).
+
+When you switch batches, check the files in `data/build/task/`. `init.py` can reuse files left there by a previous run. Move them out of the folder or replace them if they belong to another batch.
+
+For an existing batch, use its exact name and start from its current S3 files. Before publishing, `init.py` downloads a file from S3 if the remote copy is newer or the local copy is missing. If there is no exact batch match, the script can use a single partial match. It stops if the name matches several batches and none matches exactly.
+
+### Generator
+
+1. Open `admin` in the batch folder. If the task URL ends in `index.html`, replace that part with `admin`. [Admin Dashboard](#admin-dashboard)
+
+   ```text
+   https://<deploy_bucket>.s3.<region>.amazonaws.com/<task_name>/<batch_name>/admin
+   ```
+
+2. Sign in with the batch's Cognito administrator account. For a new account, use the `admin_user` and `admin_password` from `data/.env`. The local app uses the same account.
+3. Select **Generator** in the sidebar. To start from an existing configuration, open **Copy settings from a deployed batch** and choose a batch from the private bucket. Your changes will be uploaded to the batch you opened.
+
+#### Step Overview
+
+1. Use **Questionnaires** to add questions before or after the task.
+2. Use **Dimensions** to define what workers evaluate in each HIT.
+3. Use **General Instructions** to explain the task before it starts.
+4. Use **Evaluation Instructions** to guide workers during the task.
+5. Choose a provider in **Search Engine** and add domain filters if needed. [Search Provider API Keys](#search-provider-api-keys)
+6. Set **Assessment mode**, **Maximum attempts**, **Task time limit (hours)** (`time_assessment`) and annotation options in **Task Settings**. Use **Choose a HIT file** to choose a HITs JSON file. A document has a countdown when the base duration plus its extra time is greater than zero. With **Disable Forms**, the countdown locks assessment inputs at zero. Participants can continue if their answers are valid. [HITs Allocation](#hits-allocation)
+7. Set access rules in **Worker Checks**. You can allow or block worker IDs and use participation in previous batches in those checks.
+8. Review the configuration in **Summary** and select **Upload configuration**. Check **Upload Result**, then open the worker page to verify the updated configuration.
+
+### Configuration Files
+
+The published configuration lives under `<task_name>/<batch_name>/Task/` in the private S3 bucket.
+
+| File | Description |
+|:-----|:------------|
+| `questionnaires.json` | Questions shown before or after the task. |
+| `dimensions.json` | Evaluation dimensions for each HIT. |
+| `instructions_general.json` | Instructions shown before the task. |
+| `instructions_evaluation.json` | Instructions shown during the evaluation. |
+| `search_engine.json` | Search provider and filter settings. |
+| `task.json` | Task settings such as the modality, time limit and allowed attempts. |
+| `hits.json` | The units assigned to workers. |
+| `workers.json` | Worker access rules. |
 
 ### Administrator Authentication
 
-`init.py` uses the setup AWS profile to create a Cognito Lite user pool, a private
-identity pool and a dedicated IAM role. The setup profile needs Cognito provisioning
-permissions and IAM role/policy management permissions; these are not granted to
-`config-user` or to the frontend. Each task/batch has its own administrator accounts,
-identity pool and role. Only members of its `administrators` group receive temporary
-AWS credentials. Their role can read existing configurations for reuse in the
-Generator, write/delete objects under that task/batch's private bucket prefix and
-manage its ACL/Data tables; direct Logger writes stay denied.
+`init.py` creates or reuses a Cognito Lite user pool, a private identity pool and an IAM role for each task and batch. The setup AWS profile needs permission to provision Cognito and manage IAM roles and policies.
 
-The build contains the public Cognito identifiers. Passwords, login tokens and
-administrator AWS credentials are not written to the build or browser storage.
-The admin session renews credentials while in use and has an explicit logout.
-Existing account passwords are preserved when running `init.py` again: changing
-`admin_password` in `.env` does not reset them. Changing `admin_user` creates or
-reuses another account; it does not revoke other administrators. Manage existing
-accounts and reset their passwords through the Cognito console. The old
-`Generator/admin.json` login is no longer used.
+Members of the `administrators` group receive temporary AWS credentials. The role can read across the private bucket so the Generator can reuse existing configurations. It can upload or delete objects for its own batch, manage its ACL and Data tables and read its Logger table.
+
+The build contains public Cognito identifiers. The browser keeps login tokens and temporary AWS credentials in memory for the active session and renews them as needed. Select **Sign out** to end the session.
+
+To reset an existing administrator's password, use the Cognito console. Rerunning `init.py` preserves the password for a confirmed account. Changing `admin_user` creates or reuses another account alongside existing accounts. Manage those accounts in Cognito. Cognito replaces the former `Generator/admin.json` login.
 
 ### Worker Access
 
-New builds use a separate Cognito guest identity pool and IAM role for each
-task/batch, both locally and when deployed. Workers do not need an extra login.
-`init.py` writes the public pool ID to the environments instead of shared AWS keys.
-The SDK renews temporary credentials while the app is in use.
+Workers open the task URL as Cognito guests. Each task and batch has its own guest identity pool and IAM role. The app uses the public pool ID to obtain temporary AWS credentials and renews them as needed, both locally and when deployed.
 
-For new batches with a stepper, workers can copy a personal link and use it to
-continue from the last saved step on another browser or device before the
-original deadline. Keep the link private. Opening it in another tab transfers
-saving to that tab. Serve the worker app over HTTPS, or use localhost with the
-published task configuration for testing.
+New batches created with a stepper support personal links. Workers can select **Copy personal link** and open the link on another browser or device to continue from the last saved step. The assignment, attempt number, answers, recorded times and original deadline carry over. Keep the link private. Opening it in another tab transfers saving to that tab.
 
-In these batches the guest role reads the task files and calls a worker API.
-The API grants access to one participation and saves its answers and position
-together in the existing ACL/Data tables. A single private resume table is
-shared by the installation. Existing batches and conversational tasks use the
-previous worker flow. Downloads across batches use the researcher profiles.
-Guest credentials are available without proof of participant identity.
+Use HTTPS for the deployed worker app. To test on localhost, use the AWS environment generated for your test batch. Use a fresh batch for tests that need to start from scratch and allow enough time with `time_assessment`. Deleting an ACL record revokes its personal link and removes that access entry. [Local Development](#local-development)
 
-`init.py` preserves the existing shared worker user and policy. Rebuild and verify
-the apps that still need to run before restricting shared access. If you use an
-existing AWS Budgets action, review its targets for the new worker roles.
+For batches with personal links, the guest role reads the task files and calls the worker API. The API grants access to one participation and saves its answers and position together in the existing DynamoDB ACL and Data tables. These batches share one private resume table per private bucket in the AWS region.
 
-### Step Overview
+Existing batches without personal links and batches created in conversational mode use the earlier worker flow. Set `modality` to `conversational` in `task.json` before the first deployment of a conversational batch. In the earlier worker flow, clearing the ACL resets access. Downloads across batches use the researcher profiles. [Task Results](#task-results)
 
-1. **Questionnaires** — Create one or more pre/post questionnaires workers complete before or after the task.
-2. **Evaluation Dimensions** — Define what each worker will assess for every HIT element.
-3. **Task Instructions** — Provide general instructions shown before the task starts.
-4. **Evaluation Instructions** — Provide in-task instructions shown while workers perform the task.
-5. **Search Engine** — Choose the search provider and (optionally) filter domains from results.
-6. **Task Settings** — Configure max tries, time limits (`time_assessment`), and the annotation interface; also **upload the HITs file** for the task.
-7. **Worker Checks** — Configure additional checks on workers.
-
-A document has a countdown when the base duration plus its extra time is greater than zero. With **Disable Forms**, assessment inputs lock at zero. Participants can continue if their answers are valid.
-
-The following table details the content of each configuration file.
-
-|              File              |                            Description                             |
-|:------------------------------:|:------------------------------------------------------------------:|
-|          `hits.json`           |            Contains the whole set of HITs of the task.             |
-|     `questionnaires.json`      |     Contains the definition of each questionnaire of the task.     |
-|       `dimensions.json`        | Contains the definitions of each evaluation dimension of the task. |
-|  `instructions_general.json`   |           Contains the general instructions of the task.           |
-| `instructions_evaluation.json` |         Contains the evaluation instructions of the task.          |
-|      `search_engine.json`      |      Contains the configuration of the custom search engine.       |
-|          `task.json`           |           Contains several general settings of the task.           |
-|         `workers.json`         |      Contains settings concerning worker access to the task.       |
-
-> **Note — Blocking & reset:** Crowd_Frame enforces limits via a DynamoDB **ACL**. For testing, use a **high `time_assessment`** to avoid accidental blocks. For batches with personal links, use a new test batch to start from a clean slate. Deleting an ACL record revokes its link and permanently removes the access history. For batches using the previous worker flow, clearing the ACL resets access.
-
-## Admin Dashboard
-
-Open the console by adding `/admin` to your task URL. `init.py` publishes this
-entry page for static hosting. Existing deployments can use `?admin=true` until
-they are republished.
-
-- **ACL** *(default)* — review current access entries, see who holds which units, and resolve or release entries when needed.
-- **Data** — look up a worker’s submissions and open any row to see the full details.
-- **Private bucket** — browse the files for the current task/batch and remove items you no longer need.
+`init.py` preserves the existing shared worker user and policy. Rebuild and verify the apps that still need to run before restricting shared access.
 
 ## HITs Allocation
 
-The HITs for a task must be stored in a special JSON file.
-Such a file can be manually uploaded when configuring the task itself.
-The file must comply with a special format that satisfies 6 requirements:
+A HIT is a unit of work assigned to a worker. Save the batch's HITs in `hits.json`.
 
-1. There must be an array of HITs (also called _units_);
-2. Each HIT must have a _unique_ input token attribute;
-3. Each HIT must have a _unique_ output token attribute;
-4. The number of elements for each HIT must be specified for each HIT;
-5. Each element must have an attribute named `id`
-6. Each element can have an arbitrary number of attributes.
+### HITs File
 
-The following fragment shows a valid configuration of a crowdsourcing task with 1 HIT.
+Use a JSON array with one object per HIT.
 
-````json
+| Field | Description |
+|:------|:------------|
+| `unit_id` | Unique string that identifies the HIT within the batch. |
+| `token_input` | Unique input token for the HIT. Use a string. |
+| `token_output` | Unique output token for the HIT. Use a string. |
+| `documents_number` | Number of elements in `documents`. |
+| `documents` | Array of elements assigned to the worker. Give each element a string `id`. Add attributes such as `text` as needed. |
+
+Use the same `id` when the same element appears in multiple HITs. If a document needs its own settings, add a `documents_params` object to the HIT and use the document ID as the key. For a survey with only questionnaires, use an empty `documents` array and set `documents_number` to `0`.
+
+This example contains one HIT with one document.
+
+```json
 [
     {
         "unit_id": "unit_0",
@@ -391,113 +378,29 @@ The following fragment shows a valid configuration of a crowdsourcing task with 
         ]
     }
 ]
-````
+```
 
-Note that:
-
-1. Initially the deploy script creates an empty configuration
-2. You can upload the HITs during configuration step 6
+To deploy a prepared file, put it in `data/build/task/` before running `init.py`. In the Generator, use **Choose a HIT file** in **Task Settings**, then review the HITs and select **Upload configuration** in **Summary**. [Task Configuration](#task-configuration)
 
 ### Manual Allocation
 
-HITs can also be built manually.  
-Start by choosing an attribute whose values divide the dataset into classes.  
-Pools of elements are then created, one per class, and four parameters are defined:
+This method uses one attribute to define classes and gives every document the same exact number of appearances. Use the solver for several attributes or a minimum number of appearances. [Automatic Allocation](#automatic-allocation)
 
-1. total number of elements to allocate,
-2. number of elements per HIT,
-3. number of elements per class,
-4. number of repetitions per element.
+1. Group the documents by the value of the chosen attribute. Each domi scument belongs to one class and has a unique ID in the source list.
+2. Choose the number of documents per HIT, the quota for each class and the exact number of appearances per document. Use positive whole numbers. The class quotas must add up to the HIT size.
+3. Calculate the total number of HITs. With $n$ documents, $k$ documents per HIT and $p$ appearances per document, the total is $m = \frac{n \cdot p}{k}$. Check that $m$ is a whole number. For each class, its quota times $m$ must equal its number of documents times $p$. The quota must be at most the number of distinct documents in that class.
+4. Fill the HITs one class at a time.
 
-Each pool is updated to include the required repetitions. HITs are then built iteratively by sampling elements from each class until a duplicate-free sample is obtained. Selected elements are removed
-from the pool once used. The total number of HITs is determined by these parameters.  
-The allocation matrix can be serialized for later reference, and the final HITs exported in the required format.
+   ```text
+   Start with m empty HITs.
+   For each class:
+       Repeat its list of documents p times in the same order.
+       Split the list into blocks of the same size as the class quota.
+       Add block i to HIT i for each i from 1 to m.
+   ```
 
-The first algorithm below shows the main allocation procedure, while the second details the `singleHIT(...)` sub-procedure used to sample a set of unique elements.  
-If $n$ elements must be allocated into HITs of $k$ positions, each repeated $p$ times, the total number of HITs is:
-
-$m = \frac{n \cdot p}{k}$
-
-```pseudo
-Algorithm: Allocate dataset into HITs
-
-elementsFiltered ← filterElements(attribute, valuesChosen)
-classes ← valuesChosen
-pools ← List()
-
-for class in classes do
-    elementsClass ← findElements(elementsFiltered, class)
-    pool ← unique(elementsClass)
-    pools.append(pool)
-end for
-
-totalElements ← len(elementsFiltered)
-classElementsNumber ← len(classes)
-hitElementsNumber ← k
-repetitionsElement ← p
-
-for pool in pools do
-    pool ← extendPool(repetitionsElement)
-end for
-
-poolsDict ← mergePools(pools, classes)
-hits ← List()
-
-for index in range((totalElements * repetitionsElement) / hitElementsNumber) do
-    hitSample ← singleHit(poolsMerged)
-    hitSample ← shuffle(hitSample)
-    hits.append(hitSample)
-end for
-
-hits.serialize(pathAssignments)
-hitsFinal ← List()
-
-for hit in hits do
-    index ← index(hit)
-    unitId ← concat("unit_", index)
-    tokenInput ← randomString(11)
-    tokenOutput ← randomString(11)
-    hitObject ← BuildJSON(unitId, tokenInput, tokenOutput, hitElementsNumber)
-
-    for indexElem in range(hitElementsNumber) do
-        hitObject["documents"] ← hits[indexElem]
-    end for
-
-    hitsFinal.append(hitObject)
-end for
-
-hitsFinal.serialize(pathHits)
-```
-
-```pseudo
-Algorithm: singleHIT (sample without duplicates)
-
-containsDuplicates ← True
-while containsDuplicates do
-    sample ← List()
-
-    for class in classes do
-        for indexClass in range(classElementsNumber) do
-            element ← random(poolsDict[class])
-            sample.append(element)
-        end for
-    end for
-
-    if checkDuplicates(sample) == False then
-        containsDuplicates ← False
-    end if
-end while
-
-for s in sample do
-    for c in classes do
-        if s ∈ pool[c] then
-            pool[c].remove(s)
-        end if
-    end for
-end for
-
-return sample
-```
+   Every block has distinct documents because it is at most as long as the original class list. For example, with documents `A`, `B`, `C`, a quota of two and two appearances per document, the repeated list `A B C A B C` gives the blocks `A B`, `C A` and `B C`.
+5. If the task allows it, shuffle the documents within each HIT. Give each HIT its own unit ID and tokens, set the document count and save the array as `hits.json`. You can also save the allocation matrix for reference.
 
 ### Automatic Allocation
 
@@ -621,547 +524,182 @@ Use Docker with Compose, `curl` and Python 3. Compose uses the solver image spec
 
 ## Quality Checks
 
-Crowd_Frame supports **custom quality checks** per evaluation dimension (enable them in the configuration). Implement your logic in the static method `performGoldCheck` in `data/build/skeleton/goldChecker.ts`.
+A task passes its final quality checks when the forms are valid, the time requirement is met and every gold check passes. A gold check compares a worker's answers or notes with an expected result you define. Mark the documents with `GOLD` and turn on **Gold Dimension** to pass the selected answers to the checker. The generated checker passes every gold document until you add your own rule.
 
-Quality checks run **only** on elements marked as gold. Mark an element by **prefixing its `id` with `GOLD`**. In the example below, the second document in a HIT is marked for the check.
+1. In `hits.json`, mark the documents you want to check. The app detects the uppercase text `GOLD` anywhere in a document ID. Use a prefix such as `GOLD-D2` and reserve it for documents you want to check. [HITs File](#hits-file)
+2. In **Dimensions**, turn on **Gold Dimension** for each dimension you want to check. If you edit `dimensions.json` directly, set `"gold": true` on those dimensions.
+3. Edit `data/build/skeleton/goldChecker.ts`. If the file is missing, `init.py` generates it. `init.py` keeps an existing checker when you run it again.
+4. In `performGoldCheck`, write your rule between the two `CONTROL IMPLEMENTATION` comments. Set `goldCheck` to `false` when the current gold document fails. The method returns one boolean per gold document and returns `[true]` when there are none.
+5. Test the task with a passing and a failing answer before publishing the checker with `init.py`. [Local Development](#local-development)
 
-The snippet below shows the **default checker** generated by the initializer. `goldConfiguration` is an array where each entry includes the gold `document`, the worker `answers` for dimensions with checks enabled, and optional `notes`. Write your control between the two comment blocks; return one boolean per gold element (`true` = pass, `false` = fail).
+This HIT contains one regular document and one gold document.
 
-> Note: with strict TypeScript checks enabled (`noUnusedLocals` / `noUnusedParameters`), the generated stub includes a small no-op helper (`markAsUsed`) to avoid TS6133 while placeholders are still unused. You can remove the call once your implementation uses all variables/parameters.
-
-````json
+```json
 [
-  {
-    "unit_id": "unit_0",
-    "token_input": "ABCDEFGHILM",
-    "token_output": "MNOPQRSTUVZ",
-    "documents_number": 2,
-    "documents": [
-      {
-        "id": "identifier_1",
-        "text": "..."
-      },
-      {
-        "id": "GOLD-identifier",
-        "text": "..."
-      }
-      /* Gold element */
-    ]
-  }
+    {
+        "unit_id": "unit_0",
+        "token_input": "ABCDEFGHILM",
+        "token_output": "MNOPQRSTUVZ",
+        "documents_number": 2,
+        "documents": [
+            {"id": "D1", "text": "Regular document"},
+            {"id": "GOLD-D2", "text": "Gold document"}
+        ]
+    }
 ]
-````
-
-````typescript
-export class GoldChecker {
-
-  private static markAsUsed(...values: unknown[]): void {
-    void values;
-  }
-
-  static performGoldCheck(goldConfiguration : Array<Object>, taskType = null) {
-
-    let goldChecks = new Array<boolean>()
-
-    /* If there are no gold elements there is nothing to be checked */
-    if(goldConfiguration.length<=0) {
-      goldChecks.push(true)
-      return goldChecks
-    }
-
-    for (let goldElement of goldConfiguration) {
-
-      /* Element attributes */
-      let document = goldElement["document"]
-      /* Worker's answers for each gold dimensions */
-      let answers = goldElement["answers"]
-      /* Worker's notes*/
-      let notes = goldElement["notes"]
-
-      GoldChecker.markAsUsed(taskType, document, answers, notes);
-
-      let goldCheck = true
-
-      /* CONTROL IMPLEMENTATION STARTS HERE */
-      /* Write your code; the check for the current element holds if goldCheck remains set to true */
-
-      /* CONTROL IMPLEMENTATION ENDS HERE */
-      /* Push goldCheck inside goldChecks array for the current gold element */
-      goldChecks.push(goldCheck)
-
-    }
-
-    return goldChecks
-
-  }
-}
-
-````
-
-## Local Development
-
-1. Install the dependencies and prepare a test batch using the [Quickstart](#quickstart). Keep its generated environment and skeleton files under `data/build/`.
-2. From the repository root, choose the command for the configuration you want to use.
-
-   | Configuration | English | Italian |
-   |:--------------|:--------|:--------|
-   | JSON files in `data/build/task/` | `yarn serve:local` | `yarn serve:local:it` |
-   | Published configuration on S3 | `yarn serve` | `yarn serve:it` |
-
-   For local JSON, put your files in `data/build/task/` before starting Angular. The command checks for missing or invalid JSON files. After an edit, wait for Angular to rebuild and reload the task. The S3 commands use the `configuration_local: false` setting generated by `init.py`.
-3. Open the URL printed by Angular to view the task. When you need the dashboard or the Generator, open `/admin` and sign in with the batch's Cognito administrator account. [Administrator Authentication](#administrator-authentication)
-
-### Test the Backend
-
-The worker page uses the AWS settings from `data/build/environments/environment.ts` for access, assignments and saves. In batches with personal links, the worker API reads `hits.json`, `task.json` and `workers.json` from the private S3 bucket even when the local app reads its JSON files from disk. To test changes to those files end to end, rerun `init.py` for the test batch. If you make the changes in the Generator, use **Upload configuration** to publish them to S3. [Task Configuration](#task-configuration)
-
-To test resume, use a test batch that supports personal links and open the worker page on `http://localhost:4200` or `http://127.0.0.1:4200`. Start an attempt, save some progress and use **Copy personal link**. Open the link in another browser on the same computer to check that the attempt resumes from the saved step. [Worker Access](#worker-access)
-
-Keep generated files and credentials outside version control.
-
-### Update Translations
-
-Run these commands from the repository root with the `Crowd_Frame` environment active. Update the catalogs when you change interface text or update a dependency that supplies its own messages. Use `i18n` in Angular templates and `$localize` for interface text in TypeScript.
-
-1. Extract the current English messages and update the Italian catalog.
-
-   ```bash
-   yarn translate
-   python scripts/update_translations.py
-   ```
-
-2. Fill in the empty `<target>` elements in `src/locale/messages.it.xlf`. The script leaves these empty for new messages and for translations that need review after a change. Keep the placeholder IDs in the Italian text.
-3. Check the catalog and build the Italian app. Review and commit both catalog files.
-
-   ```bash
-   python scripts/update_translations.py --check
-   yarn ng build --configuration production-it
-   ```
-
-`init.py` checks the saved catalog before an Italian deployment and uses it for the build.
-
-## Dependency Maintenance
-
-Crowd_Frame uses separate dependency stacks for the Angular frontend and the Python tooling. Review dependencies periodically, especially before preparing a release.
-
-### Frontend Dependencies
-
-The frontend uses **Yarn 4 (Berry)**. Use Yarn commands rather than npm commands so that `yarn.lock` and the package manager configuration remain consistent.
-
-```bash
-corepack enable
-corepack prepare yarn@4.19.0 --activate
-yarn install --immutable
-yarn npm audit --all --recursive
-yarn up -i
 ```
 
-Apply major frontend upgrades one package at a time, then test the application:
+Each entry in `goldConfiguration` gives the checker the `document`, the worker's `answers` for the gold dimensions and any available `notes`. For example, in a document assessment with a gold dimension named `relevance` and an answer value of `relevant`, you can add this rule in the generated checker.
 
-```bash
-yarn ng build
-yarn ng serve
+```typescript
+goldCheck = answers["relevance_value"] === "relevant";
 ```
 
-Avoid npm commands in the frontend. They may generate a `package-lock.json` or trigger npm peer-resolution conflicts.
+Use the values defined in the dimension configuration. In conversational tasks, answers are grouped under the dimension name, so read `answers["relevance"]` for that dimension.
 
-### Python Dependencies
+## Worker Recruitment
 
-Python dependencies are pinned in `requirements.txt`, which is generated from `requirements.in` with `pip-compile`. Do not edit `requirements.txt` manually.
-
-Check the pinned dependencies for known vulnerabilities:
-
-```bash
-conda activate Crowd_Frame
-
-python -m pip install --upgrade pip pip-tools pip-audit
-pip-audit -r requirements.txt
-```
-
-For targeted security updates, update only the affected package and regenerate the lockfile:
-
-```bash
-pip-compile --upgrade-package package-name --output-file=requirements.txt requirements.in
-python -m pip install -r requirements.txt
-pip-audit -r requirements.txt
-```
-
-If a broader refresh is needed, regenerate the full lockfile:
-
-```bash
-pip-compile --upgrade --output-file=requirements.txt requirements.in
-python -m pip install -r requirements.txt
-pip-audit -r requirements.txt
-```
-
-### Release Checks
-
-Before tagging a release, run at least:
-
-```bash
-yarn install --immutable
-yarn ng build
-pip-audit -r requirements.txt
-git status --short
-```
-
-Commit dependency updates separately from feature changes whenever possible.
-
-## Task Performing
-
-To publish a task, choose how you will recruit workers: via a supported platform or **manually**. The publishing steps vary by option. Pick one of the subsections below and follow its instructions.
-
-Supported platforms: **mturk**, **prolific**, or **none** (manual recruitment).
+Choose how to recruit workers before you run `init.py`. Set `platform` in `data/.env` to `none` for manual recruitment, `mturk` for Amazon Mechanical Turk or `prolific` for Prolific. Prepare the batch configuration and its HITs before recruiting. [Task Configuration](#task-configuration) · [HITs Allocation](#hits-allocation)
 
 ### Manual Recruitment
 
-To recruit workers manually (no platform integration):
+1. Set `platform=none` in `data/.env` and run `python init.py` from the `data` folder.
+2. Open the HTTPS link printed under **Deploy Bucket Endpoint** and check the worker page. Share that link with your participants.
+3. If you want to assign IDs yourself, give each worker a distinct link with their ID in `workerId`. Crowd_Frame generates an ID for a new worker who opens the task without one.
 
-1. Set `platform = none` in `data/.env`.
-2. (Optional) Generate and assign each worker an identifier, e.g., `randomWorkerId`.
-3. Append the identifier to the task URL as a GET parameter (exact casing `workerId`):  
-   `?workerId=randomWorkerId`
-4. Share the full link with each worker (example):  
-   `https://<deploy_bucket>.s3.<region>.amazonaws.com/<task_name>/<batch_name>/index.html?workerId=randomWorkerId`
-5. Wait for completion.
-
-**Note:** Steps 2–3 are optional. If you share the base URL **without** `workerId`, Crowd_Frame generates one on first access.
-
----
+   ```text
+   https://<deploy_bucket>.s3.<region>.amazonaws.com/<task_name>/<batch_name>/index.html?workerId=worker01
+   ```
 
 ### Amazon Mechanical Turk
 
-To recruit via MTurk:
-
-1. Set `platform = mturk` in `data/.env`.
-2. In MTurk, create the task and set its general parameters and **criteria**.
-3. Go to the build output for MTurk:  
-   `data/build/mturk/`
-4. Copy the wrapper HTML:  
-   `data/build/mturk/index.html`
-5. Paste it into the MTurk **Design Layout** box.
-6. Preview and save the task project.
-7. Publish the task and upload the tokens file:  
-   `data/build/mturk/tokens.csv`  
-   *(Client-side validation will only enable **Submit** when a pasted token matches.)*
-8. Review submission statuses in the **Manage** tab.
-
-> **Security:** Keep `data/build/mturk/tokens.csv` private. It is used for submission validation.
-
----
+1. Set `platform=mturk` and run `python init.py` from the `data` folder. This generates `data/build/mturk/index.html` and `data/build/mturk/tokens.csv` for the batch.
+2. In MTurk Requester, create or edit a project. Set the reward, time limit and worker qualifications. Open the HTML source editor under **Design Layout** and paste the contents of `data/build/mturk/index.html`.
+3. Check that the task link in the HTML starts with `https://`. If the link to CloudFront starts with the domain name, add `https://` to the `href` before saving the project.
+4. Choose **Publish Batch** for the project and upload `data/build/mturk/tokens.csv` when prompted for the batch data. The file supplies the `tokens` variable used by the wrapper to check the output token in the browser.
+5. Preview the batch and check that the task link opens the correct batch. Review the cost, publish the batch and track submissions in **Manage**. [MTurk Requester Guide](https://docs.aws.amazon.com/AWSMechTurk/latest/RequesterUI/PublishingYourBatchofHITs.html)
 
 ### Prolific
 
-To recruit via Prolific:
+1. Set `platform=prolific` and `prolific_api_token` in `data/.env`. Set `prolific_project_id` if you want to choose the project or if the API provides no current project. Set `prolific_completion_code` to the code you want to use, or to the existing code if the study is already set up. [Prolific Settings](#prolific-settings)
+2. Run `python init.py` from the `data` folder. It looks for the exact internal study name `<task_name>_<batch_name>`. If it finds the study, it leaves its settings as they are. Otherwise it creates a draft with the task URL, general instructions and one recruitment place per HIT. Check the study ID printed by the script.
+3. If you omitted the completion code for a new draft, copy the code printed by `init.py` into `prolific_completion_code` and rerun `init.py` before recruiting. This puts the same code in the app, where the **Complete** button uses it to return workers to Prolific. The generated code for `Science-Demo` and `Pilot-1` is `SCIENCEDEMO_PILOT1_OK`.
+4. Open the study in Prolific. Check the audience, places, estimated duration, reward and completion action. A draft created by `init.py` sets the completion code to approve submissions automatically. Preview the study to verify the participant ID and the **Complete** link. Publish the study from Prolific when ready. [Previewing Your Study](https://researcher-help.prolific.com/en/articles/445131-previewing-your-study)
 
-1. **Enable Prolific in Crowd_Frame**
+If you create the draft yourself in Prolific, use the internal name `<task_name>_<batch_name>` so the downloader can match the study to the batch. Use **External Study Link** with URL parameters and check that the preview link passes the participant ID as `workerID`. The API draft uses these parameters.
 
-   In `data/.env`:
+```text
+https://<deploy_bucket>.s3.<region>.amazonaws.com/<task_name>/<batch_name>/index.html?workerID={{%PROLIFIC_PID%}}&studyID={{%STUDY_ID%}}&sessionID={{%SESSION_ID%}}&platform=prolific
+```
 
-   - `platform = prolific`
-   - (optional) `prolific_api_token` – Prolific Researcher API token. If set, the init script can auto-create a draft study.
-   - (optional) `prolific_project_id` – Prolific project where the study is created. If unset, the user’s `current_project_id` is used.
-   - (optional) `prolific_completion_code` – Explicit completion code. If unset, Crowd_Frame uses a deterministic `<TASK_NAME>_<BATCH_NAME>_OK`.
+For the completion path, use the redirect URL for the same code as `prolific_completion_code`.
 
-2. **If `prolific_api_token` is set (API mode)**
+```text
+https://app.prolific.com/submissions/complete?cc=<COMPLETION_CODE>
+```
 
-   - On first deploy, the init script:
-     - Looks for a study with `internal_name = "<task_name>_<batch_name>"`.
-     - If it exists → logs it and **does not modify** it.
-     - If it does **not** exist → creates a **draft** study in the chosen project with:
-       - External link pointing to  
-         `https://<deploy_bucket>.s3.<region>.amazonaws.com/<task_name>/<batch_name>/index.html?...`
-       - URL parameters storing Prolific IDs.
-       - Description taken from the general instructions config.
-       - A `COMPLETED` completion code (from `prolific_completion_code` or the auto-generated one).
-   - Then open the draft in Prolific, configure audience and cost, and publish as usual.
+[Prolific Data Collection](https://researcher-help.prolific.com/en/articles/445127-data-collection)
 
-3. **If you do *not* use the API**
+## Admin Dashboard
 
-   - Create the study manually in Prolific:
-     - Set the internal study name to `<task_name>_<batch_name>` so the download script can match the study to its batch.
-     - Data collection → **External study link**:
-       ```text
-       https://<deploy_bucket>.s3.<region>.amazonaws.com/<task_name>/<batch_name>/index.html?workerID={{PROLIFIC_PID}}&platform=prolific
-       ```
-     - Enable **URL parameters** so `PROLIFIC_PID` is passed as `workerID`.
-     - Configure completion redirect to:
-       ```text
-       https://app.prolific.com/submissions/complete?cc=<COMPLETION_CODE>
-       ```
-       using the same `<COMPLETION_CODE>` value as `prolific_completion_code` (or the auto-generated one printed by the init script).
-   - Set audience, places, and cost as you normally would in Prolific.
+Open the `admin` page in the batch folder. If your task URL ends in `index.html`, replace that part with `admin`. Sign in with the batch's Cognito administrator account. [Administrator Authentication](#administrator-authentication)
 
+Existing deployments can use `?admin=true` until they are republished.
+
+- **ACL** is the default view. Review worker access and HIT assignments. Select **Details** to inspect a record or **Copy JSON** to copy it. You can delete individual access records. [Worker Access](#worker-access)
+- **Data** shows worker records. Enter a **Worker ID** and choose **Load first page** for the first page or **Load all for this worker** for all records for that worker. **Scan entire table** reads the batch's full Data table. You can inspect, copy or delete records.
+- **Private bucket** lists the S3 objects for the current task and batch. Filter by object key and use **Delete selected** to remove objects.
+- **ACL and HIT token check** checks ACL entries for your current public IP against `hits.json`. Use **Scan now** to find discrepancies. Review the rows before choosing **Apply selected fixes**. **Adopt** updates the stored tokens. **Release** ends the assignment for a missing HIT and records the removal time.
+- **Generator** lets you edit or reuse a task configuration and upload it for the current batch. [Generator](#generator)
+
+In **Data** and **Private bucket**, selections stay active when you change the filter. The dashboard asks for confirmation before deleting records or objects.
 
 ## Task Results
 
-Use the download script to fetch all results for a deployed task.
+1. In `data/.env`, set `task_name` and the AWS settings for the task. The downloader uses `config-user` for the private S3 bucket, `profile_name` for DynamoDB and `mturk-user` for MTurk. Make sure the profiles from setup are available. [AWS Profile](#aws-profile)
+2. Leave `batch_prefix` empty to include all available batches. It matches text anywhere in the batch name, so `Pilot` also matches `Study-Pilot-1`. Each selected batch must still have its ACL table. [Download Settings](#download-settings)
+3. Run these commands from the repository root.
 
-### Steps
-
-1. Go to the project root:
    ```bash
-   cd ~/path/to/project
-   ```
-2. Enter the `data` folder:
-   ```bash
-   cd data
-   ```
-3. Run the downloader:
-   ```bash
-   python download.py
+   conda activate Crowd_Frame
+   python -m data.download
    ```
 
-The script will:
+Open `data/result/<task_name>/` for the results.
 
-- download per-worker snapshots of raw data;
-- refine raw data into tabular files;
-- save the deployed task configuration;
-- generate support files with worker IP and user-agent attributes;
-- (if `enable_crawling=true`) crawl pages retrieved by the in-task search engine.
+| Folder | Contents |
+|:-------|:---------|
+| `Task` | Saved configuration for each batch. |
+| `Data` | One JSON file per worker with snapshots of their work. |
+| `Resources` | Details about worker IP addresses and browsers, when available. |
+| `Dataframe` | CSV files for analysis and platform reports. |
+| `Crawling` | Saved search result pages and fetch metadata when crawling is enabled. |
 
-All outputs are stored under:
+A successful download rebuilds the task CSVs for the selected batches. The worker JSON files keep previously saved snapshots from other batches. Keep a copy of the CSVs if you need to compare two separate downloads.
 
-```
-data/result/<task_name>/
-```
+### Saved Configuration
 
-where `<task_name>` matches your environment variable. The folder is created if it does not exist.
+Open `Task/<batch_name>/` to find configuration files such as `hits.json`, `dimensions.json` and `task.json`. The downloader fills missing files from the private S3 bucket. When S3 has no configuration files for the batch, it looks in `data/tasks/<task_name>/<batch_name>/task/`. Existing copies in `Task` are kept. [Configuration Files](#configuration-files)
 
-|   Folder    | Description                                                                                            |
-|:-----------:|:-------------------------------------------------------------------------------------------------------|
-|   `Data`    | Per-worker snapshots of raw data.                                                                      |
-| `Dataframe` | Tabular, analysis-ready files derived from raw data.                                                   |
-| `Resources` | Two support files per worker with IP and user-agent attributes.                                        |
-|   `Task`    | Backup of the task configuration.                                                                      |
-| `Crawling`  | Source and metadata for pages retrieved by the in-task search engine (created only if crawling is on). |
+### Worker Snapshots
 
-> **Privacy:** IP and user-agent data in `Resources` may be personal data. Handle according to your organization’s policies and applicable laws (for example GDPR).
+Each file in `Data` is a JSON array. The same worker can have snapshots for several batches or assignments. A snapshot contains the saved checks, questionnaire and document answers, comments, logs and related task data. Use `worker.identifier`, `task.batch_name` and `task.unit_id` to find the records you need.
 
----
+The filename uses the worker ID when the name is valid and available. Otherwise the downloader uses a readable name with a stable suffix. The original ID stays in `worker.identifier`. `source_path` is relative to the `data` folder, and the other `source_*` fields identify the DynamoDB tables. Here are the identifying fields from one snapshot.
 
-### `result/Task`
-
-The `Task` folder contains a backup of the task configuration.
-
----
-
-### `result/Data`
-
-The `Data` folder stores one JSON file per worker for the task. Its **top level is an array** of snapshots from the worker's downloaded batches.
-The filename uses the worker identifier when it forms a portable, available name. A name with a stable suffix is used when needed.
-The `source_*` attributes reference the originating DynamoDB tables and the actual local snapshot path.
-
-````json
+```json
 [
     {
-        "source_path": "result/Your_Task/Data/ABEFLAGYVQ7IN4.json",
-        "source_data": "Crowd_Frame-Your-Task_Your-Batch_Data",
-        "source_acl": "Crowd_Frame-Your-Task_Your-Batch_ACL",
-        "source_log": "Crowd_Frame-Your-Task_Your-Batch_Logger",
+        "source_path": "result/Science-Demo/Data/worker01.json",
+        "source_data": "Crowd_Frame-Science-Demo_Pilot-1_Data",
+        "source_acl": "Crowd_Frame-Science-Demo_Pilot-1_ACL",
+        "source_log": null,
         "task": {
-            "...": "..."
+            "task_name": "Science-Demo",
+            "batch_name": "Pilot-1",
+            "unit_id": "unit_0"
         },
         "worker": {
-            "id": "ABEFLAGYVQ7IN4"
-        },
-        "ip": {
-            "...": "..."
-        },
-        "uag": {
-            "...": "..."
-        },
-        "checks": [
-            "..."
-        ],
-        "questionnaires_answers": [
-            "..."
-        ],
-        "documents_answers": [
-            "..."
-        ],
-        "comments": [
-            "..."
-        ],
-        "logs": [
-            "..."
-        ],
-        "questionnaires": {
-            "...": "..."
-        },
-        "documents": {
-            "...": "..."
-        },
-        "dimensions": {
-            "...": "..."
+            "identifier": "worker01"
         }
     }
 ]
-````
-
----
-
-### `result/Resources`
-
-The `Resources` folder contains **two JSON files per worker**. Their names share the base name of the worker snapshot.
-For worker `ABEFLAGYVQ7IN4`, these are `ABEFLAGYVQ7IN4_ip.json` and `ABEFLAGYVQ7IN4_uag.json`.
-
-- `<worker>_ip.json`: reverse-lookup of IPs (geolocation, provider, headers).
-- `<worker>_uag.json`: parsed user-agent details (browser/OS/device).
-
-Examples (subset):
-
-````json
-{
-    "203.0.113.42": {
-        "country_name": "Kenya",
-        "country_code_iso2": "KE",
-        "region_name": "Nairobi",
-        "timezone_name": "Africa/Nairobi",
-        "provider_name": "Example ISP",
-        "content_type": "text/html; charset=utf-8",
-        "status_code": 200
-    }
-}
-````
-
-````json
-{
-    "Mozilla/5.0 (Linux; Android 11; ... )": {
-        "browser_name": "Chrome",
-        "browser_version": "115.0",
-        "os_family": "Android",
-        "device_brand": "Samsung",
-        "device_type": "mobile",
-        "device_max_touch_points": 5,
-        "ua_type": "mobile-browser"
-    }
-}
-````
-
-### `result/Crawling`
-
-The `Crawling` folder stores captures of the web pages retrieved by the in-task search engine.  
-Crawling is **optional** and is enabled via the `enable_crawling` environment variable.
-
-#### Workflow
-
-1. The download script creates two subfolders: `Metadata/` and `Source/`.
-2. Each retrieved page is assigned a UUID (for example `59c0f70f-c5a6-45ec-ac90-b609e2cc66d7`).
-3. The script attempts to download the page source. If successful, the raw content is saved to `Source/<UUID>_source.<ext>` (the extension depends on the content type).
-4. Metadata for each fetch is written to `Metadata/<UUID>_metadata.json` (always; success or failure).
-
-#### Directory layout
-
-```
-result/
-└─ Crawling/
-   ├─ Metadata/
-   │  ├─ 59c0f70f-c5a6-45ec-ac90-b609e2cc66d7_metadata.json
-   │  └─ ...
-   └─ Source/
-      ├─ 59c0f70f-c5a6-45ec-ac90-b609e2cc66d7_source.html
-      └─ ...
 ```
 
-#### Metadata contents
+### IP and Browser Details
 
-Each `<UUID>_metadata.json` includes, at minimum:
+The files in `Resources` use the same base name as the worker snapshot. For `worker01.json`, look for `worker01_ip.json` and `worker01_uag.json`. The first file is keyed by IP address and the second by the user agent string. The fields available depend on the data collected and the lookup providers you configure. Keep these files private because they contain IP addresses and browser details. [Download Settings](#download-settings)
 
-- `response_uuid`, `response_url`, `response_timestamp`
-- `response_status_code`, `response_error_code` (if any)
-- `response_content_type`, `response_content_length`, `response_encoding`
-- `response_source_path`, `response_metadata_path`
-- a `data` object with selected response headers
+### Crawled Pages
 
-#### Example
+Set `enable_crawling=true` to fetch the URLs saved in `workers_urls.csv`. The downloader fetches each distinct URL and reuses successful captures from previous runs when available. Use `response_uuid` to join the search result rows to `workers_crawling.csv`. Several search rows can refer to the same capture.
 
-````json
-{
-    "attributes": {
-        "response_uuid": "59c0f70f-c5a6-45ec-ac90-b609e2cc66d7",
-        "response_url": "...",
-        "response_timestamp": "...",
-        "response_error_code": null,
-        "response_source_path": "...",
-        "response_metadata_path": "...",
-        "response_status_code": 200,
-        "response_encoding": "utf-8",
-        "response_content_length": 125965,
-        "response_content_type": "text/html; charset=utf-8"
-    },
-    "data": {
-        "date": "Wed, 08 Jun 2022 22:33:12 GMT",
-        "content_type": "text/html; charset=utf-8",
-        "content_length": "125965",
-        "...": "..."
-    }
-}
-````
+- `Crawling/Metadata/<UUID>_metadata.json` records the URL, fetch time and status or error. Its `attributes` contain the fetch details. Its `data` contains response headers or the error description.
+- `Crawling/Source/<UUID>_source.<ext>` holds the response body when it was saved. The extension depends on the response type, for example `.html` or `.pdf`.
 
-**Notes**
+### Analysis CSV Files
 
-- Non-HTML resources (PDF, images) are saved with the appropriate extension. Metadata is still JSON.
-- If crawling is disabled, the `Crawling/` directory is not created.
+Start with `workers_acl.csv` for the assignments and `workers_answers.csv` or `workers_questionnaire.csv` for the responses. Files and columns depend on what the task recorded.
 
----
+| File | Contents |
+|:-----|:---------|
+| `workers_acl.csv` | Worker access, assignment and attempt details. |
+| `workers_answers.csv` | Saved document answers, with columns for the evaluation dimensions. |
+| `workers_documents.csv` | Documents evaluated during the task. |
+| `workers_questionnaire.csv` | Questionnaire answers. |
+| `workers_dimensions_selection.csv` | Dimension selections and their timestamps. |
+| `workers_notes.csv` | Worker annotations. |
+| `workers_comments.csv` | Comments left by workers. |
+| `workers_urls.csv` | Search queries and retrieved results. |
+| `workers_crawling.csv` | Fetch results and local paths for crawled pages. |
+| `workers_logs.csv` | Logger events ordered by worker and client time. |
+| `workers_ip_addresses.csv` | IP address information by worker and batch. |
+| `workers_user_agents.csv` | Browser and device information by worker and batch. |
+| `workers_mturk_data.csv` | MTurk HITs and approved assignments. |
+| `workers_prolific_study_data.csv` | Prolific studies and submissions. |
+| `workers_prolific_demographic_data.csv` | Prolific participant demographics by submission. |
 
-### `result/Dataframe`
-
-The `Dataframe` folder contains a refined, tabular view of each worker snapshot.  
-Data are loaded into **DataFrames** (2-D tables with labeled rows and columns) and exported as CSV files. The number of exported files (up to about 10) depends on your configuration.
-
-Granularity varies by file. For example, `workers_urls` has one row per result returned by the search engine for each query and element and try. `workers_answers` has one row per element and try with the values
-for the evaluation dimensions. Use care when interpreting each file’s grain.
-
-The following fragments show (i) a sample access-control snapshot for a single worker and (ii) two answer rows for two elements of an assigned HIT.
-
-```csv
-worker_id,paid,task_id,batch_name,unit_id,try_last,try_current,action,time_submit,time_submit_parsed,doc_index,doc_id,doc_fact_check_ground_truth_label,doc_fact_check_ground_truth_value,doc_fact_check_source,doc_speaker_name,doc_speaker_party,doc_statement_date,doc_statement_description,doc_statement_text,doc_truthfulness_value,doc_accesses,doc_time_elapsed,doc_time_start,doc_time_end,global_outcome,global_form_validity,gold_checks,time_spent_check,time_check_amount
-ABEFLAGYVQ7IN4,False,Task-Sample,Batch-Sample,unit_1,1,1,Next,"Wed, 09 Nov 2022 10:19:16 GMT",2022-11-09 10:19:16 00:00,0.0,conservative-activist-steve-lonegan-claims-social-,false,1,Politifact,Steve Lonegan,REP,2022-07-12,"stated on October 1, 2011 in an interview on News 12 New Jersey's Power & Politics show:","Today, the Social Security system is broke.",10,1,2.1,1667989144,1667989146.1,False,False,False,False,False
-ABEFLAGYVQ7IN4,False,Task-Sample,Batch-Sample,unit_1,1,1,Next,"Wed, 09 Nov 2022 10:19:25 GMT",2022-11-09 10:19:25 00:00,1,yes-tax-break-ron-johnson-pushed-2017-has-benefite,true,5,Politifact,Democratic Party of Wisconsin,DEM,2022-04-29,"stated on April 29, 2022 in News release:","The tax carve out (Ron) Johnson spearheaded overwhelmingly benefited the wealthiest, over small businesses.",100,1,10.27,1667989146.1,1667989156.37,False,False,False,False,False
-```
-
-**Rules of thumb** (keep in mind when analyzing):
-
-1. Use `paid` for the assignment flag and `global_outcome` for the outcome of an individual attempt. [Attempts and Outcomes](#attempts-and-outcomes)
-2. `batch_name` appears in some files. Analyze results per batch when needed.
-3. `try_current` and `try_last` (where present) split data by attempts. `try_last` marks the most recent. Account for multiple tries per worker.
-4. `action` (when present) is one of `Back`, `Next`, `Finish`. Only `Next` and `Finish` rows reflect the latest answer for an element.
-5. `index_selected` (in `workers_urls`) marks results the worker clicked (`-1` means not selected). A value of `4` means three results had already been selected, `7` means six, and so on.
-6. `type` (in `workers_logs`) identifies the log record type. Logs are globally time-sorted.
-7. `workers_acl` holds useful worker-level info. Join to other files on `worker_id`.
-8. `workers_urls` lists all retrieved results. `workers_crawling` contains crawling info. Join them on `response_uuid`.
-9. `workers_dimensions_selection` shows the time order in which answers were chosen. Rows for one worker can be interleaved with others if multiple workers act concurrently.
-10. `workers_comments` contains final comments. It is optional, so it may be empty.
-
-**Produced files** (may vary by configuration):
-
-|                Dataframe                |                   Description                    |
-|:---------------------------------------:|:------------------------------------------------:|
-|            `workers_acl.csv`            | Snapshots of raw access/control data per worker. |
-|       `workers_ip_addresses.csv`        |        IP address information per worker.        |
-|        `workers_user_agents.csv`        |    Parsed user-agent information per worker.     |
-|          `workers_answers.csv`          |        Answers per evaluation dimension.         |
-|         `workers_documents.csv`         |       Elements evaluated during the task.        |
-|       `workers_questionnaire.csv`       |              Questionnaire answers.              |
-|   `workers_dimensions_selection.csv`    |     Temporal order of dimension selections.      |
-|           `workers_notes.csv`           |          Text annotations from workers.          |
-|           `workers_urls.csv`            |      Search queries and retrieved results.       |
-|         `workers_crawling.csv`          |          Data about crawled web pages.           |
-|           `workers_logs.csv`            |     Logger events produced during the task.      |
-|         `workers_comments.csv`          |           Final comments from workers.           |
-|        `workers_mturk_data.csv`         |         MTurk worker/assignment exports.         |
-|    `workers_prolific_study_data.csv`    |        Prolific study/submission exports.        |
-| `workers_prolific_demographic_data.csv` |          Prolific worker demographics.           |
-
-The MTurk report uses the task link from each HIT to match the selected batches and includes the approved assignments.
-
-Join the two Prolific CSV files on `study_id` and `submission_id`. Both include `task_name` and `batch_name` for filtering. The column headers are kept even when some fields have no values in the export.
-
-Both Prolific reports use `submission_completion_code` for the code entered by the participant.
-The study report stores the configured codes as a JSON array in `study_completion_codes` and the way Prolific collects the participant ID in `study_prolific_id_option`.
-
-Each download with `prolific_api_token` configured refreshes both Prolific reports for the selected batches. When the token is unavailable, the downloader can reuse saved reports that match the selected studies and current columns.
+When logger events are available, `Logs-Partial.zip` also contains the separate CSVs by worker.
 
 #### Attempts and Outcomes
 
@@ -1191,97 +729,190 @@ With `prolific_api_token` configured, the downloader fetches the two reports for
 
 ## FAQ & Troubleshooting
 
-### FAQ
+### Setup
 
-- **Paths with special characters**  
-  Avoid special characters in project paths (for example `º`). Some tools (CLI, Docker, Python) may fail to resolve these paths reliably.
+- **The script cannot find `.env`.** Save it as `data/.env`. If your file manager hides extensions, check that the filename does not end in `.txt`. Run the commands from the folders shown in the [Quickstart](#quickstart). In VS Code, open the repository folder before starting the terminal.
+- **The configuration uses Toloka.** Choose `none`, `mturk` or `prolific` in `data/.env`. [Worker Recruitment](#worker-recruitment)
 
-- **VS Code and working directory**  
-  VS Code terminals and tasks can start in the wrong working directory. Run scripts from an external shell (Terminal, PowerShell, cmd) at the repo root (or the expected subfolder), or set:
-  `File > Preferences > Settings > terminal.integrated.cwd`.
+### Angular Build
 
-- **`.env` filename**  
-  The file must be named exactly `.env` (not `.env.txt`).  
-  On **Windows**, enable “File name extensions” in Explorer; on **macOS**, use “Get Info” to verify the name.
+If Angular reports an unsupported Node.js version or Yarn is using a different version, check both from the repository root.
 
+```bash
+node --version
+yarn --version
+yarn node --version
+```
 
-- **Use Yarn, not npm**  
-  The frontend uses Yarn 4. Use `yarn install`, `yarn up`, and `yarn ng ...` commands instead of npm commands to avoid generating a `package-lock.json` or triggering npm peer-resolution conflicts.
+Compare the versions with `.nvmrc` and the `packageManager` field in `package.json`. If you use `nvm`, run `nvm use` from the repository root and follow the Corepack steps in the [Quickstart](#quickstart). If the versions still differ, use `command -v node` and `command -v yarn` on macOS and Linux, or `where.exe node` and `where.exe yarn` on Windows, to see which executables the shell finds. Use Yarn for the project dependencies.
 
-- **Wrong Node.js version during Angular build**  
-  If the Angular CLI reports an unsupported Node.js version even though the active shell uses the correct one, check which `node` and `yarn` binaries are being used. The build script may be resolving a global Yarn binary instead of the Corepack/Yarn binary from the active Node.js installation.
+If you suspect a stale build cache, stop the development server and run these commands from the repository root. Then retry the same build or start the development server again.
 
-  ```bash
-  node -v
-  which node
-  yarn -v
-  which yarn
-  yarn node -v
-  ```
+```bash
+yarn ng cache info
+yarn ng cache clean
+```
 
-  With `nvm`, select the supported Node.js version before running deployment scripts:
+The Angular cache for this project is in `.cache/`. [Angular CLI Cache](https://angular.dev/cli/cache)
 
-  ```bash
-  nvm use 24.22.3
-  corepack enable
-  corepack prepare yarn@4.19.0 --activate
-  export PATH="$HOME/.nvm/versions/node/v24.22.3/bin:$PATH"
-  ```
+### Solver and Docker
 
-- **Toloka support**  
-  Toloka integration has been removed from Crowd_Frame (the `toloka-kit` dependency and the Toloka build/download helpers are no longer part of the project).
+If the solver fails to start with `enable_solver=true`, start Docker and check that the terminal can reach it and run Compose.
 
-- **How do I reset a task that is blocked or unresponsive?**  
-  If workers cannot continue or the admin panel will not accept changes, you can restore a clean state by deleting the task’s records from the DynamoDB tables: `*_ACL`, `*_Data`, `*_Logger`. This unlocks
-  the task so you can reconfigure or redeploy.
+```bash
+docker info
+docker compose version
+```
 
-  > **Warning:** Deleting these records is irreversible and permanently erases progress and submissions. Do this only if you intend to restart from scratch.
+If both commands work but `init.py` still reports a Docker connection error, check the Python connection with the `Crowd_Frame` environment active.
 
-### Known Issues
+```bash
+python -c "import docker; print(docker.from_env().ping())"
+```
 
-- **Docker on Windows (`pypiwin32` error)**: on certain Windows-based Python distributions, the `docker` package triggers the following exception because the `pypiwin32` dependency fails to run its
-  post-install script:
-  ```
-  NameError: name 'NpipeHTTPAdapter' is not defined. Install pypiwin32 package to enable npipe:// support
-  ```
-  To fix this, run the following command from an elevated command prompt:
-  ```bash
-  python your_python_folder/Scripts/pywin32_postinstall.py -install
-  ```
+The Python check should print `True`. On Windows, if the Python error mentions `npipe://` or `pywin32`, make sure Docker Desktop is running and reinstall the Python requirements in the active environment. The Docker Python package installs `pywin32` on Windows. [Docker Info](https://docs.docker.com/reference/cli/docker/system/info/) · [Docker Compose Version](https://docs.docker.com/reference/cli/docker/compose/version/)
+
+### A Worker Cannot Continue
+
+1. Check that the worker is opening the correct batch. For batches with personal links, ask the worker to reopen their own link to continue from the last saved step. [Worker Access](#worker-access)
+2. Open the **ACL** view for the same batch and check the worker's assignment, status and remaining attempts. If the problem started after updating `hits.json`, use **ACL and HIT token check** to compare the ACL entries for your current public IP with the deployed HITs. Review the proposed changes before applying them. [Admin Dashboard](#admin-dashboard)
+3. If you need a clean run for testing, create a new batch. A new batch gives you separate assignments and leaves the existing study data available.
+
+## Local Development
+
+1. Install the dependencies and prepare a test batch using the [Quickstart](#quickstart). Keep its generated environment and skeleton files under `data/build/`.
+2. From the repository root, choose the command for the configuration you want to use.
+
+   | Configuration | English | Italian |
+   |:--------------|:--------|:--------|
+   | JSON files in `data/build/task/` | `yarn serve:local` | `yarn serve:local:it` |
+   | Published configuration on S3 | `yarn serve` | `yarn serve:it` |
+
+   For local JSON, put your files in `data/build/task/` before starting Angular. The command checks for missing or invalid JSON files. After an edit, wait for Angular to rebuild and reload the task. The S3 commands use the `configuration_local: false` setting generated by `init.py`.
+3. Open the URL printed by Angular to view the task. When you need the dashboard or the Generator, open `/admin` and sign in with the batch's Cognito administrator account. [Administrator Authentication](#administrator-authentication)
+
+### Test the Backend
+
+The worker page uses the AWS settings from `data/build/environments/environment.ts` for access, assignments and saves. In batches with personal links, the worker API reads `hits.json`, `task.json` and `workers.json` from the private S3 bucket even when the local app reads its JSON files from disk. To test changes to those files end to end, rerun `init.py` for the test batch. If you make the changes in the Generator, use **Upload configuration** to publish them to S3. [Manual Configuration](#manual-configuration)
+
+To test resume, use a test batch that supports personal links and open the worker page on `http://localhost:4200` or `http://127.0.0.1:4200`. Start an attempt, save some progress and use **Copy personal link**. Open the link in another browser on the same computer to check that the attempt resumes from the saved step. [Worker Access](#worker-access)
+
+Keep generated files and credentials outside version control.
+
+### Update Translations
+
+Run these commands from the repository root with the `Crowd_Frame` environment active. Update the catalogs when you change interface text or update a dependency that supplies its own messages. Use `i18n` in Angular templates and `$localize` for interface text in TypeScript.
+
+1. Extract the current English messages and update the Italian catalog.
+
+   ```bash
+   yarn translate
+   python scripts/update_translations.py
+   ```
+
+2. Fill in the empty `<target>` elements in `src/locale/messages.it.xlf`. The script leaves these empty for new messages and for translations that need review after a change. Keep the placeholder IDs in the Italian text.
+3. Check the catalog and build the Italian app. Review and commit both catalog files.
+
+   ```bash
+   python scripts/update_translations.py --check
+   yarn ng build --configuration production-it
+   ```
+
+`init.py` checks the saved catalog before an Italian deployment and uses it for the build.
+
+## Dependency Maintenance
+
+Run these commands from the repository root.
+
+### Frontend Dependencies
+
+Check direct and transitive dependencies for known vulnerabilities. [Yarn Audit](https://yarnpkg.com/cli/npm/audit)
+
+```bash
+yarn npm audit --all --recursive
+```
+
+Choose the packages to update in Yarn's interactive list. Review the resulting changes to `package.json` and `yarn.lock`. Use `yarn why package-name` to see which dependency brings in a package. [Yarn Upgrade Interactive](https://yarnpkg.com/cli/upgrade-interactive)
+
+```bash
+yarn upgrade-interactive
+```
+
+For Angular upgrades that require migrations, use `yarn ng update` and follow the instructions for the target version. After an upgrade, run the [Release Checks](#release-checks) and try the app with the [local development commands](#local-development). [Angular Update Guide](https://angular.dev/update-guide)
+
+### Python Dependencies
+
+Use the Python 3.13 environment from `environment.yml`. Install the maintenance tools if you need them, then audit the versions pinned in `requirements.txt`. [pip-audit](https://github.com/pypa/pip-audit)
+
+```bash
+conda activate Crowd_Frame
+python -m pip install pip-tools pip-audit
+pip-audit --no-deps -r requirements.txt
+```
+
+Change `requirements.in` when you add a dependency or change a version constraint. Run the command below without `--upgrade-package package-name` to regenerate the lockfile after an edit. To refresh one pin, replace `package-name` with the package you want to update. The resolver keeps the other pins where the constraints allow it. For a full refresh, use `--upgrade` in place of `--upgrade-package package-name`. [pip-tools](https://pip-tools.readthedocs.io/en/stable/)
+
+```bash
+pip-compile --index-url=https://pypi.org/simple --no-emit-index-url \
+    --upgrade-package package-name --output-file=requirements.txt requirements.in
+```
+
+Review the generated `requirements.txt`, then install and check the new pins.
+
+```bash
+python -m pip install -r requirements.txt
+python -m pip check
+pip-audit --no-deps -r requirements.txt
+```
+
+### Release Checks
+
+Use the generated configuration files for a test batch as described in [Local Development](#local-development). Run the frontend checks from the repository root.
+
+If your change affects interface text, update the catalogs before building. [Update Translations](#update-translations)
+
+```bash
+yarn install --immutable
+yarn tsc --noEmit -p tsconfig.app.json
+yarn lint
+yarn ng build --configuration production
+yarn ng build --configuration production-it
+```
+
+Run the Python checks above in the `Crowd_Frame` environment. Review the dependency changes before committing. Keep them in a separate commit when possible.
 
 ## Contributing
 
-Any contributions you make are **greatly appreciated**.
+1. Fork Crowd_Frame on GitHub and clone your fork.
+2. Create a branch for your change.
 
-1. Fork the Project
-2. Create your Feature Branch (`git checkout -b feature/dev-branch`)
-3. Commit your Changes (`git commit -m 'Add some Feature'`)
-4. Push to the Branch (`git push origin feature/dev-branch`)
-5. Open a Pull Request
+   ```bash
+   git checkout -b feature/your-change
+   ```
 
-## Releases & CI Policy
+3. Make your changes and run the [Release Checks](#release-checks).
+4. Stage the files you changed, replacing `path/to/file` with their paths. Commit the changes and push the branch to your fork.
 
-- **Source-only releases** — tagged versions publish the repository source as GitHub Releases; no prebuilt `dist/` is shipped.
-- **CI scope** — CI runs on **pull requests**:
-  - `quality`: type-check (no emit) and lint
-  - `build`: Angular production build (runs only if `quality` passes)
-- **Rationale** — builds depend on user-provided environment and platform settings (AWS buckets, base href, etc.), so prebuilt bundles are not portable.
+   ```bash
+   git add path/to/file
+   git commit -m "Describe your change"
+   git push -u origin feature/your-change
+   ```
 
+5. Open a pull request against Crowd_Frame. Describe what changed and how you tested it.
+
+The frontend workflow checks TypeScript, runs lint, checks Italian translations against the current source and builds both language versions. It runs on pull requests and can also be started manually. [CI Workflow](.github/workflows/ci-pr.yml)
 
 ## Original Article
 
-This software was presented at the Fifteenth ACM International Conference on Web Search and Data Mining (**WSDM 2022**).  
-If you use Crowd_Frame in your research, please cite the paper below. A repository-level citation file (**`CITATION.cff`**) is included, so you can also use GitHub’s **Cite this repository** button to
-export in multiple formats.
-
-**DOI:** https://doi.org/10.1145/3488560.3502182
+If you use Crowd_Frame in your research, please cite the paper presented at WSDM 2022. You can copy the citation below or use **Cite this repository** on GitHub to get it in APA or BibTeX. [Citation File](citation.cff)
 
 ### BibTeX
 
 ```bibtex
 @inproceedings{conference-paper-wsdm2022,
   author    = {Soprano, Michael and Roitero, Kevin and Bombassei De Bona, Francesco and Mizzaro, Stefano},
-  title     = {Crowd_Frame: A Simple and Complete Framework to Deploy Complex Crowdsourcing Tasks Off-the-Shelf},
+  title     = {{Crowd\_Frame}: A Simple and Complete Framework to Deploy Complex Crowdsourcing Tasks Off-the-Shelf},
   booktitle = {Proceedings of the Fifteenth ACM International Conference on Web Search and Data Mining},
   series    = {WSDM '22},
   year      = {2022},
@@ -1295,7 +926,7 @@ export in multiple formats.
 }
 ```
 
-### Plain-text citation
+### Plain Text Citation
 
 Soprano, M., Roitero, K., Bombassei De Bona, F., & Mizzaro, S. (2022). *Crowd_Frame: A Simple and Complete Framework to Deploy Complex Crowdsourcing Tasks Off-the-Shelf*. In **Proceedings of the
-Fifteenth ACM International Conference on Web Search and Data Mining (WSDM ’22)** (pp. 1605–1608). Association for Computing Machinery. https://doi.org/10.1145/3488560.3502182
+Fifteenth ACM International Conference on Web Search and Data Mining (WSDM ’22)** (pp. 1605–1608). Association for Computing Machinery. [DOI 10.1145/3488560.3502182](https://doi.org/10.1145/3488560.3502182)
