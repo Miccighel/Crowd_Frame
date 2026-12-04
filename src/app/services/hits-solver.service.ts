@@ -1,10 +1,12 @@
 import {HttpClient} from '@angular/common/http';
 import {HttpHeaders} from '@angular/common/http';
 import {Injectable} from '@angular/core';
-import {Observable} from 'rxjs';
+import {filter, Observable, repeat, switchMap, take, timeout} from 'rxjs';
 import {HitResponse} from '../models/solver/hit-response';
 import {HitRequest} from '../models/solver/hit-request';
 import {HitSolution} from '../models/solver/hit-solution';
+import {HitSolutionStatus} from '../models/solver/hit-solution-status';
+import {Hit} from '../models/skeleton/hit';
 
 @Injectable({
     providedIn: 'root'
@@ -21,9 +23,9 @@ export class HitsSolverService {
         this.client = client;
     }
 
-    getSolverConfiguration(config): Observable<JSON> {
+    getSolverConfiguration(config): Observable<{runners: string[]}> {
         this.solverEndPoint = config.environment.hit_solver_endpoint
-        return this.client.get<JSON>(this.solverEndPoint);
+        return this.client.get<{runners: string[]}>(this.solverEndPoint);
     }
 
     setRunners(response) {
@@ -44,12 +46,39 @@ export class HitsSolverService {
         return this.client.get<JSON>(url)
     }
 
-    createRequest(docs: Array<JSON>, identificationAttribute: string, min_item_rep: number, min_item_quality_level: number, categories: Array<string>, worker_assignment: Array<Object>, num_workers: number): HitRequest {
+    validateDocuments(docs: unknown): JSON[] {
+        if (!Array.isArray(docs) || docs.length === 0) {
+            throw new Error("The document file must contain a nonempty JSON array.");
+        }
+
+        const ids = new Set<string>();
+        for (const [index, document] of docs.entries()) {
+            const position = index + 1;
+            if (!document || typeof document !== "object" || Array.isArray(document)) {
+                throw new Error(`Document ${position} must be a JSON object.`);
+            }
+            if (!Object.hasOwn(document, "id")) {
+                throw new Error(`Document ${position} is missing the id field.`);
+            }
+
+            const id = document["id"];
+            if (typeof id !== "string" || !id.trim()) {
+                throw new Error(`Document ${position} needs an id that is a nonempty string.`);
+            }
+            if (ids.has(id)) {
+                throw new Error(`Document ${position} has a duplicate id.`);
+            }
+            ids.add(id);
+        }
+        return docs;
+    }
+
+    createRequest(docs: Array<JSON>, min_item_rep: number, min_item_quality_level: number, categories: Array<string>, worker_assignment: Record<string, number>, num_workers: number): HitRequest {
         let req = new HitRequest(min_item_rep, min_item_quality_level)
         categories.forEach(category => {
             req.addCategory(category, worker_assignment[category])
         })
-        req.addItems(docs, identificationAttribute)
+        req.addItems(docs)
         req.createProperties()
         req.addWorkers(num_workers)
 
@@ -67,12 +96,28 @@ export class HitsSolverService {
             {headers: head});
     }
 
-    checkSolutionStatus(url: string): Observable<JSON> {
-        return this.client.get<JSON>(`${this.solverEndPoint}${url}`)
-    }
+    solve(req: HitRequest): Observable<HitSolution> {
+        return this.submitRequest(req).pipe(
+            switchMap(response => {
+                const taskId = response?.task_id;
+                if (typeof taskId !== "string" || !taskId || response.url !== `/running/${encodeURIComponent(taskId)}`) {
+                    throw new Error("The solver returned an invalid request status.");
+                }
 
-    getSolution(task_id: string): Observable<HitSolution> {
-        return this.client.get<HitSolution>(`${this.solverEndPoint}/solution/${task_id}`)
+                return this.client.get<HitSolutionStatus>(`${this.solverEndPoint}${response.url}`).pipe(
+                    repeat({delay: 2000}),
+                    filter(status => {
+                        if (typeof status?.finished !== "boolean") {
+                            throw new Error("The solver could not report the status of this request.");
+                        }
+                        return status.finished;
+                    }),
+                    take(1),
+                    switchMap(() => this.client.get<HitSolution>(`${this.solverEndPoint}/solution/${encodeURIComponent(taskId)}`))
+                );
+            }),
+            timeout({first: 120_000})
+        );
     }
 
     generateToken(length: number) {
@@ -84,44 +129,75 @@ export class HitsSolverService {
         return token
     }
 
-    addToken(length: number, tokens: Array<string>) {
-        let token = this.generateToken(length)
-        while (tokens.includes(token)) token = this.generateToken(11)
-        return token
+    addToken(length: number, tokens: Set<string>) {
+        let token = this.generateToken(length);
+        while (tokens.has(token)) token = this.generateToken(length);
+        tokens.add(token);
+        return token;
     }
 
-    createHits(response: HitSolution, docs: Array<JSON>, identificationAttribute: string) {
-        let hits = []
-        let assignments = response.solution.Workers;
+    createHits(response: HitSolution, docs: Array<JSON>, request: HitRequest): Hit[] {
+        const assignments = response?.solution?.Workers;
+        if (!Array.isArray(assignments) || assignments.length !== request.workers.length) {
+            throw new Error("The solver returned an unexpected number of HITs.");
+        }
+        if (response.cost?.violations !== 0) {
+            throw new Error("The solver returned an allocation with unsatisfied constraints.");
+        }
 
-        let generated_tokens = []
-        for (let assignment of assignments) {
-            let dcms = []
-            for (let item of assignment.Assignments) {
-                let doc = this.getDocument(docs, item, identificationAttribute)
-                dcms.push(doc)
+        const workerIds = new Set(request.workers.map(worker => worker.id));
+        for (const assignment of assignments) {
+            if (!workerIds.delete(assignment?.Id)) {
+                throw new Error("The solver returned an unknown or duplicate worker assignment.");
+            }
+        }
+
+        const docsById = new Map<string, JSON>(this.validateDocuments(docs).map(doc => [doc["id"], doc]));
+
+        const hitSize = request.categories[0].levels.length * request.categories[0].worker_assignments;
+        const repetitions = new Map<string, number>();
+        const tokens = new Set<string>();
+        const hits = assignments.map((assignment, index) => {
+            const ids = assignment?.Assignments;
+            if (!Array.isArray(ids) || ids.length !== hitSize) {
+                throw new Error("The solver returned a HIT with an incorrect number of documents.");
             }
 
-            let tokenInput = this.addToken(11, generated_tokens)
-            let tokenOutput = this.addToken(11, generated_tokens)
-
-            let hit = {
-                documents_number: dcms.length,
-                documents: dcms,
-                unit_id: `unit_${assignments.indexOf(assignment)}`,
-                token_input: tokenInput,
-                token_output: tokenOutput
+            if (new Set(ids).size !== ids.length) {
+                throw new Error("The solver returned a HIT with duplicate documents.");
             }
-            hits.push(hit)
-        }
-        return hits
-    }
 
-    getDocument(docs: Array<JSON>, id: string, identificationAttribute: string): JSON | null {
-        for (let doc of docs) {
-            if (doc[identificationAttribute] == id) return doc;
-        }
-        return null; // Always return something!
-    }
+            const documents = ids.map(id => {
+                const document = docsById.get(id);
+                if (!document) throw new Error("The solver returned an unknown document.");
+                repetitions.set(id, (repetitions.get(id) ?? 0) + 1);
+                return document;
+            });
 
+            for (const category of request.categories) {
+                const counts = new Map<string, number>();
+                for (const document of documents) {
+                    const value = document[category.id];
+                    counts.set(value, (counts.get(value) ?? 0) + 1);
+                }
+                if (counts.size !== category.levels.length ||
+                    category.levels.some(level => counts.get(level) !== category.worker_assignments)) {
+                    throw new Error("The solver returned a HIT that does not meet the category quotas.");
+                }
+            }
+
+            return {
+                documents_number: documents.length,
+                documents,
+                unit_id: `unit_${index}`,
+                token_input: this.addToken(11, tokens),
+                token_output: this.addToken(11, tokens)
+            };
+        });
+
+        if ([...docsById.keys()].some(id => (repetitions.get(id) ?? 0) < request.min_item_repetitions)) {
+            throw new Error("The solver returned fewer repetitions than requested for some documents.");
+        }
+        return hits;
+    }
 }

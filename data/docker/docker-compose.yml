@@ -1,23 +1,11 @@
-version: '3'
-
 services:
-
-  reverse-proxy:
-    image: nginx:1.17.10
-    container_name: reverse_proxy
-    depends_on:
-        - ia_solver_prod
-    volumes:
-      - ./reverse_proxy/nginx.conf:/etc/nginx/nginx.conf
-    ports:
-      - 80:80
 
   ia_solver_prod:
     container_name: solver
-    image: miccighel/crowd_frame-solver
+    image: miccighel/crowd_frame-solver:2.0.0@sha256:d99451954067858cf56c5a0a17fa5d09d2e7cfb844c725ca72d6067fff370772
     restart: always
     ports:
-      - 18080:18080
+      - "127.0.0.1:18080:18080"
     healthcheck:
-      test: ["CMD-SHELL", "curl", "-H", "Authorization: Bearer 0bcb8784-e2c9-4ddc-9c2a-45b6b0ed3093", "-f", "http://localhost:18080"]
-      interval: 30m
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:18080/"]
+      interval: 30s

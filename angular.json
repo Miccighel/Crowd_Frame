@@ -58,6 +58,9 @@
                     "defaultConfiguration": "production",
                     "options": {
                         "aot": true,
+                        "define": {
+                            "CROWD_FRAME_LOCAL_CONFIGURATION": "false"
+                        },
                         "allowedCommonJsDependencies": [
                             "@aws-sdk/lib-storage",
                             "@aws-sdk/util-user-agent-browser",
@@ -100,6 +103,11 @@
                     },
                     "configurations": {
                         "development": {},
+                        "development-local": {
+                            "define": {
+                                "CROWD_FRAME_LOCAL_CONFIGURATION": "true"
+                            }
+                        },
                         "production": {
                             "fileReplacements": [
                                 {
@@ -177,8 +185,14 @@
                         "development": {
                             "buildTarget": "Crowd_Frame:build:development"
                         },
+                        "development-local": {
+                            "buildTarget": "Crowd_Frame:build:development-local"
+                        },
                         "development-it": {
                             "buildTarget": "Crowd_Frame:build:development-it"
+                        },
+                        "development-local-it": {
+                            "buildTarget": "Crowd_Frame:build:development-local,development-it"
                         }
                     }
                 },

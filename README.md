@@ -497,6 +497,126 @@ end for
 return sample
 ```
 
+### Automatic Allocation
+
+#### In the Generator
+
+1. Start Docker with Compose, set `enable_solver=true` in `data/.env` and run `python init.py` from the `data` folder. This starts the solver version specified in `data/docker/docker-compose.yml`. [Environment Variables](#environment-variables)
+2. Run `yarn serve` from the project root, open `/admin` and select **Generator**. Angular forwards requests to the solver. In **Task Settings**, select **Select documents file** and load a nonempty JSON array of documents. Give each document a unique, nonempty string in its `id` field. Use string values for the attributes you want to use as categories. [Local Development](#local-development)
+3. Set **Minimum documents repetitions in hits**. Select the attributes to use as categories. Each selected category can have up to six values and must have the same number of documents for each value. Set **Worker assignments** to the number of documents from each value to put in one HIT. For example, if `topic` has the values `science` and `culture`, set **Worker assignments** to `2` to put two documents from each topic in a HIT of four documents.
+4. Select **Check selection**. Each selected category must give the same total number of documents per HIT. **Workers number** is the number of HITs to create. The Generator suggests a minimum by dividing the document count times the minimum repetitions by the HIT size and rounding up. The solver still needs to find an allocation that meets all the selected quotas.
+5. Select **Send request to the solver**. The Generator waits up to two minutes and keeps the previous HITs if the solver fails or returns an invalid allocation. Review the new HITs in **Task Settings**, then select **Upload** in **Summary**.
+
+#### Solver from the Terminal
+
+Use Docker with Compose, `curl` and Python 3. Compose uses the solver image specified in [docker-compose.yml](data/docker/docker-compose.yml). [Solver on Docker Hub](https://hub.docker.com/r/miccighel/crowd_frame-solver)
+
+1. From the project root, start the solver with Docker Compose.
+
+   ```bash
+   docker compose -f data/docker/docker-compose.yml up -d --wait
+   ```
+
+2. In a working folder, save your original documents as `documents.json`. Give each document a unique, nonempty string `id`.
+
+   ```json
+   [
+       {"id": "D1", "topic": "science", "text": "First science document"},
+       {"id": "D2", "topic": "science", "text": "Second science document"},
+       {"id": "D3", "topic": "culture", "text": "First culture document"},
+       {"id": "D4", "topic": "culture", "text": "Second culture document"}
+   ]
+   ```
+
+3. Save the solver input as `request.json` in the same folder. Use the same document IDs in `items`. Each entry in `workers` represents one HIT to create. Here, `worker_assignments: 1` assigns one document from each topic to every HIT, and `min_item_repetitions: 1` requires each document to appear at least once.
+
+   ```json
+   {
+       "id": "example",
+       "min_item_repetitions": 1,
+       "min_item_quality_level": 0,
+       "categories": [
+           {"id": "topic", "levels": ["science", "culture"], "worker_assignments": 1}
+       ],
+       "properties": [
+           {"id": "p1", "levels": ["l1"], "item_assignments": 1}
+       ],
+       "items": [
+           {"id": "D1", "categories": [{"id": "topic", "level": "science"}]},
+           {"id": "D2", "categories": [{"id": "topic", "level": "science"}]},
+           {"id": "D3", "categories": [{"id": "topic", "level": "culture"}]},
+           {"id": "D4", "categories": [{"id": "topic", "level": "culture"}]}
+       ],
+       "workers": [
+           {"id": "W0", "expertise": 0, "properties": [{"id": "p1", "level": "l1"}]},
+           {"id": "W1", "expertise": 0, "properties": [{"id": "p1", "level": "l1"}]}
+       ]
+   }
+   ```
+
+   If you select several categories, each one must give the same total number of documents per HIT. You can keep `p1`, `l1` and `expertise: 0` when all HITs have the same worker requirements.
+
+4. Send the request and copy `task_id` from the response. If the solver returns HTTP 422, read `reason` and any `additional_info` in the response.
+
+   ```bash
+   curl --fail-with-body -sS -H 'Content-Type: application/json' \
+       --data-binary @request.json http://127.0.0.1:18080/runner/BSA
+   ```
+
+   If you need to repeat the run, save the `seed` from the response and append `?seed=SEED` to the submit URL with the same request file.
+
+5. Replace `TASK_ID` with the returned value. Check the status again until `finished` is `true`, then download the solution.
+
+   ```bash
+   task_id="TASK_ID"
+   curl -fsS "http://127.0.0.1:18080/running/$task_id"
+   ```
+
+   ```bash
+   curl -fsS "http://127.0.0.1:18080/solution/$task_id" -o solution.json
+   ```
+
+6. Convert the solution to `hits.json` in the same folder. The solution lists document IDs in `solution.Workers[].Assignments`. Look up each ID in the original documents to keep the text and all other fields. The example checks that the solver finished and reported zero violations.
+
+   ```bash
+   python - <<'PYTHON'
+   import json
+   import secrets
+   import string
+   from pathlib import Path
+
+   documents = json.loads(Path("documents.json").read_text(encoding="utf-8"))
+   documents_by_id = {document["id"]: document for document in documents}
+   solution = json.loads(Path("solution.json").read_text(encoding="utf-8"))
+   if solution.get("finished") is not True or solution.get("cost", {}).get("violations") != 0:
+       raise SystemExit("The solver did not return a valid allocation.")
+
+   tokens = set()
+
+   def new_token():
+       while True:
+           token = "".join(secrets.choice(string.ascii_uppercase) for _ in range(11))
+           if token not in tokens:
+               tokens.add(token)
+               return token
+
+   hits = []
+   for index, worker in enumerate(solution["solution"]["Workers"]):
+       assigned_documents = [documents_by_id[item_id] for item_id in worker["Assignments"]]
+       hits.append({
+           "unit_id": f"unit_{index}",
+           "token_input": new_token(),
+           "token_output": new_token(),
+           "documents_number": len(assigned_documents),
+           "documents": assigned_documents,
+       })
+
+   Path("hits.json").write_text(json.dumps(hits, ensure_ascii=False, indent=4) + "\n", encoding="utf-8")
+   PYTHON
+   ```
+
+7. Review the HIT count, category quotas and document repetitions in `hits.json`. Copy the file to `data/build/task/` before running `init.py` for the batch. [Manual Configuration](#manual-configuration)
+
 ## Quality Checks
 
 Crowd_Frame supports **custom quality checks** per evaluation dimension (enable them in the configuration). Implement your logic in the static method `performGoldCheck` in `data/build/skeleton/goldChecker.ts`.
@@ -577,42 +697,24 @@ export class GoldChecker {
 
 ## Local Development
 
-Crowd_Frame currently uses **Angular 22**, **Node.js 24 LTS**, and **Yarn 4 (Berry)** for the frontend. The repository declares `yarn@4.19.0` through `packageManager`. Use Yarn commands rather than npm commands so that the lockfile and package manager configuration remain consistent.
+1. Install the dependencies and prepare a test batch using the [Quickstart](#quickstart). Keep its generated environment and skeleton files under `data/build/`.
+2. From the repository root, choose the command for the configuration you want to use.
 
-```bash
-corepack enable
-corepack prepare yarn@4.19.0 --activate
-yarn install --immutable
-yarn ng build
-yarn ng serve
-```
+   | Configuration | English | Italian |
+   |:--------------|:--------|:--------|
+   | JSON files in `data/build/task/` | `yarn serve:local` | `yarn serve:local:it` |
+   | Published configuration on S3 | `yarn serve` | `yarn serve:it` |
 
-You can edit and test the configuration **locally** without deploying the full AWS stack.
+   For local JSON, put your files in `data/build/task/` before starting Angular. The command checks for missing or invalid JSON files. After an edit, wait for Angular to rebuild and reload the task. The S3 commands use the `configuration_local: false` setting generated by `init.py`.
+3. Open the URL printed by Angular to view the task. When you need the dashboard or the Generator, open `/admin` and sign in with the batch's Cognito administrator account. [Administrator Authentication](#administrator-authentication)
 
-1. Go to the environments folder:
-   ```bash
-   cd your_repo_folder/data/build/environments
-   ```
-2. Open the **dev** environment file:
-   `environment.ts`
-3. Set `configuration_local` to `true` and adjust the values you want to test.
+### Test the Backend
 
-**Example (`environment.ts`):**
+The worker page uses the AWS settings from `data/build/environments/environment.ts` for access, assignments and saves. In batches with personal links, the worker API reads `hits.json`, `task.json` and `workers.json` from the private S3 bucket even when the local app reads its JSON files from disk. To test changes to those files end to end, rerun `init.py` for the test batch. If you make the changes in the Generator, use **Upload** to publish them to S3. [Task Configuration](#task-configuration)
 
-```ts
-export const environment = {
-    production: false,
-    configuration_local: true,
-    platform: "mturk",
-    taskName: "your_task_name",
-    batchName: "your_batch_name",
-    ...
-};
-```
+To test resume, use a test batch that supports personal links and open the worker page on `http://localhost:4200` or `http://127.0.0.1:4200`. Start an attempt, save some progress and use **Copy personal link**. Open the link in another browser on the same computer to check that the attempt resumes from the saved step. [Worker Access](#worker-access)
 
-**Note:** Each time you run `init.py`, this file may be **overwritten**. Keep a backup of local edits if needed.
-
-> **Security:** Do not commit `environment.ts` or `.env` if they contain AWS keys or secrets. Add them to `.gitignore`.
+Keep generated files and credentials outside version control.
 
 ## Dependency Maintenance
 

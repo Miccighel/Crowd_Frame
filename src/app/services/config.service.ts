@@ -2,6 +2,8 @@
 import {environment} from '../../../data/build/environments/environment';
 import {Injectable} from "@angular/core";
 
+declare const CROWD_FRAME_LOCAL_CONFIGURATION: boolean;
+
 export interface AwsCredentials {
   accessKeyId: string;
   secretAccessKey: string;
@@ -35,7 +37,10 @@ export class ConfigService {
     cognito_identity_pool_id?: string;
     cognito_worker_identity_pool_id?: string;
     worker_resume_endpoint?: string;
-  } = {...environment}
+  } = {
+    ...environment,
+    configuration_local: CROWD_FRAME_LOCAL_CONFIGURATION || environment.configuration_local
+  }
 
   resetTaskNames(): void {
     this.environment.taskName = environment.taskName;

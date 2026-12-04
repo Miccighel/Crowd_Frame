@@ -28,7 +28,6 @@ from zipfile import ZipFile, ZipInfo, BadZipFile
 from pathlib import Path
 from shutil import copy2
 from botocore.exceptions import ClientError
-from docker.errors import ImageNotFound
 from dotenv import load_dotenv
 from rich.console import Console
 from rich.panel import Panel
@@ -1935,39 +1934,23 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
         console.print(f"HITs solver deployment started")
 
         docker_client = docker.from_env()
-        docker_whales = DockerClient(compose_files=["docker/docker-compose.yml"])
+        solver_compose = DATA_DIR / "docker" / "docker-compose.yml"
+        docker_whales = DockerClient(compose_files=[str(solver_compose)])
 
-        status.update(f"Fetching solver image")
-        image_name = 'miccighel/crowd_frame-solver'
-        image_tag = 'latest'
+        status.update(f"Starting solver")
 
-        try:
-            image = docker_client.images.get(f"{image_name}:{image_tag}")
-            console.print(f"Solver image available locally with name [green]{image_name}[/green] and tag [blue]{image_tag}[/blue]")
-        except ImageNotFound:
-            console.print(f"Fetching solver image from Docker Hub repository [yellow]{image_name}[/yellow] with tag [blue]{image_tag}[/blue]")
-            image = docker_client.images.pull(repository=image_name, tag=image_tag)
+        # Remove the reverse proxy created by earlier configurations of this project.
+        old_proxies = docker_client.containers.list(all=True, filters={"label": "com.docker.compose.service=reverse-proxy"})
+        for old_proxy in old_proxies:
+            if old_proxy.labels.get("com.docker.compose.project.working_dir") == str(solver_compose.parent):
+                old_proxy.remove(force=True)
 
-        status.update(f"Fetching reverse proxy image")
+        docker_whales.compose.up(detach=True, pull="missing", wait=True, wait_timeout=60)
 
-        image_name = 'nginx'
-        image_tag = '1.17.10'
-        try:
-            image = docker_client.images.get(f"{image_name}:{image_tag}")
-            console.print(f"Reverse proxy image available locally with name [green]{image_name}[/green] and tag [blue]{image_tag}[/blue]")
-        except ImageNotFound:
-            console.print(f"Fetching reverse proxy image from Docker Hub repository [yellow]{image_name}[/yellow] with tag [blue]{image_tag}[/blue]")
-            image = docker_client.images.pull(repository=image_name, tag=image_tag)
-
-        status.update(f"Starting containers")
-
-        docker_whales.compose.up(detach=True)
-
-        container_list = docker_client.containers.list()
-        for container in container_list:
+        for container in docker_whales.compose.ps():
             console.print(f"Container with name [green]{container.name}[/green] and {container.image} deployed")
 
-        hit_solver_endpoint = "http://localhost"
+        hit_solver_endpoint = "/hit-solver"
 
     else:
         console.print("HITs solver not deployed")

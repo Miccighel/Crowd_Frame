@@ -1,5 +1,8 @@
 /* Core */
-import {ChangeDetectorRef, Component, EventEmitter, OnInit, Output, ChangeDetectionStrategy} from "@angular/core";
+import {ChangeDetectorRef, Component, DestroyRef, EventEmitter, inject, OnInit, Output, ChangeDetectionStrategy} from "@angular/core";
+import {HttpErrorResponse} from "@angular/common/http";
+import {takeUntilDestroyed} from "@angular/core/rxjs-interop";
+import {catchError, exhaustMap, finalize, map, of, Subscription, tap, timeout, TimeoutError, timer} from "rxjs";
 import {UntypedFormArray, UntypedFormBuilder, UntypedFormGroup, Validators} from "@angular/forms";
 /* Services */
 import {ConfigService} from "../../../../services/config.service";
@@ -94,10 +97,13 @@ export class TaskSettingsStepComponent implements OnInit {
 
     docsSize: number;
     docsDetected: number;
-    identificationAttribute: string;
     errorMessage: string;
     solutionStatus: string;
     solverStatus: boolean;
+    solverPending = false;
+    private readonly destroyRef = inject(DestroyRef);
+    private readonly solverLoaderId = "hit-solver";
+    private solverRequest?: Subscription;
     hitDimension: number;
 
     configurationSerialized: string;
@@ -124,7 +130,7 @@ export class TaskSettingsStepComponent implements OnInit {
         this.ngxService = ngxService;
         this.HitsSolverService = HitsSolverService;
         this.solverStatus = false;
-        if (this.configService.environment.hit_solver_endpoint != "None") this.initHitSolver();
+        if (this.solverEnabled) this.initHitSolver();
         this.utilsService = utilsService;
         this.initializeControls();
     }
@@ -143,42 +149,24 @@ export class TaskSettingsStepComponent implements OnInit {
 
     /* ───────────────────────── Solver init ───────────────────────── */
 
-    initHitSolver() {
-        this.HitsSolverService.getSolverConfiguration(this.configService).subscribe(
-            (response) => {
-                this.HitsSolverService.setRunners(response);
-                this.solverStatus = true;
-                setTimeout(() => {
-                    this.checkSolverStatus();
-                }, 5000);
-            },
-            (_error) => {
-                this.solverStatus = false;
-                setTimeout(() => {
-                    this.checkSolverStatus();
-                }, 5000);
-            }
-        );
+    get solverEnabled(): boolean {
+        const environment = this.configService.environment;
+        return !environment.production && !!environment.hit_solver_endpoint && environment.hit_solver_endpoint !== "None";
     }
 
-    checkSolverStatus() {
-        this.HitsSolverService.getSolverConfiguration(this.configService).subscribe(
-            (response) => {
-                this.HitsSolverService.setRunners(response);
-                this.solverStatus = true;
-                this.cd.detectChanges();
-                setTimeout(() => {
-                    this.checkSolverStatus();
-                }, 5000);
-            },
-            (_error) => {
-                this.solverStatus = false;
-                this.cd.detectChanges();
-                setTimeout(() => {
-                    this.checkSolverStatus();
-                }, 5000);
-            }
-        );
+    private initHitSolver() {
+        timer(0, 5000).pipe(
+            exhaustMap(() => this.HitsSolverService.getSolverConfiguration(this.configService).pipe(
+                timeout({first: 5000}),
+                catchError(() => of(null))
+            )),
+            takeUntilDestroyed(this.destroyRef)
+        ).subscribe(response => {
+            this.solverStatus = Array.isArray(response?.runners) && typeof response.runners[0] === "string"
+                && response.runners[0].startsWith("/runner/");
+            if (this.solverStatus) this.HitsSolverService.setRunners(response);
+            this.cd.markForCheck();
+        });
     }
 
     /* ───────────────────────── Forms bootstrap ───────────────────────── */
@@ -299,6 +287,7 @@ export class TaskSettingsStepComponent implements OnInit {
     /* ───────────────────────── Lifecycle ───────────────────────── */
 
     public async ngOnInit() {
+        this.cancelSolverRequest();
         /* Load dataStored either from local storage or S3 */
         let serializedTaskSettings = this.localStorageService.getItem("task-settings");
         if (!serializedTaskSettings) this.initializeControls();
@@ -439,8 +428,9 @@ export class TaskSettingsStepComponent implements OnInit {
         this.modalityEmitter.emit(value);
     }
 
-    async loadHitsFromResponse(hits: Hit[]) {
+    loadHitsFromResponse(hits: Hit[]) {
         this.localStorageService.setItem(`hits`, JSON.stringify(hits));
+        this.hitsFile = undefined;
         this.updateHitsFile(hits);
     }
 
@@ -552,23 +542,26 @@ export class TaskSettingsStepComponent implements OnInit {
         }
     }
 
-    /* ───────────────────────── Docs parsing (minor guards) ───────────────────────── */
+    /* ───────────────────────── Docs parsing ───────────────────────── */
 
-    updateDocsFile(docs: any[] | null = null) {
-        this.docsParsed = docs ? docs : (JSON.parse(this.docsFile.content) as Array<JSON>);
-        this.docsParsedString = JSON.stringify(this.docsParsed);
-        let condition = this.existsIdentificationAttribute(docs ?? undefined);
-        if (this.docsParsed.length > 0 && condition) {
-            this.docsDetected = this.docsParsed.length;
-        } else {
-            this.docsDetected = 0;
-            if (this.docsParsed.length < 0) {
-                this.errorMessage = "This JSON file does not contain any valid document. Please, review your selection.";
-            } else if (!condition) {
-                this.errorMessage =
-                    "There's no attribute that can be used as a unique identificator on the solver. Please, review your selection";
-            }
+    selectDocsFile(file: ReadFile) {
+        this.cancelSolverRequest();
+        this.docsFile = file;
+        this.docsDetected = 0;
+        this.errorMessage = "";
+    }
+
+    updateDocsFile(docs: unknown = undefined) {
+        this.docsParsed = [];
+        this.errorMessage = "";
+        try {
+            const source = docs === undefined ? JSON.parse(this.docsFile.content) : docs;
+            this.docsParsed = this.HitsSolverService.validateDocuments(source);
+        } catch (error) {
+            this.errorMessage = error instanceof SyntaxError ? "The document file is not valid JSON." : error.message;
         }
+        this.docsParsedString = JSON.stringify(this.docsParsed);
+        this.docsDetected = this.docsParsed.length;
 
         /* Clear & repopulate categories safely */
         this.resetCategorySelection();
@@ -683,32 +676,6 @@ export class TaskSettingsStepComponent implements OnInit {
         this.resetHitAttributes();
     }
 
-    /* (fixed) Guard empty docs */
-    existsIdentificationAttribute(docs?: any[]): boolean {
-        const docsParsed: any[] = docs ?? (JSON.parse(this.docsFile.content) as any[]);
-        if (!Array.isArray(docsParsed) || docsParsed.length === 0) return false;
-
-        const first = docsParsed[0] ?? {};
-        const attributes = Object.keys(first);
-        const attributeValues: Record<string, any[]> = {};
-        for (const a of attributes) attributeValues[a] = [];
-
-        for (const doc of docsParsed) {
-            for (const a of attributes) {
-                const bucket = attributeValues[a];
-                if (!bucket.includes(doc[a])) bucket.push(doc[a]);
-            }
-        }
-
-        for (const a of attributes) {
-            if (attributeValues[a].length === docsParsed.length) {
-                this.identificationAttribute = a;
-                return true;
-            }
-        }
-        return false;
-    }
-
     getCategoryReport(category: string) {
         let report = "";
         let MAX_VALUE_LENGTH = 12;
@@ -802,7 +769,13 @@ export class TaskSettingsStepComponent implements OnInit {
         }
     }
 
+    cancelSolverRequest() {
+        this.solverRequest?.unsubscribe();
+        this.solutionStatus = "";
+    }
+
     resetCategorySelection() {
+        this.cancelSolverRequest();
         this.hitDimension = 0;
         this.resetWorkerAssignment();
         this.documentsFG?.get("min_docs_repetitions")?.setValue(1);
@@ -815,7 +788,6 @@ export class TaskSettingsStepComponent implements OnInit {
         let workers_number = this.documentsFG?.get("workers_number");
         workers_number.clearValidators();
         workers_number.addValidators(Validators.min(1));
-        this.solutionStatus = "";
     }
 
     updateWorkerNumber(min_docs_rep: number) {
@@ -828,63 +800,62 @@ export class TaskSettingsStepComponent implements OnInit {
     }
 
     sendRequestToHitSolver() {
-        let min_docs_rep = this.documentsFG?.get("min_docs_repetitions").value;
-        let selectedCategories: string[] = [];
-        let selectedWorkerAssignment: Record<string, number> = {};
-        for (let category of this.docCategoriesFA.controls) {
+        if (this.solverPending || !this.solverStatus || !this.docsDetected || this.hitDimension <= 0) return;
+
+        const min_docs_rep = this.documentsFG?.get("min_docs_repetitions").value;
+        const workers_number = this.documentsFG?.get("workers_number").value;
+        const selectedCategories: string[] = [];
+        const selectedWorkerAssignment: Record<string, number> = Object.create(null);
+        for (const category of this.docCategoriesFA.controls) {
             if (category?.get("selected").value == true) {
-                let name = category?.get("name").value;
-                let worker_assignment = category?.get("worker_assignment").value;
+                const name = category?.get("name").value;
                 selectedCategories.push(name);
-                selectedWorkerAssignment[name] = worker_assignment;
+                selectedWorkerAssignment[name] = category?.get("worker_assignment").value;
             }
         }
-        let workers_number = this.documentsFG?.get("workers_number").value;
-        let req = this.HitsSolverService.createRequest(
-            this.docsParsed,
-            this.identificationAttribute,
+        if ([min_docs_rep, workers_number, ...Object.values(selectedWorkerAssignment)]
+            .some(value => !Number.isInteger(value) || value < 1)) {
+            this.solutionStatus = "Use positive whole numbers for document repetitions, the number of HITs, and category quotas.";
+            return;
+        }
+
+        const docs = this.docsParsed;
+        const req = this.HitsSolverService.createRequest(
+            docs,
             min_docs_rep,
             0,
             selectedCategories,
-            selectedWorkerAssignment as any,
+            selectedWorkerAssignment,
             workers_number
         );
 
-        this.ngxService.startBackground();
-        this.HitsSolverService.submitRequest(req).subscribe(
-            (response) => {
-                this.solutionStatus = "Request has been sent to the solver";
-                let task_id = response.task_id;
-                let url = response.url;
-
-                /* This function checks until finished; UI shows loader */
-                this.checkHitStatus(url, task_id, this.docsParsed as any, 2000);
+        this.solverPending = true;
+        this.solutionStatus = "Waiting for the solver";
+        this.ngxService.startBackground(this.solverLoaderId);
+        this.solverRequest = this.HitsSolverService.solve(req).pipe(
+            map(solution => this.HitsSolverService.createHits(solution, docs, req)),
+            tap(hits => this.loadHitsFromResponse(hits)),
+            takeUntilDestroyed(this.destroyRef),
+            finalize(() => {
+                this.solverPending = false;
+                this.ngxService.stopBackground(this.solverLoaderId);
+                this.cd.markForCheck();
+            })
+        ).subscribe({
+            next: () => {
+                this.solutionStatus = "Solution from the solver has been received";
             },
-            (_error) => {
-                this.solutionStatus = "Error on the solver. Please check if the solver is online.";
-                this.ngxService.stopBackground();
-            }
-        );
-    }
-
-    /**
-     * Poll solver until finished; then build new hits and load them.
-     */
-    public checkHitStatus(url: string, task_id: string, docs: Array<JSON>, timeout: number) {
-        this.HitsSolverService.checkSolutionStatus(url).subscribe((response) => {
-            if (response["finished"] == false) {
-                /* Wait to repull the solution from the solver */
-                setTimeout(() => {
-                    this.checkHitStatus(url, task_id, docs, timeout);
-                }, timeout);
-            } else {
-                this.HitsSolverService.getSolution(task_id).subscribe((solution) => {
-                    let receivedHit = this.HitsSolverService.createHits(solution, docs, this.identificationAttribute);
-                    this.loadHitsFromResponse(receivedHit);
-
-                    this.ngxService.stopBackground();
-                    this.solutionStatus = "Solution from the solver has been received";
-                });
+            error: error => {
+                if (error instanceof TimeoutError) {
+                    this.solutionStatus = "The solver did not finish in time.";
+                } else if (error instanceof HttpErrorResponse) {
+                    const reason = error.status === 422 ? (error.error?.additional_info ?? error.error?.reason) : undefined;
+                    this.solutionStatus = typeof reason === "string"
+                        ? reason
+                        : "The solver request failed. Check whether the solver is running.";
+                } else {
+                    this.solutionStatus = error.message;
+                }
             }
         });
     }

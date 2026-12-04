@@ -116,7 +116,7 @@
 
             <mat-divider [inset]="true"></mat-divider>
 
-            @if (this.configService.environment.hit_solver_endpoint != 'None' && !this.configService.environment.production) {
+            @if (solverEnabled) {
                 <!-- Loading of documents -->
                 <h3 class="lighter"><span i18n>Documents</span></h3>
                 <table class="width-100 mt-16px">
@@ -124,7 +124,7 @@
                         <td>
                             <button mat-flat-button color="primary" class="indent"
                                     ngxFilePicker [readMode]="readMode"
-                                    (filePick)="docsFile = $event"
+                                    (filePick)="selectDocsFile($event)"
                                     (readEnd)="updateDocsFile()"
                                     accept="application/json">
                                 <span i18n>Select documents file</span>
@@ -133,7 +133,7 @@
                             @if (!this.docsFileName) {
                                 <code><span i18n>your_file.json</span></code>
                             }
-                            @if (this.docsDetected <= 0) {
+                            @if (this.errorMessage) {
                                 <code><span i18n>invalid file</span></code>
                             }
                             @if (this.docsDetected > 0) {
@@ -146,10 +146,10 @@
                         </td>
                     </tr>
 
-                    @if (this.docsDetected <= 0) {
+                    @if (this.errorMessage) {
                         <tr>
                             <td>
-                                <mat-error class="mt-8px mb-8px">
+                                <mat-error class="mt-8px mb-8px" role="alert">
                                     {{ this.errorMessage }}
                                 </mat-error>
                             </td>
@@ -168,7 +168,7 @@
                                                     [hideRequiredMarker]="this.documentsOptions().get('min_docs_repetitions').valid"
                                                     appearance="fill">
                                         <mat-label><span i18n>Minimum documents repetitions in hits</span></mat-label>
-                                        <input matInput type="number" min="1" formControlName="min_docs_repetitions" required placeholder="1"/>
+                                        <input matInput type="number" min="1" formControlName="min_docs_repetitions" [readonly]="solverPending" required placeholder="1"/>
                                     </mat-form-field>
                                 </td>
                             </tr>
@@ -258,7 +258,7 @@
                                                     [hideRequiredMarker]="this.documentsOptions().get('workers_number').valid"
                                                     appearance="fill">
                                         <mat-label><span i18n>Workers number</span></mat-label>
-                                        <input matInput type="number" min="1" formControlName="workers_number" required placeholder="1"/>
+                                        <input matInput type="number" min="1" formControlName="workers_number" [readonly]="solverPending" required placeholder="1"/>
                                     </mat-form-field>
                                 </td>
                             </tr>
@@ -270,7 +270,7 @@
                                 <td>
                                     <button mat-flat-button color="primary" class="indent"
                                             (click)="sendRequestToHitSolver()"
-                                            [disabled]="this.hitDimension <= 0 || !this.solverStatus">
+                                            [disabled]="this.hitDimension <= 0 || !this.solverStatus || this.solverPending">
                                         <span i18n>Send request to the solver</span>
                                     </button>
                                 </td>
@@ -283,7 +283,7 @@
 
                                 <td>
                                     @if (this.solutionStatus != '') {
-                                        <h3 class="mb-8px indent">
+                                        <h3 class="mb-8px indent" role="status">
                                             {{ this.solutionStatus }}
                                         </h3>
                                     }
@@ -304,7 +304,7 @@
                     <td>
                         <button mat-flat-button color="primary" class="indent"
                                 ngxFilePicker [readMode]="readMode"
-                                (filePick)="hitsFile = $event"
+                                (filePick)="cancelSolverRequest(); hitsFile = $event"
                                 (readEnd)="updateHitsFile()"
                                 accept="application/json">
                             <span i18n>Select Hits File</span>
