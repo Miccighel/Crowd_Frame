@@ -13,7 +13,7 @@
         </mat-form-field>
         <button mat-flat-button color="primary"
                 [ngClass]="task.settings.modality=='conversational' ? 'search-button-conversational' : 'search-button'"
-                [disabled]="!query.valid || searchInProgress || (this.task.countdownsExpired[documentIndex] && this.task.settings.countdown_behavior =='disable_forms') || !this.searchButtonEnabled"
+                [disabled]="!query.valid || searchInProgress || (task.isAssessmentLocked(documentIndex)) || !this.searchButtonEnabled"
                 (click)="this.performWebSearch()">
             @if (searchInProgress) {
                 <mat-icon fontIcon="hourglass_top"></mat-icon>
@@ -36,7 +36,7 @@
                             <span class="row-snippet">{{ baseResponse.snippet }}</span>
                         </p>
                         <mat-radio-button labelPosition="before"
-                                          [disabled]="this.task.countdownsExpired[documentIndex] && this.task.settings.countdown_behavior =='disable_forms'"
+                                          [disabled]="task.isAssessmentLocked(documentIndex)"
                                           (change)="selectBaseResponse(baseResponse)"
                                           value="{{ baseResponse.url }}">
                         </mat-radio-button>
@@ -67,7 +67,7 @@
                             <span class="result-snippet">{{ baseResponse.snippet }}</span>
                         </p>
                         <mat-radio-button labelPosition="before"
-                                          [disabled]="this.task.countdownsExpired[documentIndex] && this.task.settings.countdown_behavior =='disable_forms'"
+                                          [disabled]="task.isAssessmentLocked(documentIndex)"
                                           (change)="selectBaseResponse(baseResponse)"
                                           value="{{ baseResponse.url }}">
                         </mat-radio-button>

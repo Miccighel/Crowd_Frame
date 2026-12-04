@@ -98,7 +98,7 @@ export class Task {
     /* Array of checks to see if the countdowns were started, one per document; kind of redundant but makes things easier */
     countdownsStarted: Array<boolean>;
     /* Per-document timestamp (epoch seconds) when the user started the countdown dialog. */
-    countdownStartedTimestamp: number[] = [];
+    countdownStartedTimestamp: (number | null)[] = [];
     /* Per-document last seen human-readable countdown string (e.g. "01:23"). */
     countdownLastText: (string | null)[] = [];
     /* Array to record when the countdown expires using a timestamp */
@@ -343,39 +343,33 @@ export class Task {
         this.documentsStartCountdownTime = new Array<number>(this.documentsAmount);
         this.countdownsStarted = new Array<boolean>(this.documentsAmount);
         this.countdownsExpired = new Array<boolean>(this.documentsAmount);
+        this.countdownStartedTimestamp = new Array<number | null>(this.documentsAmount);
         this.countdownExpiredTimestamp = new Array<number>(this.documentsAmount);
         this.overtime = new Array<number>(this.documentsAmount);
 
         for (let index = 0; index < this.documents.length; index++) {
-            this.documentsCountdownTime[index] = this.settings.countdownTime;
-
-            if (this.mostRecentDataRecordsForDocuments[index]) {
-                this.documentsCountdownTime[index] = this.mostRecentDataRecordsForDocuments[index].loadCountdownTimeLeft();
-                this.documentsStartCountdownTime[index] = this.mostRecentDataRecordsForDocuments[index].loadCountdownTimeStart();
-                this.countdownsStarted[index] = this.mostRecentDataRecordsForDocuments[index].loadCountdownStarted();
-                this.countdownsExpired[index] = this.mostRecentDataRecordsForDocuments[index].loadCountdownExpired();
-                this.countdownExpiredTimestamp[index] = this.mostRecentDataRecordsForDocuments[index].loadCountdownExpiredTimestamp();
-                this.overtime[index] = this.mostRecentDataRecordsForDocuments[index].loadOvertime();
-            } else {
-                if (this.settings.countdown_modality === "attribute" && this.settings.countdown_attribute_values.length > 0) {
-                    const elem = this.settings.countdown_attribute_values.find(item => item["name"] === this.documents[index][this.settings.countdown_attribute]);
-                    if (elem != undefined) {
-                        this.documentsCountdownTime[index] = this.documentsCountdownTime[index] + elem["time"];
-                    }
-                }
-
-                if (this.settings.countdown_modality === "position" && this.settings.countdown_position_values.length > 0) {
-                    const elem = this.settings.countdown_position_values.find(item => item["position"] === this.documents[index].index);
-                    if (elem != undefined) {
-                        this.documentsCountdownTime[index] = this.documentsCountdownTime[index] + elem["time"];
-                    }
-                }
-                this.documentsStartCountdownTime[index] = this.documentsCountdownTime[index];
-                this.countdownsStarted[index] = false;
-                this.countdownsExpired[index] = false;
-                this.countdownExpiredTimestamp[index] = -1;
-                this.overtime[index] = 0;
+            const document = this.documents[index];
+            const record = this.mostRecentDataRecordsForDocuments[index];
+            let extraTime = 0;
+            if (this.settings.countdown_modality === "attribute") {
+                const value = this.settings.countdown_attribute_values.find(item =>
+                    item["name"] === document[this.settings.countdown_attribute]);
+                extraTime = Number(value?.["time"] ?? 0);
+            } else if (this.settings.countdown_modality === "position") {
+                const value = this.settings.countdown_position_values.find(item => item["position"] === document.index);
+                extraTime = Number(value?.["time"] ?? 0);
             }
+
+            const configuredSeconds = (this.settings.countdownTime ?? 0) + (Number.isFinite(extraTime) ? extraTime : 0);
+            this.documentsStartCountdownTime[index] = record?.loadCountdownTimeStart() ?? configuredSeconds;
+            const startSeconds = this.getCountdownSeconds(index);
+            const savedSeconds = record?.loadCountdownTimeLeft();
+            this.documentsCountdownTime[index] = startSeconds > 0 ? savedSeconds ?? startSeconds : null;
+            this.countdownsStarted[index] = startSeconds > 0 && record?.loadCountdownStarted() === true;
+            this.countdownStartedTimestamp[index] = startSeconds > 0 ? record?.loadCountdownStartedTimestamp() ?? null : null;
+            this.countdownsExpired[index] = startSeconds > 0 && record?.loadCountdownExpired() === true;
+            this.countdownExpiredTimestamp[index] = startSeconds > 0 ? record?.loadCountdownExpiredTimestamp() ?? -1 : -1;
+            this.overtime[index] = startSeconds > 0 ? record?.loadOvertime() ?? 0 : 0;
         }
 
         /* Gold documents detection */
@@ -803,7 +797,7 @@ export class Task {
         }
 
         /* If the document has an (expired) countdown and the modality is hide_attributes, we compute the excess time */
-        if (this.hasCountdown() && this.settings.countdown_behavior === 'hide_attributes' && this.countdownsExpired[currentDocument]) {
+        if (this.isCountdownExpired(currentDocument) && this.settings.countdown_behavior === 'hide_attributes') {
             const element = [...Array(this.getElementsNumber()).keys()].find(i => this.getElementIndex(i).elementIndex == currentDocument);
             if (this.overtime[currentDocument] > 0)
                 this.overtime[currentDocument] += timeInSeconds - Math.max(this.timestampsStart[element][this.timestampsStart[element].length - 1], prevSelectionTimestamp, this.countdownExpiredTimestamp[currentDocument])
@@ -1322,7 +1316,7 @@ export class Task {
         /* Configured duration of the countdown for this document, in seconds.
          * Example: 130 for a 130-second timer. Null if countdown is not enabled. */
         const configuredSeconds =
-            this.documentsStartCountdownTime?.[documentIndex] ?? null;
+            this.getCountdownSeconds(documentIndex) || null;
 
         /* Whether the worker has ever confirmed the countdown dialog on this document. */
         const countdownStartedFlag =
@@ -1465,8 +1459,16 @@ export class Task {
         return data;
     }
 
-    public hasCountdown() {
-        return this.settings.countdownTime >= 0;
+    public hasCountdown(documentIndex: number): boolean {
+        return this.getCountdownSeconds(documentIndex) > 0;
+    }
+
+    public isCountdownExpired(documentIndex: number): boolean {
+        return this.hasCountdown(documentIndex) && this.countdownsExpired[documentIndex] === true;
+    }
+
+    public isAssessmentLocked(documentIndex: number): boolean {
+        return this.settings.countdown_behavior === 'disable_forms' && this.isCountdownExpired(documentIndex);
     }
 
     /* ------------------------------------------------------
@@ -1499,35 +1501,12 @@ export class Task {
     }
 
 
-    /** ------------------------------------------------------------------
-     *  Return the effective countdown seconds for the given document.
-     *  Handles the three modalities:
-     *    • global  (settings.countdownTime > 0)
-     *    • attribute-based  (countdown_modality === "attribute")
-     *    • position-based   (countdown_modality === "position")
-     *  Falls back to 0 when no countdown applies.
-     *  ---------------------------------------------------------------- */
-    public getCountdownSeconds(docIndex: number): number {
-        // Standardize main countdown time
-        let countdownTime = Number(this.settings.countdownTime);
+    public getCountdownSeconds(documentIndex: number): number {
+        if (!this.settings.countdownEnabled) return 0;
 
-        // If not a positive number, treat as disabled (0)
-        if (isNaN(countdownTime) || countdownTime <= 0) {
-            countdownTime = 0;
-        }
-
-        // If there is a per-document override, use it (if it's a valid number)
-        if (
-            Array.isArray(this.documentsStartCountdownTime) &&
-            typeof this.documentsStartCountdownTime[docIndex] === 'number' &&
-            !isNaN(this.documentsStartCountdownTime[docIndex]) &&
-            this.documentsStartCountdownTime[docIndex] > 0
-        ) {
-            return this.documentsStartCountdownTime[docIndex];
-        }
-
-        // Otherwise, use the standardized global countdownTime (0 = disabled)
-        return countdownTime;
+        /* Use the initial duration, even when the remaining time on a resumed document is zero. */
+        const seconds = Number(this.documentsStartCountdownTime?.[documentIndex] ?? this.settings.countdownTime);
+        return Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
     }
 
 }

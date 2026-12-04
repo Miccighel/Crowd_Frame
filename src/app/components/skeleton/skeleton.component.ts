@@ -1255,7 +1255,7 @@ export class SkeletonComponent implements OnInit, OnDestroy {
         if (!this.participation.enabled) this.task.tryCurrent += 1;
 
         /* Restart countdown on the first document (if present) */
-        if (this.task.settings.countdownTime >= 0 &&
+        if (this.task.hasCountdown(0) &&
             this.documentComponent?.[0]?.countdown?.i().value! > 0) {
             this.documentComponent[0].countdown.resume();
         }
@@ -1551,9 +1551,7 @@ export class SkeletonComponent implements OnInit, OnDestroy {
 
         /* Update timestamps and countdowns if configured. */
         this.computeTimestamps(currentElementBaseIndex, completedElementBaseIndex, action);
-        if (this.task.hasCountdown()) {
-            this.handleCountdowns(currentElementData, completedElementData, action);
-        }
+        this.handleCountdowns(currentElementData, completedElementData, action);
 
         /* Annotator hook for options-type annotator on documents. */
         if (this.task.settings.annotator) {
@@ -1642,15 +1640,10 @@ export class SkeletonComponent implements OnInit, OnDestroy {
 
             if (completedElementType == "S") {
                 /* Document payload (with optional countdown + post forms). */
-                let countdown = null;
-                if (this.task.settings.countdownTime >= 0)
-                    countdown = Math?.round(
-                        Number(
-                            this.documentComponent
-                                ?.get(completedElementIndex)
-                                .countdown.i().value
-                        ) / 1000
-                    );
+                const countdownMs = this.task.hasCountdown(completedElementIndex)
+                    ? this.documentComponent?.get(completedElementIndex)?.countdown?.i().value
+                    : null;
+                const countdown = countdownMs == null ? null : Math.round(countdownMs / 1000);
 
                 let additionalAnswers = {};
                 for (let assessmentFormAdditional of this.documentsFormsAdditional[completedElementIndex]) {
@@ -1753,20 +1746,16 @@ export class SkeletonComponent implements OnInit, OnDestroy {
         completedDocumentData: { elementType: string, elementIndex: number, overallIndex: any, elementLabel: string },
         action: string
     ) {
-        const getCountdown = (index: number) => this.documentComponent?.get(index).countdown;
-        const pauseCountdown = (index: number) => {
-            const countdown = getCountdown(index);
-            if (!this.task.countdownsExpired[index])
-                countdown.pause();
-        };
-
-        if (completedDocumentData.elementType === "S") {
-            pauseCountdown(completedDocumentData.elementIndex);
-            if (action === "Finish")
-                return; // No need to start/resume the countdown if the action is Finish
+        if (completedDocumentData.elementType === "S" && !this.task.isCountdownExpired(completedDocumentData.elementIndex)) {
+            this.documentComponent?.get(completedDocumentData.elementIndex)?.countdown?.pause();
         }
-        if (currentDocumentData.elementType === "S" && !this.task.countdownsExpired[currentDocumentData.elementIndex] && this.task.countdownsStarted[currentDocumentData.elementIndex]) {
-            const currentCountdown = getCountdown(currentDocumentData.elementIndex);
+        if (action === "Finish") return;
+
+        if (currentDocumentData.elementType === "S" &&
+            !this.task.isCountdownExpired(currentDocumentData.elementIndex) &&
+            this.task.countdownsStarted[currentDocumentData.elementIndex]) {
+            const currentCountdown = this.documentComponent?.get(currentDocumentData.elementIndex)?.countdown;
+            if (!currentCountdown) return;
             /* Tolerance is added to avoid equality edge cases on begin/resume. */
             const remaining = currentCountdown.i().value / 1000;
             const total = this.task.documentsCountdownTime[currentDocumentData.elementIndex];

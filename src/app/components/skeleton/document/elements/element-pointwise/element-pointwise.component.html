@@ -32,7 +32,7 @@
 </ng-template>
 
 <!-- CASE: Countdown expired AND behavior is to hide attributes -->
-@if (task.countdownsExpired?.[documentIndex] &&
+@if (task.isCountdownExpired(documentIndex) &&
 task.settings.countdown_behavior === 'hide_attributes') {
     <mat-card appearance="outlined" class="hidden-statement-card">
         <mat-card-content class="hidden-statement-content">
@@ -45,7 +45,7 @@ task.settings.countdown_behavior === 'hide_attributes') {
 }
 
 <!-- CASE: Show content if NOT hidden -->
-@if (!(task.countdownsExpired?.[documentIndex] &&
+@if (!(task.isCountdownExpired(documentIndex) &&
     task.settings.countdown_behavior === 'hide_attributes')) {
 
     <!-- CASE: Countdown disabled (seconds == 0) -->
@@ -133,6 +133,7 @@ task.settings.countdown_behavior === 'hide_attributes') {
     <button mat-stroked-button
             color="accent"
             class="button-continue"
+            [disabled]="task.isAssessmentLocked(documentIndex)"
             (click)="unlockNextRepetition(true)">
         <span i18n>Continue Your Assessment</span>
     </button>

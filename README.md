@@ -334,6 +334,8 @@ existing AWS Budgets action, review its targets for the new worker roles.
 6. **Task Settings** — Configure max tries, time limits (`time_assessment`), and the annotation interface; also **upload the HITs file** for the task.
 7. **Worker Checks** — Configure additional checks on workers.
 
+A document has a countdown when the base duration plus its extra time is greater than zero. With **Disable Forms**, assessment inputs lock at zero. Participants can continue if their answers are valid.
+
 The following table details the content of each configuration file.
 
 |              File              |                            Description                             |
@@ -1100,7 +1102,7 @@ ABEFLAGYVQ7IN4,False,Task-Sample,Batch-Sample,unit_1,1,1,Next,"Wed, 09 Nov 2022 
 
 **Rules of thumb** (keep in mind when analyzing):
 
-1. `paid` appears in most files. Use it to separate completed vs. not-completed work. Failures can be insightful.
+1. Use `paid` for the assignment flag and `global_outcome` for the outcome of an individual attempt. [Attempts and Outcomes](#attempts-and-outcomes)
 2. `batch_name` appears in some files. Analyze results per batch when needed.
 3. `try_current` and `try_last` (where present) split data by attempts. `try_last` marks the most recent. Account for multiple tries per worker.
 4. `action` (when present) is one of `Back`, `Next`, `Finish`. Only `Next` and `Finish` rows reflect the latest answer for an element.
@@ -1139,6 +1141,32 @@ Both Prolific reports use `submission_completion_code` for the code entered by t
 The study report stores the configured codes as a JSON array in `study_completion_codes` and the way Prolific collects the participant ID in `study_prolific_id_option`.
 
 Each download with `prolific_api_token` configured refreshes both Prolific reports for the selected batches. When the token is unavailable, the downloader can reuse saved reports that match the selected studies and current columns.
+
+#### Attempts and Outcomes
+
+1. Use `worker_id`, `task_name`, `batch_name` and `unit_id` to match assignments to answers.
+2. Use `try_current` to group saved answers by attempt. Where present, `try_last` gives the latest attempt recorded in the snapshot.
+3. A worker can save answers to the same document several times in one attempt. Use `action` to see how each row was saved and `time_submit_parsed` to see the order.
+4. To verify the outcome of an attempt, match its number to `checks[].serialization.info.try` in the worker snapshot and read `checks[].serialization.checks.globalOutcome`.
+5. In `workers_urls.csv`, `index_selected` is the recorded selection order starting at `0`. A value of `-1` means the result has no recorded selection. In `workers_dimensions_selection.csv`, use `selection_timestamp_parsed` to inspect the order of dimension selections.
+
+`paid` is the assignment flag from the ACL. Crowd_Frame sets it when the worker finishes the assignment successfully. All exported rows for the assignment share that flag. In `workers_answers.csv`, `global_outcome` gives the saved outcome of the specific attempt. A missing flag or outcome is exported as an empty cell. Use the platform reports to check submission approval.
+
+This excerpt shows two saves for the same document in one attempt.
+
+```csv
+worker_id,task_name,batch_name,unit_id,try_current,action,document_id,truthfulness_value,time_submit_parsed
+worker01,Science-Demo,Pilot-1,unit_0,1,Back,D2,2,2026-03-19 10:00:00
+worker01,Science-Demo,Pilot-1,unit_0,1,Finish,D2,6,2026-03-19 10:03:00
+```
+
+#### Platform Reports
+
+The MTurk report matches each HIT to a selected batch using the task link in the published MTurk page. It includes approved assignments.
+
+Join the two Prolific CSVs on `study_id` and `submission_id`. Both have `task_name` and `batch_name` for filtering and `submission_completion_code` for the code used by the participant. The study report includes the configured codes as a JSON array in `study_completion_codes` and the participant ID collection method in `study_prolific_id_option`. The reports retain their column headers when individual fields are empty.
+
+With `prolific_api_token` configured, the downloader fetches the two reports for the selected Prolific batches. Without the token, it can reuse the saved reports if both match the studies and have the expected columns. A download without Prolific batches keeps any saved Prolific reports. [Prolific Settings](#prolific-settings)
 
 ## FAQ & Troubleshooting
 

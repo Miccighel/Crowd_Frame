@@ -35,7 +35,7 @@
                          (touchend)="performHighlighting(task, changeDetector, $event, documentIndex, k)">
                         {{ checkEnabledNotes(documentIndex) }}
                         {{
-                            (task.countdownsExpired[documentIndex] && task.settings.countdown_behavior == 'hide_attributes')
+                            (task.isCountdownExpired(documentIndex) && task.settings.countdown_behavior == 'hide_attributes')
                                 ? '---------- text_hidden ----------'
                                 : task.documents[documentIndex][attribute.name]
                         }}

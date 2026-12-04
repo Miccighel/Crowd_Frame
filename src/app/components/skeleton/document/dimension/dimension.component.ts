@@ -85,11 +85,6 @@ export class DimensionComponent implements OnInit, OnChanges {
     }
 
     /* ---------------------- helpers: disabled state ---------------------- */
-    private isGlobalFormsDisabled(): boolean {
-        return !!this.task?.countdownsExpired?.[this.documentIndex] &&
-            this.task?.settings?.countdown_behavior === 'disable_forms';
-    }
-
     private toggleCtrlEnabled(form: UntypedFormGroup, controlName: string, enabled: boolean) {
         const c = form.get(controlName);
         if (!c) return;
@@ -143,7 +138,6 @@ export class DimensionComponent implements OnInit, OnChanges {
      */
     public initializeControls(controlSuffix: string) {
         const controlsConfig: any = {};
-        const globallyDisabled = this.isGlobalFormsDisabled();
 
         for (let index_dimension = 0; index_dimension < this.task.dimensions.length; index_dimension++) {
             const dimension: Dimension = this.task.dimensions[index_dimension];
@@ -169,18 +163,17 @@ export class DimensionComponent implements OnInit, OnChanges {
                             const answers: any = {};
                             (dimension.scale as ScaleCategorical).mapping.forEach((_v, idx) => answers[idx] = false);
                             const listGroup = this.formBuilder.group(answers);
-                            if (globallyDisabled) listGroup.disable({emitEvent: false});
                             controlsConfig[`${dimension.name}_list${controlSuffix}`] = listGroup;
 
                             controlsConfig[`${dimension.name}_value${controlSuffix}`] =
                                 new UntypedFormControl(
-                                    {value: answerValue, disabled: globallyDisabled},
+                                    answerValue,
                                     [Validators.required]
                                 );
                         } else {
                             controlsConfig[`${dimension.name}_value${controlSuffix}`] =
                                 new UntypedFormControl(
-                                    {value: answerValue, disabled: globallyDisabled},
+                                    answerValue,
                                     [Validators.required]
                                 );
                         }
@@ -190,7 +183,7 @@ export class DimensionComponent implements OnInit, OnChanges {
                         if (answerValue === undefined) answerValue = null; // must choose explicitly
                         controlsConfig[`${dimension.name}_value${controlSuffix}`] =
                             new UntypedFormControl(
-                                {value: answerValue, disabled: globallyDisabled},
+                                answerValue,
                                 [Validators.required]
                             );
                     }
@@ -198,7 +191,7 @@ export class DimensionComponent implements OnInit, OnChanges {
                     if (dimension.scale.type === 'magnitude_estimation') {
                         controlsConfig[`${dimension.name}_value${controlSuffix}`] =
                             new UntypedFormControl(
-                                {value: answerValue, disabled: globallyDisabled},
+                                answerValue,
                                 [this.utilsService.numberGreaterThanValidator(((dimension.scale as ScaleMagnitude).min))]
                             );
                     }
@@ -212,7 +205,7 @@ export class DimensionComponent implements OnInit, OnChanges {
                     }
                     controlsConfig[`${dimension.name}_justification${controlSuffix}`] =
                         new UntypedFormControl(
-                            {value: answerJustification, disabled: globallyDisabled},
+                            answerJustification,
                             [Validators.required, this.validateJustification.bind(this)]
                         );
                 }
@@ -227,7 +220,7 @@ export class DimensionComponent implements OnInit, OnChanges {
                             ?? '';
                     }
                     controlsConfig[`${dimension.name}_url${controlSuffix}`] =
-                        new UntypedFormControl({value: urlPrev, disabled: globallyDisabled});
+                        new UntypedFormControl(urlPrev);
                 }
 
                 /* ───────────── PAIRWISE ───────────── */
@@ -244,7 +237,7 @@ export class DimensionComponent implements OnInit, OnChanges {
                         if (dimension.scale.type === 'categorical') {
                             controlsConfig[`${dimension.name}_value_element_${j}`] =
                                 new UntypedFormControl(
-                                    {value: answerValue, disabled: globallyDisabled},
+                                    answerValue,
                                     [Validators.required]
                                 );
                         }
@@ -253,7 +246,7 @@ export class DimensionComponent implements OnInit, OnChanges {
                             if (answerValue === undefined) answerValue = null;
                             controlsConfig[`${dimension.name}_value_element_${j}`] =
                                 new UntypedFormControl(
-                                    {value: answerValue, disabled: globallyDisabled},
+                                    answerValue,
                                     [Validators.required]
                                 );
                         }
@@ -261,7 +254,7 @@ export class DimensionComponent implements OnInit, OnChanges {
                         if (dimension.scale.type === 'magnitude_estimation') {
                             controlsConfig[`${dimension.name}_value_element_${j}`] =
                                 new UntypedFormControl(
-                                    {value: answerValue, disabled: globallyDisabled},
+                                    answerValue,
                                     [this.utilsService.numberGreaterThanValidator(((dimension.scale as ScaleMagnitude).min))]
                                 );
                         }
@@ -275,7 +268,7 @@ export class DimensionComponent implements OnInit, OnChanges {
                         }
                         controlsConfig[`${dimension.name}_justification_element_${j}`] =
                             new UntypedFormControl(
-                                {value: answerJustification, disabled: globallyDisabled},
+                                answerJustification,
                                 [Validators.required, this.validateJustification.bind(this)]
                             );
                     }

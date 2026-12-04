@@ -59,7 +59,7 @@ export class TaskSettingsStepComponent implements OnInit {
         {value: "pairwise", viewValue: "Pairwise"}
     ];
     countdownBehavior: ModalityType[] = [
-        {value: "disable_form", viewValue: "Disable Forms"},
+        {value: "disable_forms", viewValue: "Disable Forms"},
         {value: "hide_attributes", viewValue: "Hide Attributes"}
     ];
     additionalTimeModalities: ModalityType[] = [
@@ -337,8 +337,8 @@ export class TaskSettingsStepComponent implements OnInit {
                 type: this.dataStored.annotator ? (this.dataStored.annotator.type ? this.dataStored.annotator.type : "") : "",
                 values: this._formBuilder.array([])
             }),
-            setCountdownTime: this.dataStored.countdownTime >= 0 ? true : "",
-            countdown_time: this.dataStored.countdownTime >= 0 ? this.dataStored.countdownTime : "",
+            setCountdownTime: this.dataStored.countdownEnabled,
+            countdown_time: this.dataStored.countdownTime ?? "",
             countdown_behavior: this.dataStored.countdown_behavior ? this.dataStored.countdown_behavior : "",
             setAdditionalTimes: this.dataStored.countdown_modality ? true : "",
             countdown_modality: this.dataStored.countdown_modality
@@ -367,7 +367,7 @@ export class TaskSettingsStepComponent implements OnInit {
                 this.dataStored.annotator.values.forEach((optionValue, _optionValueIndex) => this.addOptionValue(optionValue));
 
         /* Restore additional times */
-        if (this.dataStored.countdownTime >= 0) {
+        if (this.dataStored.countdownEnabled) {
             if (this.dataStored.countdown_modality == "attribute") {
                 if (this.dataStored.countdown_attribute_values) {
                     for (let countdownAttribute of this.dataStored.countdown_attribute_values) {
@@ -376,7 +376,7 @@ export class TaskSettingsStepComponent implements OnInit {
                 }
             }
         }
-        if (this.dataStored.countdownTime >= 0) {
+        if (this.dataStored.countdownEnabled) {
             if (this.dataStored.countdown_modality == "position") {
                 if (this.dataStored.countdown_position_values) {
                     for (let countdownPosition of this.dataStored.countdown_position_values) {

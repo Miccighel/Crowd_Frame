@@ -6,7 +6,7 @@ import numpy as np
 import datefinder
 import string
 import random
-from datetime import datetime
+from datetime import datetime, timezone
 from rich.console import Console
 
 console = Console()
@@ -92,24 +92,30 @@ def camel_to_snake(name):
 
 
 def find_date_string(date, seconds=False):
-    if type(date) is int or type(date) is float or type(date) is np.float64 or type(date) is np.float32:
-        if seconds:
-            date_raw = str(datetime.fromtimestamp(date))
-        else:
-            date_raw = str(datetime.fromtimestamp(date // 1000))
-    else:
+    if type(date) in (int, float, np.float64, np.float32):
+        try:
+            date_raw = str(datetime.fromtimestamp(date if seconds else date // 1000))
+        except (OverflowError, OSError, ValueError):
+            return None
+    elif isinstance(date, str):
         date_raw = date
-    dates_found = []
-    date_parsed = datefinder.find_dates(date_raw, strict=True)
-    for date_current in date_parsed:
+    else:
+        return None
+
+    dates_found = [str(date_current) for date_current in datefinder.find_dates(date_raw, strict=True)]
+    if not dates_found:
+        try:
+            # datefinder does not recognize ISO timestamps such as 2026-12-03T11:00:00Z.
+            date_current = datetime.fromisoformat(date_raw.strip())
+            if date_current.tzinfo is not None:
+                date_current = date_current.astimezone(timezone.utc)
+        except (OverflowError, ValueError):
+            return None
         dates_found.append(str(date_current))
+
     if len(dates_found) > 1:
         console.print(f"[yellow] Multiple dates found for {' '.join(dates_found)}")
-    for date_current in dates_found:
-        if '+' in date_current:
-            date_parts = date_current.split("+")
-            date_current = ' '.join(date_parts)
-        return date_current
+    return dates_found[0].replace('+', ' ')
 
 
 def merge_dicts(dicts):

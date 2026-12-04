@@ -200,6 +200,7 @@ export class DocumentComponent implements OnInit, AfterViewInit, OnDestroy {
                 el.elementType === 'S' &&
                 el.elementIndex === this.documentIndex &&
                 this.countdown &&
+                !this.task.countdownsExpired[this.documentIndex] &&
                 !this.task.countdownsStarted[this.documentIndex]
             ) {
                 this.openCountdownDialog();
@@ -214,6 +215,7 @@ export class DocumentComponent implements OnInit, AfterViewInit, OnDestroy {
         if (
             current.elementType === 'S' &&
             current.elementIndex === this.documentIndex &&
+            !this.task.countdownsExpired[this.documentIndex] &&
             this.countdown
         ) {
             if (this.task.countdownsStarted[this.documentIndex]) {

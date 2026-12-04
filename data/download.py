@@ -1294,16 +1294,6 @@ def find_snapshot_for_record(acl_record, include_empty=False):
                 assert False
 
 
-def check_worker_paid(snapshot):
-    paid = False
-    if 'checks' in snapshot:
-        checks = snapshot['checks']
-        if len(checks) > 0:
-            check = checks[-1:][0]['serialization']['checks']
-            paid = check['timeSpentCheck'] and check['globalFormValidity'] and any(check['goldChecks'])
-    return paid
-
-
 console.rule(f"{step_index} - Fetching Workers ACL")
 step_index = step_index + 1
 
@@ -1394,13 +1384,17 @@ if worker_identifiers:
                 if len(page['Items']) > 0:
                     for item in page['Items']:
 
-                        row = {'worker_id': worker_id}
+                        row = {'worker_id': worker_id, 'paid': None}
                         task_name_acl = item['task_name']['S'] if 'task_name' in item else item['task_id']['S']
                         batch_name_acl = item['batch_name']['S']
                         unit_id_acl = item['unit_id']['S']
 
                         for attribute, value in item.items():
-                            if attribute != 'identifier':
+                            if attribute == 'paid':
+                                paid = str(value.get('S', value.get('BOOL', ''))).strip()
+                                if paid:
+                                    row['paid'] = bool(strtobool(paid))
+                            elif attribute != 'identifier':
                                 value = value['S']
                                 if 'false' in value or 'true' in value:
                                     value = bool(strtobool(value))
@@ -1427,14 +1421,13 @@ if worker_identifiers:
                                 batch_name_snapshot = task['batch_name']
                                 unit_id_snapshot = task['unit_id']
                                 if task_name_acl == task_name_snapshot and batch_name_acl == batch_name_snapshot and unit_id_acl == unit_id_snapshot:
-                                    worker_paid = check_worker_paid(worker_snapshot)
-                                    row['paid'] = worker_paid
                                     row['source_acl'] = worker_snapshot['source_acl']
                                     row['source_data'] = worker_snapshot['source_data']
                                     row['source_log'] = worker_snapshot.get('source_log') or np.nan
                                     row['source_path'] = worker_snapshot['source_path']
                                     for attribute, value in task.items():
-                                        if attribute != 'settings' and attribute != 'info' and attribute != 'task_id' and attribute != 'search_engine_settings' and attribute != 'search_engine_results_retrieved' and attribute != 'search_engine_results_retrieved_settings':
+                                        if attribute not in ('paid', 'settings', 'info', 'task_id', 'search_engine_settings',
+                                                             'search_engine_results_retrieved', 'search_engine_results_retrieved_settings'):
                                             row[attribute] = value
                                     if 'time_arrival' in row:
                                         row['time_arrival_parsed'] = find_date_string(row['time_arrival'])
@@ -1452,7 +1445,7 @@ if worker_identifiers:
                             df_acl = pd.concat([df_acl, pd.DataFrame([row])], ignore_index=True)
 
     if len(df_acl) > 0:
-        empty_cols = [col for col in df_acl.columns if df_acl[col].isnull().all()]
+        empty_cols = [col for col in df_acl.columns if col != 'paid' and df_acl[col].isnull().all()]
         if len(empty_cols) > 0:
             console.print(f"Dropping unused columns: [yellow]{', '.join(empty_cols)}")
         df_acl.drop(empty_cols, axis=1, inplace=True)
@@ -2036,7 +2029,7 @@ if not df_acl.empty:
 
         if worker_snapshot is not None:
 
-            worker_paid = check_worker_paid(worker_snapshot)
+            worker_paid = acl_record['paid']
             task = worker_snapshot['task']
             checks = worker_snapshot['checks']
             ip_data = worker_snapshot['ip']
@@ -2090,7 +2083,7 @@ if not df_acl.empty:
 
         if worker_snapshot is not None:
 
-            worker_paid = check_worker_paid(worker_snapshot)
+            worker_paid = acl_record['paid']
             task = worker_snapshot['task']
             checks = worker_snapshot['checks']
             ua_data = worker_snapshot['uag']
@@ -2157,7 +2150,7 @@ if not df_acl.empty:
 
         if worker_snapshot is not None:
 
-            worker_paid = check_worker_paid(worker_snapshot)
+            worker_paid = acl_record['paid']
             checks = worker_snapshot['checks']
             task = worker_snapshot['task']
             task_name = task['task_name']
@@ -2187,13 +2180,12 @@ if not df_acl.empty:
                         df_comm = pd.concat([df_comm, pd.DataFrame([row])], ignore_index=True)
 
     if df_comm.shape[0] > 0:
-        empty_cols = [col for col in df_comm.columns if df_comm[col].isnull().all()]
+        df_comm.sort_values(by='time_submit_parsed', inplace=True)
+        empty_cols = [col for col in df_comm.columns if col != 'paid' and df_comm[col].isnull().all()]
         if len(empty_cols) > 0:
             console.print(f"Dropping unused columns: [yellow]{', '.join(empty_cols)}")
         df_comm.drop(empty_cols, axis=1, inplace=True)
-        df_comm["paid"] = df_comm["paid"].replace({0.0: False, 1.0: True})
-        df_comm["paid"] = df_comm["paid"].astype(bool)
-        df_comm.sort_values(by='time_submit_parsed', inplace=True)
+        df_comm["paid"] = df_comm["paid"].replace({0.0: False, 1.0: True}).astype("boolean")
         df_comm.to_csv(df_comm_path, index=False)
         console.print(f"Dataframe shape: {df_comm.shape}")
         console.print(f"Workers comments dataframe serialized at path: [cyan on white]{models_dir / Path(df_comm_path).name}")
@@ -2341,7 +2333,7 @@ if not df_acl.empty:
 
         if worker_snapshot is not None:
 
-            worker_paid = check_worker_paid(worker_snapshot)
+            worker_paid = acl_record['paid']
             task = worker_snapshot['task']
             checks = worker_snapshot['checks']
             questionnaires = worker_snapshot['questionnaires']
@@ -2420,10 +2412,10 @@ if not df_acl.empty:
                                 df_quest = pd.concat([df_quest, pd.DataFrame([row])], ignore_index=True)
 
     if df_quest.shape[0] > 0:
-        empty_cols = [col for col in df_quest.columns if df_quest[col].isnull().all()]
+        df_quest.sort_values(by=['worker_id', 'time_submit_parsed'], inplace=True)
+        empty_cols = [col for col in df_quest.columns if col != 'paid' and df_quest[col].isnull().all()]
         df_quest.drop(empty_cols, axis=1, inplace=True)
-        df_quest["paid"] = df_quest["paid"].replace({0.0: False, 1.0: True})
-        df_quest["paid"] = df_quest["paid"].astype(bool)
+        df_quest["paid"] = df_quest["paid"].replace({0.0: False, 1.0: True}).astype("boolean")
         df_quest["try_current"] = df_quest["try_current"].astype(int)
         df_quest["questionnaire_allow_back"] = df_quest["questionnaire_allow_back"].replace({0.0: False, 1.0: True})
         df_quest["questionnaire_allow_back"] = df_quest["questionnaire_allow_back"].astype(bool)
@@ -2437,7 +2429,6 @@ if not df_acl.empty:
         if 'question_attribute_showDetail' in df_quest:
             df_quest["question_attribute_showDetail"] = df_quest["question_attribute_showDetail"].replace({0.0: False, 1.0: True})
             df_quest["question_attribute_showDetail"] = df_quest["question_attribute_showDetail"].astype(bool)
-        df_quest.sort_values(by=['worker_id', 'time_submit_parsed'], inplace=True)
         df_quest.to_csv(df_quest_path, index=False)
         console.print(f"Dataframe shape: {df_quest.shape}")
         console.print(f"Workers questionnaire dataframe serialized at path: [cyan on white]{models_dir / Path(df_quest_path).name}")
@@ -2487,8 +2478,6 @@ if not df_acl.empty:
         worker_snapshot = find_snapshot_for_record(acl_record, include_empty=True)
 
         if worker_snapshot is not None:
-
-            worker_paid = check_worker_paid(worker_snapshot)
 
             task = worker_snapshot['task']
             documents = worker_snapshot['documents']
@@ -2668,10 +2657,13 @@ if not df_acl.empty:
 
         if worker_snapshot is not None:
 
-            worker_paid = check_worker_paid(worker_snapshot)
+            worker_paid = acl_record['paid']
 
             task = worker_snapshot['task']
-            checks = worker_snapshot['checks']
+            checks_by_try = {
+                str(check['serialization']['info']['try']): check['serialization']['checks']
+                for check in worker_snapshot['checks']
+            }
             worker = worker_snapshot['worker']
             documents_answers = worker_snapshot['documents_answers']
             dimensions = worker_snapshot['dimensions']
@@ -2688,44 +2680,34 @@ if not df_acl.empty:
 
             if len(documents_answers) > 0:
 
-                row = {}
-                row['worker_id'] = worker_id
-                row['paid'] = worker_paid
+                base_row = {'worker_id': worker_id, 'paid': worker_paid}
 
                 for attribute, value in task.items():
                     if attribute == 'task_id':
-                        row['task_name'] = value
-                    if attribute in column_names:
-                        row[attribute] = value
+                        base_row['task_name'] = value
+                    if attribute != 'paid' and attribute in column_names:
+                        base_row[attribute] = value
 
                 for document_data in documents_answers:
-
+                    row = base_row.copy()
                     row['action'] = document_data['serialization']['info']['action']
                     row['try_current'] = document_data['serialization']['info']['try']
                     row['time_submit'] = document_data['time_submit']
                     row['time_submit_parsed'] = find_date_string(row['time_submit'])
 
-                    if len(checks) > 0:
-                        for check_data in checks:
-                            if check_data['serialization']["info"]['try'] == row['try_current']:
-                                row["global_outcome"] = check_data['serialization']["checks"]["globalOutcome"]
-                                row["global_form_validity"] = check_data['serialization']["checks"]["globalFormValidity"]
-                                row["gold_checks"] = any(check_data['serialization']["checks"]["goldChecks"])
-                                row["time_spent_check"] = check_data['serialization']["checks"]["timeSpentCheck"]
-                    else:
-                        row["global_outcome"] = False
-                        row["global_form_validity"] = False
-                        row["gold_checks"] = False
-                        row["time_spent_check"] = False
+                    check = checks_by_try.get(str(row['try_current']), {})
+                    gold_checks = check.get("goldChecks")
+                    row["global_outcome"] = check.get("globalOutcome")
+                    row["global_form_validity"] = check.get("globalFormValidity")
+                    row["gold_checks"] = all(gold_checks) if gold_checks is not None else None
+                    row["time_spent_check"] = check.get("timeSpentCheck")
                     row["accesses"] = document_data['serialization']['accesses']
-                    serialization = document_data.get("serialization", {})
-
-                    # Process rows where we have any countdown info
                     serialization = document_data.get("serialization", {})
 
                     # Process rows where we have any countdown info (new or old schema)
                     if (
                         serialization.get("countdown") is not None
+                        or serialization.get("countdown_time_start") is not None
                         or serialization.get("countdown_time_value") is not None
                         or serialization.get("countdowns_times_start") is not None
                         or serialization.get("countdowns_times_left") is not None
@@ -3108,24 +3090,20 @@ if not df_acl.empty:
                         df_answ = pd.concat([df_answ, pd.DataFrame([row])], ignore_index=True)
 
     if df_answ.shape[0] > 0:
+        df_answ.sort_values(by=['worker_id', 'time_submit_parsed'], inplace=True)
+        boolean_columns = ["paid", "global_outcome", "global_form_validity", "time_spent_check", "gold_checks"]
         empty_cols = [
             col for col in df_answ.columns
-            if df_answ[col].apply(lambda x: pd.isna(x) or x == []).all()
+            if col not in boolean_columns and df_answ[col].apply(lambda x: pd.isna(x) or x == []).all()
         ]
         if empty_cols:
             console.print(f"Dropping unused columns: [yellow]{', '.join(empty_cols)}")
         df_answ.drop(columns=empty_cols, inplace=True)
-        df_answ["paid"] = df_answ["paid"].replace({0.0: False, 1.0: True})
-        df_answ["paid"] = df_answ["paid"].astype(bool)
+        df_answ[boolean_columns] = df_answ[boolean_columns].replace({0.0: False, 1.0: True}).astype("boolean")
         df_answ["try_last"] = df_answ["try_last"].astype(int)
         df_answ["try_current"] = df_answ["try_current"].astype(int)
         df_answ["document_index"] = df_answ["document_index"].astype(int)
         df_answ["accesses"] = df_answ["accesses"].astype(int)
-        df_answ["global_outcome"] = df_answ["global_outcome"].astype(bool)
-        df_answ["global_form_validity"] = df_answ["global_form_validity"].astype(bool)
-        df_answ["time_spent_check"] = df_answ["time_spent_check"].astype(bool)
-        df_answ["gold_checks"] = df_answ["gold_checks"].astype(bool)
-        df_answ.sort_values(by=['worker_id', 'time_submit_parsed'], inplace=True)
         df_answ.drop_duplicates(inplace=True)
         df_answ.to_csv(df_data_path, index=False)
         console.print(f"Dataframe shape: {df_answ.shape}")
@@ -3193,7 +3171,7 @@ if not df_acl.empty:
 
         if worker_snapshot is not None:
 
-            worker_paid = check_worker_paid(worker_snapshot)
+            worker_paid = acl_record['paid']
 
             task = worker_snapshot['task']
             documents = worker_snapshot['documents']
@@ -3212,7 +3190,7 @@ if not df_acl.empty:
                 row['paid'] = worker_paid
 
                 for attribute, value in task.items():
-                    if attribute in column_names:
+                    if attribute != 'paid' and attribute in column_names:
                         row[attribute] = value
 
                 for document_data in documents_answers:
@@ -3262,12 +3240,12 @@ if not df_acl.empty:
                                 df_notes = pd.concat([df_notes, pd.DataFrame([row])], ignore_index=True)
 
     if df_notes.shape[0] > 0:
-        empty_cols = [col for col in df_notes.columns if df_notes[col].isnull().all()]
+        df_notes.sort_values(by=['worker_id', 'time_submit_parsed'], inplace=True)
+        empty_cols = [col for col in df_notes.columns if col != 'paid' and df_notes[col].isnull().all()]
         if len(empty_cols) > 0:
             console.print(f"Dropping unused columns: [yellow]{', '.join(empty_cols)}")
         df_notes.drop(empty_cols, axis=1, inplace=True)
-        df_notes["paid"] = df_notes["paid"].replace({0.0: False, 1.0: True})
-        df_notes["paid"] = df_notes["paid"].astype(bool)
+        df_notes["paid"] = df_notes["paid"].replace({0.0: False, 1.0: True}).astype("boolean")
         df_notes["try_last"] = df_notes["try_last"].astype(int)
         df_notes["try_current"] = df_notes["try_current"].astype(int)
         df_notes["attribute_index"] = df_notes["attribute_index"].astype(int)
@@ -3281,7 +3259,6 @@ if not df_acl.empty:
         df_notes["note_text_left_length"] = df_notes["note_text_left_length"].astype(int)
         df_notes["note_text_right_length"] = df_notes["note_text_right_length"].astype(int)
         df_notes.drop_duplicates(inplace=True)
-        df_notes.sort_values(by=['worker_id', 'time_submit_parsed'], inplace=True)
         df_notes.to_csv(df_notes_path, index=False)
         console.print(f"Dataframe shape: {df_notes.shape}")
         console.print(f"Workers data dataframe serialized at path: [cyan on white]{models_dir / Path(df_notes_path).name}")
@@ -3393,7 +3370,7 @@ if os.path.exists(df_data_path):
 
         if worker_snapshot is not None:
 
-            worker_paid = check_worker_paid(worker_snapshot)
+            worker_paid = acl_record['paid']
 
             task = worker_snapshot['task']
             dimensions = worker_snapshot['dimensions']
@@ -3428,12 +3405,11 @@ if os.path.exists(df_data_path):
     df_dim_sel.drop_duplicates(inplace=True)
 
     if df_dim_sel.shape[0] > 0:
-        empty_cols = [col for col in df_dim_sel.columns if df_dim_sel[col].isnull().all()]
+        empty_cols = [col for col in df_dim_sel.columns if col != 'paid' and df_dim_sel[col].isnull().all()]
         if len(empty_cols) > 0:
             console.print(f"Dropping unused columns: [yellow]{', '.join(empty_cols)}")
         df_dim_sel.drop(empty_cols, axis=1, inplace=True)
-        df_dim_sel["paid"] = df_dim_sel["paid"].replace({0.0: False, 1.0: True})
-        df_dim_sel["paid"] = df_dim_sel["paid"].astype(bool)
+        df_dim_sel["paid"] = df_dim_sel["paid"].replace({0.0: False, 1.0: True}).astype("boolean")
         df_dim_sel["try_last"] = df_dim_sel["try_last"].astype(int)
         df_dim_sel["try_current"] = df_dim_sel["try_current"].astype(int)
         df_dim_sel.drop_duplicates(inplace=True)
@@ -3655,7 +3631,7 @@ if not df_acl.empty:
 
         if worker_snapshot is not None:
 
-            worker_paid = check_worker_paid(worker_snapshot)
+            worker_paid = acl_record['paid']
 
             task = worker_snapshot['task']
             dimensions = worker_snapshot['dimensions']
@@ -3691,12 +3667,11 @@ if not df_acl.empty:
     df_urls["response_uuid"] = df_urls["response_url"].map(response_uuid_by_url).astype("string")
 
     if df_urls.shape[0] > 0:
-        empty_cols = [col for col in df_urls.columns if df_urls[col].isnull().all()]
+        empty_cols = [col for col in df_urls.columns if col != 'paid' and df_urls[col].isnull().all()]
         if len(empty_cols) > 0:
             console.print(f"Dropping unused columns: [yellow]{', '.join(empty_cols)}")
         df_urls.drop(empty_cols, axis=1, inplace=True)
-        df_urls["paid"] = df_urls["paid"].replace({0.0: False, 1.0: True})
-        df_urls["paid"] = df_urls["paid"].astype(bool)
+        df_urls["paid"] = df_urls["paid"].replace({0.0: False, 1.0: True}).astype("boolean")
         df_urls["try_last"] = df_urls["try_last"].astype(int)
         df_urls["try_current"] = df_urls["try_current"].astype(int)
         df_urls.drop_duplicates(inplace=True)
@@ -3740,7 +3715,7 @@ if not df_acl.empty:
 
         if worker_snapshot is not None:
 
-            worker_paid = check_worker_paid(worker_snapshot)
+            worker_paid = acl_record['paid']
             task = worker_snapshot['task']
             logs = worker_snapshot['logs']
 
@@ -3938,7 +3913,7 @@ if not df_acl.empty:
                 dataframe[column] = None
         for column in ['write_attempt', 'last_processed_time']:
             dataframe[column] = pd.to_numeric(dataframe[column]).astype('Int64')
-        empty_cols = [col for col in dataframe.columns if col not in ['event_id', 'write_attempt', 'last_processed_time'] and dataframe[col].isnull().all()]
+        empty_cols = [col for col in dataframe.columns if col not in ['paid', 'event_id', 'write_attempt', 'last_processed_time'] and dataframe[col].isnull().all()]
         if len(empty_cols) > 0:
             console.print(f"Dropping unused columns: [yellow]{', '.join(empty_cols)}")
         dataframe.drop(empty_cols, axis=1, inplace=True)

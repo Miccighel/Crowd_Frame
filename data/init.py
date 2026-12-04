@@ -3094,7 +3094,7 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
                 "reward": 5,
                 "device_compatibility": ["desktop"],
                 "peripheral_requirements": [],
-                "eligibility_requirements": [],
+                "filters": [],
             }
 
             response = requests.post(

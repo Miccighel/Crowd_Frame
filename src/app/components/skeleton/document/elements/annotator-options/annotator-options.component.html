@@ -3,7 +3,7 @@ ANNOTATOR AREA – unified countdown logic
 ====================================================== -->
 
 <!-- CASE 1: countdown expired AND behaviour = hide_attributes -->
-@if (this.task.countdownsExpired[documentIndex] && this.task.settings.countdown_behavior === 'hide_attributes') {
+@if (task.isCountdownExpired(documentIndex) && this.task.settings.countdown_behavior === 'hide_attributes') {
     <mat-card appearance="outlined" class="hidden-statement-card">
         <mat-card-content class="hidden-statement-content">
             <mat-icon class="hidden-statement-icon">visibility_off</mat-icon>
@@ -13,7 +13,7 @@ ANNOTATOR AREA – unified countdown logic
 }
 
 <!-- CASE 2: content visible (not hidden by countdown behaviour) -->
-@if (!(this.task.countdownsExpired[documentIndex] && this.task.settings.countdown_behavior === 'hide_attributes')) {
+@if (!(task.isCountdownExpired(documentIndex) && this.task.settings.countdown_behavior === 'hide_attributes')) {
     <!-- --------------------------------------------------
     2A – COUNTDOWN DISABLED
     --------------------------------------------------- -->

@@ -19,7 +19,7 @@ export class TaskSettings {
     attributesPost: Array<AttributePost>;
     dimensionsPost: Array<DimensionPost>;
     annotator?: Annotator;
-    countdownTime?: number;
+    countdownTime: number | null;
     countdown_behavior?: string;
     countdown_modality?: string;
     countdown_attribute?: string;
@@ -29,6 +29,10 @@ export class TaskSettings {
     logger_enable?: boolean;
     logger_options?: Object;
     logger_server_endpoint?: string;
+
+    get countdownEnabled(): boolean {
+        return this.countdownTime !== null;
+    }
 
     constructor(data = null as JSON) {
         if (data) {
@@ -83,8 +87,13 @@ export class TaskSettings {
 
         this.element_labels = data ? data['element_labels'] ?? null : null;
         this.annotator = data && data['annotator'] ? new Annotator(data['annotator']) : null;
-        this.countdownTime = data && data['countdown_time'] >= 0 ? parseInt(data['countdown_time']) : null;
-        this.countdown_behavior = data ? data['countdown_behavior'] ?? null : null;
+        const configuredCountdown = data?.['countdown_time'];
+        const countdownSeconds = parseInt(configuredCountdown);
+        this.countdownTime = Number.isFinite(countdownSeconds) && configuredCountdown >= 0 ? countdownSeconds : null;
+
+        const countdownBehavior = data?.['countdown_behavior'] ?? null;
+        /* Older configurations saved by the Generator used the singular value. */
+        this.countdown_behavior = countdownBehavior === 'disable_form' ? 'disable_forms' : countdownBehavior;
         this.countdown_modality = data ? data['countdown_modality'] ?? null : null;
         this.countdown_attribute = data ? data['countdown_attribute'] ?? null : null;
 

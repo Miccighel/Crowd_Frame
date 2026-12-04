@@ -75,27 +75,37 @@ export class DataRecord {
         return this.data['notes']
     }
 
+    private countdownValue(key: string) {
+        const value = this.data[key];
+        return Array.isArray(value) ? value[this.index] : value;
+    }
+
     public loadCountdownTimeStart() : number {
-        return this.data['countdowns_times_start'];
+        return this.countdownValue('countdown_time_start') ?? this.countdownValue('countdowns_times_start');
     }
 
     public loadCountdownTimeLeft() : number {
-        return this.data['countdowns_times_left'];
+        return this.countdownValue('countdown_time_value') ??
+            this.countdownValue('countdowns_times_left') ?? this.countdownValue('countdown');
     }
 
     public loadCountdownExpired() : boolean {
-        return this.data['countdowns_expired'];
+        return this.countdownValue('countdowns_expired');
     }
 
     public loadCountdownStarted() : boolean {
-        return this.data['countdowns_started'];
+        return this.countdownValue('countdowns_started');
+    }
+
+    public loadCountdownStartedTimestamp(): number | null {
+        return this.countdownValue('countdown_time_started') ?? this.countdownValue('countdown_started_timestamp') ?? null;
     }
 
     public loadCountdownExpiredTimestamp(): number{
-        return this.data['countdown_expired_timestamp'];
+        return this.countdownValue('countdown_time_expired') ?? this.countdownValue('countdown_expired_timestamp');
     }
 
     public loadOvertime(): number {
-        return this.data['overtime'];
+        return this.countdownValue('overtime');
     }
 }

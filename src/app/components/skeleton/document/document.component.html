@@ -34,26 +34,24 @@
         <mat-card-content class="pt-16px">
 
             <!---- countdown block (sticky) -->
-            @if (task.hasCountdown()) {
-                @if (task.settings.countdownTime >= 0) {
-                    <mat-card #countdownCard class="sticky">
-                        <mat-card-header class="centered">
-                            <mat-icon class="icon-header material-icons-outlined">timer</mat-icon>
-                        </mat-card-header>
-                        <mat-card-content class="card-content">
-                            <div class="time-left">
-                                <countdown #countdownElement
-                                           [config]="countdownConfig"
-                                           (event)="handleCountdown($event)">
-                                </countdown>
-                            </div>
-                            <div class="time-remaining">Time remaining</div>
-                        </mat-card-content>
-                        <mat-card-footer class="countdown-footer">
-                            <mat-progress-bar #countdownProgressBar mode="determinate"></mat-progress-bar>
-                        </mat-card-footer>
-                    </mat-card>
-                }
+            @if (task.hasCountdown(documentIndex)) {
+                <mat-card #countdownCard class="sticky">
+                    <mat-card-header class="centered">
+                        <mat-icon class="icon-header material-icons-outlined">timer</mat-icon>
+                    </mat-card-header>
+                    <mat-card-content class="card-content">
+                        <div class="time-left">
+                            <countdown #countdownElement
+                                       [config]="countdownConfig"
+                                       (event)="handleCountdown($event)">
+                            </countdown>
+                        </div>
+                        <div class="time-remaining">Time remaining</div>
+                    </mat-card-content>
+                    <mat-card-footer class="countdown-footer">
+                        <mat-progress-bar #countdownProgressBar mode="determinate"></mat-progress-bar>
+                    </mat-card-footer>
+                </mat-card>
             }
 
             <app-instruction-list
@@ -64,6 +62,11 @@
             >
             </app-instruction-list>
 
+
+            @let assessmentLocked = task.isAssessmentLocked(documentIndex);
+            @if (assessmentLocked) {
+                <p role="status">Time is up. You can continue if your answers are valid.</p>
+            }
 
             <!-- main annotation / dimension blocks -->
             @if (task.settings.modality === 'pointwise') {
@@ -77,11 +80,11 @@
                 }
                 @if (task.settings.annotator) {
                     @if (task.settings.annotator.type === 'laws') {
-                        <app-annotator-laws [documentIndex]="documentIndex">
+                        <app-annotator-laws [documentIndex]="documentIndex" [attr.inert]="assessmentLocked ? '' : null">
                         </app-annotator-laws>
                     }
                     @if (task.settings.annotator.type === 'options') {
-                        <app-annotator-options [documentIndex]="documentIndex">
+                        <app-annotator-options [documentIndex]="documentIndex" [attr.inert]="assessmentLocked ? '' : null">
                         </app-annotator-options>
                     }
                 }
@@ -89,12 +92,14 @@
 
             @if (task.settings.modality === 'pairwise') {
                 <app-element-pairwise
+                    [attr.inert]="assessmentLocked ? '' : null"
                     [documentIndex]="documentIndex"
                     (formEmitter)="storeAssessmentForm($event)">
                 </app-element-pairwise>
             }
 
             <app-dimension
+                [attr.inert]="assessmentLocked ? '' : null"
                 [worker]="worker"
                 [documentIndex]="documentIndex"
                 [documentsForm]="documentsForm"
@@ -118,6 +123,7 @@
                         (followingAssessmentAllowedEmitter)="unlockNextAssessmentRepetition($event)">
                     </app-element-pointwise>
                     <app-dimension
+                        [attr.inert]="assessmentLocked ? '' : null"
                         [worker]="worker"
                         [documentIndex]="documentIndex"
                         [documentsForm]="documentsForm"
