@@ -4,7 +4,6 @@
 import {
   AfterViewInit,
   afterNextRender,
-  ChangeDetectorRef,
   Component,
   ElementRef,
   EventEmitter,
@@ -28,6 +27,7 @@ import {MatDialog} from '@angular/material/dialog';
 
 /* External Libs */
 import {CountdownComponent, CountdownConfig} from 'ngx-countdown';
+import {Subscription} from 'rxjs';
 
 /* Services */
 import {SectionService} from '../../../services/section.service';
@@ -49,7 +49,6 @@ import {ElementPointwiseComponent} from './elements/element-pointwise/element-po
 import {CountdownDialogComponent} from './countdown-dialog/countdown-dialog.component';
 
 /* Browser API */
-import {Title} from '@angular/platform-browser';
 
 /* #################### COMPONENT #################### */
 
@@ -66,6 +65,7 @@ export class DocumentComponent implements OnInit, AfterViewInit, OnDestroy {
 
     @Input() worker!: Worker;
     @Input() documentIndex!: number;
+    @Input() navigationPending = false;
     @Input() documentsForm!: UntypedFormGroup[];
     @Input() documentsFormsAdditional!: UntypedFormGroup[][];
     @Input() searchEngineForms!: UntypedFormGroup[][];
@@ -73,12 +73,11 @@ export class DocumentComponent implements OnInit, AfterViewInit, OnDestroy {
 
     /* MatStepper is injected *after* content projection → use a setter */
     private _stepper?: MatStepper;
+    private stepperSelection?: Subscription;
+
     @Input() set stepper(value: MatStepper | undefined) {
         this._stepper = value;
-        if (value && this.document) {
-            this.initStepperPosition();
-            this.hookStepperSelection();
-        }
+        this.hookStepperSelection();
     }
 
     get stepper(): MatStepper | undefined {
@@ -117,11 +116,9 @@ export class DocumentComponent implements OnInit, AfterViewInit, OnDestroy {
     /* #################### CONSTRUCTOR #################### */
 
     constructor(
-        private cdr: ChangeDetectorRef,
         private injector: Injector,
         public sectionService: SectionService,
         public utilsService: UtilsService,
-        private titleService: Title,
         private snackBar: MatSnackBar,
         private dialog: MatDialog,
         private dynamoDBService: DynamoDBService,
@@ -160,11 +157,6 @@ export class DocumentComponent implements OnInit, AfterViewInit, OnDestroy {
             }
         }
 
-        /* now that everything is ready, finish stepper hookup if it arrived first */
-        if (this.stepper && this.document) {
-            this.initStepperPosition();
-            this.hookStepperSelection();
-        }
     }
 
     ngAfterViewInit(): void {
@@ -178,6 +170,7 @@ export class DocumentComponent implements OnInit, AfterViewInit, OnDestroy {
     }
 
     ngOnDestroy(): void {
+        this.stepperSelection?.unsubscribe();
         if (this.countdown) {
             this.countdown.pause();
         }
@@ -185,16 +178,9 @@ export class DocumentComponent implements OnInit, AfterViewInit, OnDestroy {
 
     /* #################### STEPPER INITIALISATION #################### */
 
-    private initStepperPosition(): void {
-        if (!this.stepper) return;
-        this.stepper.selectedIndex = this.worker.getPositionCurrent();
-        this.sectionService.stepIndex = this.worker.getPositionCurrent();
-        this.cdr.detectChanges();
-    }
-
     private hookStepperSelection(): void {
-        if (!this.stepper) return;
-        this.stepper.selectionChange.subscribe(ev => {
+        this.stepperSelection?.unsubscribe();
+        this.stepperSelection = this.stepper?.selectionChange.subscribe(ev => {
             const el = this.task.getElementIndex(ev.selectedIndex);
             if (
                 el.elementType === 'S' &&
@@ -273,7 +259,9 @@ export class DocumentComponent implements OnInit, AfterViewInit, OnDestroy {
 
 
     private async sendCountdownPayload(timeLeftMs: number): Promise<void> {
-        const currentEl = this.task.getElementIndex(this.worker.getPositionCurrent());
+        const position = this.task.questionnaireAmountStart + this.documentIndex;
+        if (this.navigationPending || this.sectionService.stepIndex !== position) return;
+        const currentEl = this.task.getElementIndex(position);
 
         /* Collect additional answers (keep as-is, just flatten to a POJO). */
         const additionalAnswers: Record<string, any> = {};
@@ -301,19 +289,20 @@ export class DocumentComponent implements OnInit, AfterViewInit, OnDestroy {
             try {
                 await this.participation.write('snapshot', {
                     records: [payload], attempt: this.task.tryCurrent, sequence: this.task.sequenceNumber,
-                    position: this.worker.getPositionCurrent()
+                    position
                 });
             } catch { /* The next confirmed answer can still be saved. */ }
             return;
         }
 
-        await this.dynamoDBService.insertDataRecord(
-            this.configService.environment,
-            this.worker,
-            this.task,
-            payload,
-            true
-        );
+        try {
+            await this.dynamoDBService.insertDataRecord(
+                this.configService.environment, this.worker, this.task, payload, true
+            );
+        } catch (error) {
+            /* The navigation record may already have taken this snapshot's place. */
+            if (error?.name !== 'ConditionalCheckFailedException') throw error;
+        }
     }
 
 
@@ -446,74 +435,59 @@ export class DocumentComponent implements OnInit, AfterViewInit, OnDestroy {
 
     /* #################### DOCUMENT COMPLETION #################### */
 
-    public handleAssessmentCompletion(action: string): void {
-        /* full original logic preserved ↓ */
-        const goldCfg = this.document.params['check_gold'];
-        const okMsg = goldCfg && typeof goldCfg['message'] === 'string';
-        const okJump = goldCfg && typeof goldCfg['jump'] === 'string';
+    public canGoBack(): boolean {
+        return this.documentIndex > 0 && this.document.params['allow_back'] !== false;
+    }
 
-        const vids = this.elementRef.nativeElement.querySelectorAll(
-            'video'
-        ) as NodeListOf<HTMLVideoElement>;
-        vids.forEach(v => v.pause());
+    public canGoForward(): boolean {
+        return this.checkAssessmentFormValidity() &&
+            !!this.task.searchEngineRetrievedResponses[this.documentIndex] &&
+            this.task.checkAnnotationConsistency(this.documentIndex) &&
+            this.checkAdditionalAssessmentFormsValidity();
+    }
 
-        if ((action === 'Next' || action === 'Finish') && (okMsg || okJump)) {
-            const docsForm = this.documentsForm.slice();
-            docsForm.push(this.assessmentForm);
+    public passesGoldCheck(): boolean {
+        const gold = this.document.params['check_gold'];
+        if (typeof gold?.message !== 'string' && typeof gold?.jump !== 'string') return true;
 
-            const goldConfiguration = this.task.generateGoldConfiguration(
-                this.task.goldDocuments,
-                this.task.goldDimensions,
-                docsForm,
-                this.task.notes
-            );
-            const goldChecks = GoldChecker.performGoldCheck(
-                goldConfiguration,
-                this.document.params['task_type']
-            );
+        const docsForm = this.documentsForm.slice();
+        docsForm.push(this.assessmentForm);
+        const configuration = this.task.generateGoldConfiguration(
+            this.task.goldDocuments, this.task.goldDimensions, docsForm, this.task.notes
+        );
+        return GoldChecker.performGoldCheck(configuration, this.document.params['task_type']).every(Boolean);
+    }
 
-            if (goldChecks.every(Boolean)) {
-                for (let i = 0; i <= this.documentIndex; i++) {
-                    this.task.showMessageFailGoldCheck[i] = null;
+    public handleAssessmentCompletion(action: 'Back' | 'Next' | 'Finish', position?: number): void {
+        if (this.navigationPending || this.sectionService.taskCompleted) return;
+        if (action === 'Back' ? !this.canGoBack() : !this.canGoForward()) return;
+
+        const current = this.sectionService.stepIndex;
+        let destination = position ?? current + (action === 'Back' ? -1 : 1);
+        let recordedAction: string = action;
+
+        const gold = this.document.params['check_gold'];
+        const checkGold = typeof gold?.message === 'string' || typeof gold?.jump === 'string';
+        if (action !== 'Back' && checkGold && !this.passesGoldCheck()) {
+            destination = current;
+            if (typeof gold.jump === 'string') {
+                const document = this.task.documents.find(item => item['id'] === gold.jump);
+                destination = this.task.questionnaireAmountStart + (document?.index ?? 0);
+                if (document && typeof gold.message === 'string') {
+                    this.task.showMessageFailGoldCheck[document.index] = gold.message;
                 }
-                this.stepper!.next();
-                this.sectionService.stepIndex = this.stepper!.selectedIndex;
-            } else {
-                if (okJump) {
-                    let jumpIdx = this.task.questionnaireAmountStart;
-                    for (const doc of this.task.documents) {
-                        if (doc['id'] === goldCfg['jump']) {
-                            jumpIdx += doc['index'];
-                            if (okMsg) {
-                                this.task.showMessageFailGoldCheck[doc['index']] = goldCfg['message'];
-                            }
-                            break;
-                        }
-                    }
-                    this.stepper!.selectedIndex = jumpIdx;
-                    this.sectionService.stepIndex = jumpIdx;
-                } else if (okMsg) {
-                    this.snackBar.open(goldCfg['message'], 'Dismiss', {duration: 10000});
-                }
-                action = 'Jump';
+            } else if (typeof gold.message === 'string') {
+                this.snackBar.open(gold.message, 'Dismiss', {duration: 10000});
             }
-        } else {
-            if (action === 'Back') {
-                this.stepper!.previous();
-            } else {
-                this.stepper!.next();
+            recordedAction = 'Jump';
+        } else if (action !== 'Back' && checkGold) {
+            for (let i = 0; i <= this.documentIndex; i++) {
+                this.task.showMessageFailGoldCheck[i] = null;
             }
-            this.sectionService.stepIndex = this.stepper!.selectedIndex;
         }
 
-        const newIdx = this.sectionService.stepIndex;
-        const titleBase =
-            this.configService.environment.taskTitle !== 'none'
-                ? this.configService.environment.taskTitle
-                : this.configService.environment.taskName;
-        const elType = this.task.getElementIndex(newIdx)['elementType'];
-        this.titleService.setTitle(`${titleBase}: ${elType}${newIdx}`);
-
-        this.formEmitter.emit({form: this.assessmentForm, action});
+        const videos = this.elementRef.nativeElement.querySelectorAll('video') as NodeListOf<HTMLVideoElement>;
+        videos.forEach(video => video.pause());
+        this.formEmitter.emit({form: this.assessmentForm, action: recordedAction, position: destination});
     }
 }

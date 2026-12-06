@@ -143,9 +143,9 @@
             <!-- navigation buttons -->
             @if (assessmentForm) {
                 <mat-card-actions>
-                    @if (documentIndex > 0 && document.params['allow_back'] !== false) {
+                    @if (canGoBack()) {
                         <button mat-flat-button color="primary"
-                                [disabled]="sectionService.taskCompleted"
+                                [disabled]="navigationPending || sectionService.taskCompleted"
                                 (click)="handleAssessmentCompletion('Back')">
                             <span i18n>Back</span>
                         </button>
@@ -153,22 +153,14 @@
                     @if (documentIndex + 1 < task.documentsAmount ||
                     (documentIndex + 1 >= task.documentsAmount && task.questionnaireAmountEnd > 0)) {
                         <button mat-flat-button color="primary"
-                                [disabled]="(!checkAssessmentFormValidity() ||
-                             !task.searchEngineRetrievedResponses[documentIndex] ||
-                             sectionService.taskCompleted ||
-                             !task.checkAnnotationConsistency(documentIndex)) ||
-                             !checkAdditionalAssessmentFormsValidity()"
+                                [disabled]="navigationPending || sectionService.taskCompleted || !canGoForward()"
                                 (click)="handleAssessmentCompletion('Next')">
                             <span i18n>Next</span>
                         </button>
                     }
                     @if (documentIndex + 1 >= task.documentsAmount && task.questionnaireAmountEnd === 0) {
                         <button mat-stroked-button color="accent"
-                                [disabled]="(!checkAssessmentFormValidity() ||
-                             !task.searchEngineRetrievedResponses[documentIndex] ||
-                             sectionService.taskCompleted ||
-                             !task.checkAnnotationConsistency(documentIndex)) ||
-                             !checkAdditionalAssessmentFormsValidity()"
+                                [disabled]="navigationPending || sectionService.taskCompleted || !canGoForward()"
                                 (click)="handleAssessmentCompletion('Finish')">
                             <span i18n>Finish</span>
                         </button>

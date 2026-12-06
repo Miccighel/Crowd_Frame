@@ -5,6 +5,7 @@ import {
     ChangeDetectionStrategy,
     ChangeDetectorRef,
     Component,
+    ElementRef,
     OnDestroy,
     OnInit,
     QueryList,
@@ -48,6 +49,7 @@ import {GoldChecker} from "../../../../data/build/skeleton/goldChecker";
 /* Custom Components */
 import {OutcomeSectionComponent} from "./outcome/outcome-section.component";
 import {DocumentComponent} from "./document/document.component";
+import {QuestionnaireComponent} from "./questionnaire/questionnaire.component";
 
 /* Base Component */
 import {BaseComponent} from "../base/base.component";
@@ -118,17 +120,46 @@ export class SkeletonComponent implements OnInit, OnDestroy {
     generator: boolean;
     participationError?: {message: string; reload: boolean};
 
-    private _stepper!: MatStepper; // actual holder
+    navigationPending = false;
+    private readonly reachedSteps = new Set<number>();
+    private stepperEvents?: AbortController;
+    private _stepper?: MatStepper;
+
+    @ViewChild('stepper', {read: ElementRef})
+    set stepperElement(ref: ElementRef<HTMLElement> | undefined) {
+        this.stepperEvents?.abort();
+        if (!ref) return;
+        this.stepperEvents = new AbortController();
+        const element = ref.nativeElement;
+        const options = {capture: true, signal: this.stepperEvents.signal};
+        const activateHeader = (event: MouseEvent | KeyboardEvent) => {
+            if (!(event.target instanceof Element)) return;
+            const header = event.target.closest('mat-step-header');
+            if (!header) return;
+            const position = Array.from(element.querySelectorAll('mat-step-header')).indexOf(header);
+            if (position < 0) return;
+
+            /* Handle activation before Material changes its selected index. */
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            this.navigateToStep(position);
+        };
+        element.addEventListener('click', activateHeader, options);
+        element.addEventListener('keydown', event => {
+            if (event.key === 'Enter' || event.key === ' ') activateHeader(event);
+        }, options);
+    }
 
     @ViewChild('stepper', {static: false})
     set stepperSetter(stepper: MatStepper | undefined) {
-        if (!stepper) return; // view not ready yet
-        this._stepper = stepper; // keep a reference
+        this._stepper = stepper;
+        if (!stepper) return;
 
         /* ----  RESTORE LAST POSITION  -------------------------------- */
         const last = this.worker?.getPositionCurrent() ?? 0;
         this._stepper.selectedIndex = last;
         this.sectionService.stepIndex = last;
+        this.reachedSteps.add(last);
 
         /* Force CD so that bindings inside the newly-selected step update
            (kept with detectChanges here to sync immediately after view init) */
@@ -150,6 +181,7 @@ export class SkeletonComponent implements OnInit, OnDestroy {
 
     /* Array of form references, one for each questionnaire within a Hit */
     questionnairesForm: UntypedFormGroup[];
+    @ViewChildren(QuestionnaireComponent) questionnaireComponent: QueryList<QuestionnaireComponent>;
 
     /* Array of search form references, one for each document within a Hit */
     searchEngineForms: Array<Array<UntypedFormGroup>>;
@@ -225,6 +257,7 @@ export class SkeletonComponent implements OnInit, OnDestroy {
     }
 
     ngOnDestroy() {
+        this.stepperEvents?.abort();
         this.unsubscribe$.next();
         this.unsubscribe$.complete();
     }
@@ -1128,6 +1161,7 @@ export class SkeletonComponent implements OnInit, OnDestroy {
         this.task.initializeAccessCounter();
         this.task.initializeTimestamps();
         this.task.initializePostAssessment();
+        this.restoreReachedSteps();
 
         /* Initial data record is written only once per worker. */
         if (!(this.worker.identifier == null)) {
@@ -1146,9 +1180,55 @@ export class SkeletonComponent implements OnInit, OnDestroy {
         this.changeDetector.detectChanges();
     }
 
-    public storePositionCurrent(data) {
-        this.worker.setParameter("position_current", String(data));
-        this.dynamoDBService.insertACLRecordWorkerID(this.configService.environment, this.worker);
+    private restoreReachedSteps() {
+        this.reachedSteps.clear();
+        const positions = this.sectionService.stepIndexes();
+        const elements = positions.map(position => this.task.getElementIndex(position));
+
+        for (const record of this.task.dataRecords) {
+            if (record.unitId !== this.task.unitId || record.tryCurrent !== Number(this.task.tryCurrent)) continue;
+            const type = record.element === 'document' ? 'S' : record.element === 'questionnaire' ? 'Q' : null;
+            const origin = elements.findIndex(element => element.elementType === type && element.elementIndex === record.index);
+            if (origin === -1) continue;
+            this.reachedSteps.add(origin);
+
+            /* Historical records only carry the action and the element left. */
+            const destination = record.position ?? (
+                record.action === 'Next' ? origin + 1 : record.action === 'Back' ? origin - 1 : origin
+            );
+            if (positions.includes(destination)) this.reachedSteps.add(destination);
+        }
+    }
+
+    private getStepComponent(position: number): DocumentComponent | QuestionnaireComponent | undefined {
+        const element = this.task.getElementIndex(position);
+        return element.elementType === 'S'
+            ? this.documentComponent?.get(element.elementIndex)
+            : this.questionnaireComponent?.get(element.elementIndex);
+    }
+
+    private navigateToStep(position: number) {
+        const current = this.stepper?.selectedIndex;
+        if (current == null || current === position || this.navigationPending || this.sectionService.taskCompleted) return;
+
+        if (position < current) {
+            if (!this.reachedSteps.has(position)) return;
+            for (let step = current; step > position; step--) {
+                if (!this.getStepComponent(step)?.canGoBack()) return;
+            }
+        } else if (position > current + 1) {
+            if (!this.reachedSteps.has(position)) return;
+            for (let step = current + 1; step < position; step++) {
+                const component = this.getStepComponent(step);
+                if (!this.reachedSteps.has(step) || !component?.canGoForward()) return;
+                if (component instanceof DocumentComponent && !component.passesGoldCheck()) return;
+            }
+        }
+
+        const component = this.getStepComponent(current);
+        const action = position < current ? 'Back' : 'Next';
+        if (component instanceof DocumentComponent) component.handleAssessmentCompletion(action, position);
+        else component?.handleQuestionnaireCompletion(action, position);
     }
 
     /* #################### LOGGER #################### */
@@ -1267,6 +1347,8 @@ export class SkeletonComponent implements OnInit, OnDestroy {
 
         let jumpIndex = this.participation.enabled ? this.worker.getPositionCurrent() : this.computeJumpIndex();
         this.worker.setParameter('position_current', String(jumpIndex));
+        this.reachedSteps.clear();
+        this.reachedSteps.add(jumpIndex);
 
         /* Force change detection so a valid Stepper ref is ensured */
         this.changeDetector.detectChanges();
@@ -1407,7 +1489,7 @@ export class SkeletonComponent implements OnInit, OnDestroy {
     /* =========================================================
      * Child -> parent questionnaire emit handler
      * - Keeps original behavior: register the form once and
-     *   forward any action to produceData(action, stepIndex).
+     *   forward any action to produceData with the selected destination.
      * - Adds light guards to avoid runtime errors.
      * ========================================================= */
     public storeQuestionnaireForm(data: any, stepIndex: number) {
@@ -1431,9 +1513,8 @@ export class SkeletonComponent implements OnInit, OnDestroy {
                 this.questionnairesForm[qIndex] = form;
             }
 
-            /* Forward action (unchanged semantics) */
             if (action && typeof action === 'string') {
-                this.produceData(action, stepIndex);
+                void this.produceData(action, stepIndex, data.position);
             }
         } catch (err) {
             /* Fail-soft: ignore malformed emissions but keep the app running */
@@ -1446,7 +1527,7 @@ export class SkeletonComponent implements OnInit, OnDestroy {
      * - Keeps original behavior:
      *   - store initial form in documentsForm[docIdx] once
      *   - push post/extra forms into documentsFormsAdditional[docIdx]
-     *   - call produceData(action, stepIndex) when action is present
+     *   - call produceData when a destination is requested
      * - Adds null-safety and duplicate-guarding.
      * ========================================================= */
     public storeDocumentForm(data: any, stepIndex: number) {
@@ -1483,9 +1564,8 @@ export class SkeletonComponent implements OnInit, OnDestroy {
                 }
             }
 
-            /* Forward action (unchanged semantics) */
             if (action && typeof action === 'string') {
-                this.produceData(action, stepIndex);
+                void this.produceData(action, stepIndex, data.position);
             }
         } catch (err) {
             /* Fail-soft: ignore malformed emissions but keep the app running */
@@ -1531,239 +1611,131 @@ export class SkeletonComponent implements OnInit, OnDestroy {
     /*
      * The data include questionnaire results, quality checks, worker hit, search engine results, etc.
      */
-    public async produceData(action: string, completedElement) {
-        /* Resolve the current step; if finishing, jump to the last element. */
-        let currentElement = this.stepper!.selectedIndex;
-        if (action == "Finish")
-            currentElement = this.task.getElementsNumber() - 1;
+    public async produceData(action: string, completedElement: number, position: number) {
+        if (this.navigationPending || this.sectionService.taskCompleted ||
+            this.stepper?.selectedIndex !== completedElement) return;
 
-        /* Compute base/overall indices and types. */
-        let completedElementBaseIndex = completedElement;
-        let currentElementBaseIndex = currentElement;
-        let completedElementData = this.task.getElementIndex(completedElement);
-        let currentElementData = this.task.getElementIndex(currentElement);
-        let completedElementType = completedElementData["elementType"];
-        let completedElementIndex = completedElementData["elementIndex"];
+        const finish = action === 'Finish';
+        const destination = finish ? this.task.getElementsNumber() - 1 : position;
+        if (!Number.isInteger(destination) || destination < 0 || destination >= this.task.getElementsNumber()) return;
 
-        /* Track accesses per element. */
-        this.task.elementsAccesses[completedElementBaseIndex] =
-            this.task.elementsAccesses[completedElementBaseIndex] + 1;
-
-        /* Update timestamps and countdowns if configured. */
-        this.computeTimestamps(currentElementBaseIndex, completedElementBaseIndex, action);
-        this.handleCountdowns(currentElementData, completedElementData, action);
-
-        /* Annotator hook for options-type annotator on documents. */
-        if (this.task.settings.annotator) {
-            if (this.task.settings.annotator.type == "options") {
-                if (completedElementType == "S")
-                    this.documentComponent
-                        ?.get(completedElementIndex)
-                        .annotatorOptions.first
-                        ?.handleNotes();
-            }
-        }
-
-        let qualityChecks = null;
-        const records: Record<string, any>[] = [];
-        const store = async (payload: Record<string, any>) => {
-            if (this.participation.enabled) {
-                records.push(payload);
-            } else {
-                await this.dynamoDBService.insertDataRecord(
-                    this.configService.environment, this.worker, this.task, payload
-                );
-                this.storePositionCurrent(String(currentElement));
-            }
-        };
-
-        /* Finish branch: run quality checks, set outcome flags, and persist ACL status. */
-        if (action == "Finish") {
-            await this.withGlobalOverlay(async () => {
-                /* Perform all quality checks (global validity + gold + time). */
-                qualityChecks = this.performQualityChecks();
-
-                /* Set outcome flags according to checks */
-                if (qualityChecks["globalOutcome"]) {
-                    this.sectionService.taskSuccessful = true;
-                    this.sectionService.taskFailed = false;
-                } else {
-                    this.sectionService.taskSuccessful = false;
-                    this.sectionService.taskFailed = true;
-                }
-
-                /* Update ACL row with final status (typed StatusCodes). */
-                if (!this.participation.enabled && this.worker.identifier != null) {
-                    this.worker.setParameter("time_completion", new Date().toUTCString());
-
-                    if (this.sectionService.taskSuccessful) {
-                        /* Success → mark paid and not in progress. */
-                        this.worker.setParameter("in_progress", String(false));
-                        this.worker.setParameter("paid", String(true));
-                    } else {
-                        /* Failure → increment try counters and compute jump index. */
-                        const triesLeft = this.task.settings.allowed_tries - this.task.tryCurrent;
-                        this.worker.setParameter("try_left", String(triesLeft));
-                        this.worker.setParameter("try_current", String(this.task.tryCurrent));
-                        this.worker.setParameter("in_progress", String(true));
-                        this.worker.setParameter("paid", String(false));
-                        this.worker.setParameter("position_current", String(this.computeJumpIndex()));
-                    }
-
-                    /* Single, typed write based on outcome and remaining tries. */
-                    const status = this.sectionService.taskSuccessful
-                        ? StatusCodes.TASK_SUCCESSFUL
-                        : (this.task.settings.allowed_tries - this.task.tryCurrent > 0
-                            ? StatusCodes.TASK_FAILED_WITH_TRIES
-                            : StatusCodes.TASK_FAILED_NO_TRIES);
-
-                    await this.dynamoDBService.updateWorkerAcl(
-                        this.configService.environment,
-                        this.worker,
-                        status
-                    );
-                }
-            });
-        }
-
-        /* Persist questionnaire/document data records and position whenever applicable. */
-        if (!(this.worker.identifier == null)) {
-            if (completedElementType == "Q") {
-                /* Questionnaire payload. */
-                let questionnairePayload = this.task.buildTaskQuestionnairePayload(
-                    completedElementData,
-                    this.questionnairesForm[completedElementIndex].value,
-                    action
-                );
-                await store(questionnairePayload);
-            }
-
-            if (completedElementType == "S") {
-                /* Document payload (with optional countdown + post forms). */
-                const countdownMs = this.task.hasCountdown(completedElementIndex)
-                    ? this.documentComponent?.get(completedElementIndex)?.countdown?.i().value
-                    : null;
-                const countdown = countdownMs == null ? null : Math.round(countdownMs / 1000);
-
-                let additionalAnswers = {};
-                for (let assessmentFormAdditional of this.documentsFormsAdditional[completedElementIndex]) {
-                    Object.keys(assessmentFormAdditional.controls)?.forEach(controlName => {
-                        additionalAnswers[controlName] =
-                            assessmentFormAdditional?.get(controlName).value;
-                    });
-                }
-
-                let documentPayload = this.task.buildTaskDocumentPayload(
-                    completedElementData,
-                    this.documentsForm[completedElementIndex].value,
-                    additionalAnswers,
-                    countdown,
-                    action
-                );
-
-                await store(documentPayload);
-            }
-
-            if (
-                (this.participation.enabled || completedElementBaseIndex == this.task.getElementsNumber() - 1) &&
-                action == "Finish"
-            ) {
-                /* Persist the overall quality checks at the very end. */
-                const qualityChecksPayload = this.task.buildQualityChecksPayload(qualityChecks);
-                await store(qualityChecksPayload);
-            }
-        }
-
-        if (this.participation.enabled && records.length) {
-            try {
-                const position = action === "Finish" && !qualityChecks.globalOutcome ? this.computeJumpIndex() : currentElement;
-                const outcome = action === "Finish" ? {successful: !!qualityChecks.globalOutcome} : {};
-                this.applyParticipation(await this.participation.write('save', {
-                    records, position, attempt: this.task.tryCurrent, ...outcome
-                }));
-            } catch (error) {
-                this.showParticipationError(error);
-                return;
-            }
-        }
-
-        /* Toggle completion flags and re-render Outcome on finish. */
-        if (action == "Finish") {
-            this.sectionService.taskCompleted = true;
+        this.navigationPending = true;
+        this.changeDetector.markForCheck();
+        try {
+            const save = () => this.saveStep(action, completedElement, destination);
+            if (finish) await this.withGlobalOverlay(save);
+            else await save();
+        } catch (error) {
+            this.showParticipationError(error);
+        } finally {
+            this.navigationPending = false;
             this.changeDetector.markForCheck();
-            this.changeDetector.detectChanges();
         }
     }
 
+    private async saveStep(action: string, completedElement: number, destination: number) {
+        const env = this.configService.environment;
+        const finish = action === 'Finish';
+        const completed = this.task.getElementIndex(completedElement);
+        const {elementType, elementIndex} = completed;
+        const document = elementType === 'S' ? this.documentComponent.get(elementIndex) : undefined;
 
-    public computeTimestamps(
-        currentElement: number,
-        completedElement: number,
-        action: string
-    ) {
-        let timeInSeconds = Date.now() / 1000;
+        this.task.elementsAccesses[completedElement]++;
+        if (document && !this.task.isCountdownExpired(elementIndex)) document.countdown?.pause();
+        this.computeTimestamps(completedElement);
 
-        if (action == "Finish") {
-            /* If the task finishes, the current timestamp is the end timestamp for the current document. */
-            this.task.timestampsEnd[currentElement].push(timeInSeconds);
-        } else {
-            /*
-             * If a transition to the following document is performed (Next) the current timestamp is:
-             * the start timestamp for the document at <stepper.selectedIndex>
-             * the end timestamps for the document at <stepper.selectedIndex - 1>
-             */
-            /*
-             * If a transition to the previous document is performed (Back) the current timestamp is:
-             * the start timestamp for the document at <stepper.selectedIndex>
-             * the end timestamps for the document at <stepper.selectedIndex + 1>
-             */
-            this.task.timestampsStart[currentElement].push(timeInSeconds);
-            this.task.timestampsEnd[completedElement].push(timeInSeconds);
+        if (document && this.task.settings.annotator?.type === 'options') {
+            document.annotatorOptions.first?.handleNotes();
         }
 
-        /*
-         * The general idea with start and end timestamps is that each time a worker goes to
-         * the next document, the current timestamp is the start timestamp for such document
-         * and the end timestamp for the previous and viceversa
-         */
+        const records: Record<string, any>[] = [];
+        if (elementType === 'Q') {
+            records.push(this.task.buildTaskQuestionnairePayload(
+                completed, this.questionnairesForm[elementIndex].value, action
+            ));
+        } else if (elementType === 'S') {
+            const countdownMs = this.task.hasCountdown(elementIndex) ? document?.countdown?.i().value : null;
+            const countdown = countdownMs == null ? null : Math.round(countdownMs / 1000);
+            const additionalAnswers = {};
+            for (const form of this.documentsFormsAdditional[elementIndex]) {
+                Object.keys(form.controls).forEach(control => {
+                    additionalAnswers[control] = form.get(control)?.value;
+                });
+            }
 
-        /* In the corresponding array the elapsed timestamps for each document are computed */
-        for (let i = 0; i < this.task.documentsAmount + this.task.questionnaireAmount; i++) {
+            records.push(this.task.buildTaskDocumentPayload(
+                completed, this.documentsForm[elementIndex].value, additionalAnswers, countdown, action
+            ));
+        }
+
+        const qualityChecks = finish ? this.performQualityChecks() : null;
+        const successful = !!qualityChecks?.globalOutcome;
+        const position = finish && !successful ? this.computeJumpIndex() : destination;
+        if (records.length) records[0]['info']['position'] = position;
+        if (finish) records.push(this.task.buildQualityChecksPayload(qualityChecks));
+
+        if (this.worker.identifier != null && records.length) {
+            if (this.participation.enabled) {
+                this.applyParticipation(await this.participation.write('save', {
+                    records, position, attempt: this.task.tryCurrent, ...(finish ? {successful} : {})
+                }));
+            } else {
+                for (const record of records) {
+                    await this.dynamoDBService.insertDataRecord(env, this.worker, this.task, record);
+                }
+                this.worker.setParameter('position_current', String(position));
+                if (finish) {
+                    const triesLeft = this.task.settings.allowed_tries - this.task.tryCurrent;
+                    this.worker.setParameter('time_completion', new Date().toUTCString());
+                    this.worker.setParameter('paid', String(successful));
+                    this.worker.setParameter('in_progress', String(!successful));
+                    if (!successful) {
+                        this.worker.setParameter('try_left', String(triesLeft));
+                        this.worker.setParameter('try_current', String(this.task.tryCurrent));
+                    }
+                    const status = successful ? StatusCodes.TASK_SUCCESSFUL :
+                        triesLeft > 0 ? StatusCodes.TASK_FAILED_WITH_TRIES : StatusCodes.TASK_FAILED_NO_TRIES;
+                    await this.dynamoDBService.updateWorkerAcl(env, this.worker, status);
+                } else {
+                    await this.dynamoDBService.insertACLRecordWorkerID(env, this.worker);
+                }
+            }
+        }
+
+        if (finish) {
+            this.sectionService.taskSuccessful = successful;
+            this.sectionService.taskFailed = !successful;
+            this.sectionService.taskCompleted = true;
+            return;
+        }
+
+        this.reachedSteps.add(destination);
+        this.task.timestampsStart[destination].push(Date.now() / 1000);
+        this.stepper!.selectedIndex = destination;
+        this.sectionService.stepIndex = destination;
+
+        const next = this.task.getElementIndex(destination);
+        const title = env.taskTitle !== 'none' ? env.taskTitle : env.taskName;
+        this.titleService.setTitle(`${title}: ${next.elementType}${destination}`);
+        if (next.elementType === 'S' && this.task.countdownsStarted[next.elementIndex] &&
+            !this.task.isCountdownExpired(next.elementIndex)) {
+            this.documentComponent.get(next.elementIndex)?.countdown?.resume();
+        }
+    }
+
+    public computeTimestamps(completedElement: number) {
+        this.task.timestampsEnd[completedElement].push(Date.now() / 1000);
+        for (let i = 0; i < this.task.getElementsNumber(); i++) {
             let totalSecondsElapsed = 0;
             for (let k = 0; k < this.task.timestampsEnd[i].length; k++) {
                 if (this.task.timestampsStart[i][k] !== null && this.task.timestampsEnd[i][k] !== null) {
-                    totalSecondsElapsed = totalSecondsElapsed + (Number(this.task.timestampsEnd[i][k]) - Number(this.task.timestampsStart[i][k]));
+                    totalSecondsElapsed += Number(this.task.timestampsEnd[i][k]) - Number(this.task.timestampsStart[i][k]);
                 }
             }
             this.task.timestampsElapsed[i] = totalSecondsElapsed;
         }
-
     }
 
-    /* #################### COUNTDOWNS #################### */
-    public handleCountdowns(
-        currentDocumentData: { elementType: string, elementIndex: number, overallIndex: any, elementLabel: string },
-        completedDocumentData: { elementType: string, elementIndex: number, overallIndex: any, elementLabel: string },
-        action: string
-    ) {
-        if (completedDocumentData.elementType === "S" && !this.task.isCountdownExpired(completedDocumentData.elementIndex)) {
-            this.documentComponent?.get(completedDocumentData.elementIndex)?.countdown?.pause();
-        }
-        if (action === "Finish") return;
-
-        if (currentDocumentData.elementType === "S" &&
-            !this.task.isCountdownExpired(currentDocumentData.elementIndex) &&
-            this.task.countdownsStarted[currentDocumentData.elementIndex]) {
-            const currentCountdown = this.documentComponent?.get(currentDocumentData.elementIndex)?.countdown;
-            if (!currentCountdown) return;
-            /* Tolerance is added to avoid equality edge cases on begin/resume. */
-            const remaining = currentCountdown.i().value / 1000;
-            const total = this.task.documentsCountdownTime[currentDocumentData.elementIndex];
-            const nearStart = Math.abs(remaining - total) <= 0.25; // ~250ms tolerance
-            if (nearStart) currentCountdown.begin();
-            else currentCountdown.resume();
-        }
-    }
 
     public showSnackbar(message, action, duration) {
         this.snackBar.open(message, action, {

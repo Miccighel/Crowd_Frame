@@ -286,10 +286,10 @@
                 <!-- Navigation (unchanged) -->
                 <mat-card-actions>
                     <p class="form-note">
-                        @if (questionnaire.index > 0 && questionnaire.allow_back) {
+                        @if (canGoBack()) {
                             <button id="questionnaire-{{ questionnaire.index }}-button-previous"
-                                    mat-flat-button color="primary" matStepperPrevious
-                                    [disabled]="sectionService.taskCompleted"
+                                    mat-flat-button color="primary"
+                                    [disabled]="navigationPending || sectionService.taskCompleted"
                                     (click)="handleQuestionnaireCompletion('Back')">
                                 <span i18n>Back</span>
                             </button>
@@ -300,8 +300,8 @@
                             questionnaire.index < task.questionnaireAmount - 1 &&
                             task.questionnaireAmountEnd > 0)) {
                             <button id="questionnaire-{{ questionnaire.index }}-button-next"
-                                    mat-flat-button color="primary" matStepperNext
-                                    [disabled]="!questionnaireForm.valid || sectionService.taskCompleted"
+                                    mat-flat-button color="primary"
+                                    [disabled]="navigationPending || sectionService.taskCompleted || !canGoForward()"
                                     (click)="handleQuestionnaireCompletion('Next')">
                                 <span i18n>Next</span>
                             </button>
@@ -309,8 +309,8 @@
                         @if (((questionnaire.index >= task.questionnaireAmountStart - 1) && task.documentsAmount == 0) ||
                         (questionnaire.index >= task.questionnaireAmount - 1 && task.questionnaireAmountEnd > 0)) {
                             <button id="questionnaire-{{ questionnaire.index }}-button-finish"
-                                    mat-stroked-button color="accent" matStepperNext
-                                    [disabled]="!questionnaireForm.valid || sectionService.taskCompleted"
+                                    mat-stroked-button color="accent"
+                                    [disabled]="navigationPending || sectionService.taskCompleted || !canGoForward()"
                                     (click)="handleQuestionnaireCompletion('Finish')">
                                 <span i18n>Finish</span>
                             </button>

@@ -2,16 +2,6 @@
  * Questionnaire styles (simple, no CSS vars)
  * ========================= */
 
-/* Disable clicks on stepper headers (preferred: wrap stepper in .no-click-headers) */
-.no-click-headers .mat-horizontal-stepper-header {
-    pointer-events: none;
-}
-
-/* Fallback if wrapper isn't used */
-::ng-deep .mat-horizontal-stepper-header {
-    pointer-events: none !important;
-}
-
 /* ---------- Card & title ---------- */
 .questionnaire-card mat-card-title {
     padding-top: 8px;

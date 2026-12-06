@@ -102,6 +102,7 @@
 
             <mat-horizontal-stepper
                 [linear]="false"
+                [attr.aria-busy]="navigationPending"
                 labelPosition="bottom"
                 id="stepper"
                 #stepper
@@ -119,10 +120,10 @@
 
                             @case ('Q') {
                                 <app-questionnaire
-                                    [worker]="this.worker"
                                     [questionnaireIndex]="el['elementIndex']"
                                     [questionnairesForm]="this.questionnairesForm"
-                                    [stepper]="this.stepper"
+                                    [navigationPending]="navigationPending"
+                                    [attr.inert]="navigationPending ? '' : null"
                                     (formEmitter)="this.storeQuestionnaireForm($event, stepIndex)">
                                 </app-questionnaire>
                             }
@@ -135,6 +136,8 @@
                                     [searchEngineForms]="this.searchEngineForms"
                                     [resultsRetrievedForms]="this.resultsRetrievedForms"
                                     [stepper]="this.stepper"
+                                    [navigationPending]="navigationPending"
+                                    [attr.inert]="navigationPending ? '' : null"
                                     (formEmitter)="this.storeDocumentForm($event, stepIndex)">
                                 </app-document>
                             }

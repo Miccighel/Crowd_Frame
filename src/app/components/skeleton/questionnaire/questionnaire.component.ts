@@ -13,7 +13,6 @@ import {
   EventEmitter,
   Input,
   OnInit,
-  AfterViewInit,
   Output,
   ChangeDetectionStrategy
 } from '@angular/core';
@@ -40,11 +39,7 @@ import {
 } from '../../../models/skeleton/questionnaires/questionnaire';
 import {Question} from '../../../models/skeleton/questionnaires/question';
 import {Task} from '../../../models/skeleton/task';
-import {Worker} from '../../../models/worker/worker';
 import {DataRecord} from '../../../models/skeleton/data-record';
-
-/* Material ---------------------------------------------------------------- */
-import {MatStepper} from '@angular/material/stepper';
 
 @Component({
     selector: 'app-questionnaire',
@@ -53,17 +48,17 @@ import {MatStepper} from '@angular/material/stepper';
     changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
-export class QuestionnaireComponent implements OnInit, AfterViewInit {
+export class QuestionnaireComponent implements OnInit {
 
     /* ======================= INPUTS / OUTPUTS ============================ */
     @Input() questionnaireIndex!: number;
     @Input() questionnairesForm!: UntypedFormGroup[];
-    @Input() stepper!: MatStepper;
-    @Input() worker!: Worker;
+    @Input() navigationPending = false;
 
     @Output() formEmitter = new EventEmitter<{
         form: UntypedFormGroup;
         action: 'Back' | 'Next' | 'Finish' | null;
+        position?: number;
     }>();
 
     /* =========================== STATE =================================== */
@@ -124,16 +119,6 @@ export class QuestionnaireComponent implements OnInit, AfterViewInit {
 
         /* ---------- template can render now ------------------------------- */
         this.ready = true;
-    }
-
-    ngAfterViewInit(): void {
-        /* MatStepper exists only now */
-        if (this.stepper) {
-            const currentStepIndex = this.worker.getPositionCurrent();
-            this.stepper.selectedIndex = currentStepIndex;
-            this.sectionService.stepIndex = currentStepIndex;
-            this.changeDetector.detectChanges(); /* sync view */
-        }
     }
 
     /* ====================== UI helpers (styling) ====================== */
@@ -373,9 +358,20 @@ export class QuestionnaireComponent implements OnInit, AfterViewInit {
 
     /* ===================== NAVIGATION / SERIALISATION =================== */
 
-    public handleQuestionnaireCompletion(action: 'Back' | 'Next' | 'Finish'): void {
-        this.sectionService.stepIndex += (action === 'Back' ? -1 : 1);
-        this.formEmitter.emit({form: this.questionnaireForm, action});
+    public canGoBack(): boolean {
+        return this.questionnaire.index > 0 && this.questionnaire.allow_back;
+    }
+
+    public canGoForward(): boolean {
+        return this.questionnaireForm.valid;
+    }
+
+    public handleQuestionnaireCompletion(action: 'Back' | 'Next' | 'Finish', position?: number): void {
+        if (this.navigationPending || this.sectionService.taskCompleted) return;
+        if (action === 'Back' ? !this.canGoBack() : !this.canGoForward()) return;
+
+        const destination = position ?? this.sectionService.stepIndex + (action === 'Back' ? -1 : 1);
+        this.formEmitter.emit({form: this.questionnaireForm, action, position: destination});
     }
 
     private serializeConfiguration(): void {

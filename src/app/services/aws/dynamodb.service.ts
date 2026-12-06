@@ -619,7 +619,12 @@ export class DynamoDBService {
             this.getDoc(),
             new PutCommand({
                 TableName: ncfg.table_data_name,
-                Item: item
+                Item: item,
+                ...(sameSeq ? {
+                    ConditionExpression: 'attribute_not_exists(#identifier) OR #action = :update',
+                    ExpressionAttributeNames: {'#identifier': 'identifier', '#action': 'action'},
+                    ExpressionAttributeValues: {':update': 'Update'}
+                } : {})
             }),
             'Put(Data record)'
         );

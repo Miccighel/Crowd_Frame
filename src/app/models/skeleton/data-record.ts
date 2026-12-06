@@ -5,6 +5,7 @@ export class DataRecord {
     identifier: string
     sequence: string
     index: number
+    position?: number
     sequenceNumber: number
     tryCurrent: number
     access: number
@@ -25,6 +26,7 @@ export class DataRecord {
         this.time = new Date(rawRecord['time']);
         this.element = rawRecord['element']
         this.data = rawRecord['data']
+        this.position = this.data?.['info']?.['position']
         this.unitId = rawRecord['unit_id']
         if (this.unitId == null) {
             let sequenceParts = this.sequence.split("-")
