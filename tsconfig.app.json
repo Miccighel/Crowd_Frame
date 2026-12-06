@@ -2,9 +2,7 @@
     "extends": "./tsconfig.json",
     "compilerOptions": {
         "outDir": "./out-tsc/app",
-        "types": [
-            "node"
-        ],
+        "types": [],
         /* Explicitly re-declare target for the application context */
         "target": "ES2022"
     },

@@ -591,15 +591,13 @@ export class DimensionComponent implements OnInit, OnChanges {
         return filtered;
     }
 
-    public getFirstMatrixDimensionWithScale(dims: Array<Dimension>): Dimension | null {
+    public getFirstMatrixDimensionWithScale(dims: Array<Dimension>): (Dimension & {scale: ScaleCategorical}) | null {
         if (!Array.isArray(dims)) return null;
-        for (const d of dims) {
-            const scale: any = (d as any)?.scale;
-            if (scale && Array.isArray(scale.mapping) && scale.mapping.length > 0) {
-                return d;
-            }
-        }
-        return null;
+        return dims.find((dimension): dimension is Dimension & {scale: ScaleCategorical} => {
+            const scale = dimension?.scale;
+            return scale !== null && typeof scale === 'object' && 'mapping' in scale &&
+                Array.isArray(scale.mapping) && scale.mapping.length > 0;
+        }) ?? null;
     }
 
 

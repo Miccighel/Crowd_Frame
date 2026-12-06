@@ -11,7 +11,7 @@
     "production": "yarn ng serve --configuration=production",
     "production:it": "yarn ng serve --configuration=production-it",
     "build": "yarn ng build",
-    "build:it": "yarn ng build --configuration=development-it",
+    "build:it": "yarn ng build --configuration=production-it",
     "translate": "yarn ng extract-i18n --output-path src/locale",
     "lint": "yarn ng lint"
   },

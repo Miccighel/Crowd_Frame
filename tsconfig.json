@@ -65,8 +65,7 @@
         "noUnusedParameters": true
     },
     "angularCompilerOptions": {
-        "strictTemplates": false,
-        /* Can be enabled after template cleanup */
+        "strictTemplates": true,
         "strictInjectionParameters": true,
         "strictInputAccessModifiers": true
     }
