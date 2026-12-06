@@ -1,6 +1,6 @@
 /* Core */
 import {ChangeDetectorRef, Component, EventEmitter, Input, OnInit, Output, ViewChild, ChangeDetectionStrategy} from '@angular/core';
-import {UntypedFormBuilder, UntypedFormControl, UntypedFormGroup} from '@angular/forms';
+import {AbstractControl, UntypedFormBuilder, UntypedFormControl, UntypedFormGroup} from '@angular/forms';
 /* Material Design */
 import {MatStepper} from '@angular/material/stepper';
 /* Services */
@@ -103,7 +103,7 @@ export class SearchEngineComponent implements OnInit {
      * an <invalidSearchEngineUrl> error is raised.
      * IMPORTANT: return null => field is valid.
      */
-    public validateSearchEngineUrl(workerUrlFormControl: UntypedFormControl) {
+    public validateSearchEngineUrl(workerUrlFormControl: AbstractControl) {
         /* If the stepper is initialized, the task is started */
         if (this.stepper) {
             const idx = this.stepper?.selectedIndex ?? 0;

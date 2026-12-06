@@ -64,8 +64,9 @@ export abstract class Note {
         this.existing_notes = Array<String>()
         let pieces = []
         if (range) {
-            if (range["endContainer"]) {
-                Array.from(range["endContainer"]["childNodes"]).forEach((element: HTMLElement) => {
+            const endContainer: Node = range["endContainer"];
+            if (endContainer) {
+                Array.from(endContainer.childNodes).forEach(element => {
                     if (element.childNodes.length > 0) {
                         for (let i = 0; i < element.childNodes.length; i++) {
                             let childElement: ChildNode = element.childNodes[i]

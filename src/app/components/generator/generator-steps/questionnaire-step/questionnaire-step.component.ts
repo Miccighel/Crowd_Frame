@@ -72,6 +72,7 @@ import {
     UntypedFormArray,
     UntypedFormBuilder,
     UntypedFormGroup,
+    ValidatorFn,
     Validators,
 } from "@angular/forms";
 
@@ -511,7 +512,7 @@ export class QuestionnaireStepComponent implements OnInit {
     /* =========================
      * Cross-node VALIDATION
      * ========================= */
-    private questionnaireStructureValidator = (group: UntypedFormGroup) => {
+    private questionnaireStructureValidator: ValidatorFn = group => {
         const errors: any = {};
         const names = new Set<string>();
         const duplicates: string[] = [];

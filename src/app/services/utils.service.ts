@@ -85,7 +85,7 @@ export class UtilsService {
         return {start: start, end: end};
     }
 
-    public positiveOrZeroNumber(control: UntypedFormControl) {
+    public positiveOrZeroNumber(control: AbstractControl) {
         if (Number(control.value) < 0) {
             return {invalid: true};
         } else {

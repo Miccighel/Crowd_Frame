@@ -43,9 +43,9 @@ import {Worker} from '../../../models/worker/worker';
 import {GoldChecker} from '../../../../../data/build/skeleton/goldChecker';
 
 /* Components */
-import {DimensionComponent} from './dimension/dimension.component';
+import {DimensionComponent, type AssessmentFormValidity} from './dimension/dimension.component';
 import {AnnotatorOptionsComponent} from './elements/annotator-options/annotator-options.component';
-import {ElementPointwiseComponent} from './elements/element-pointwise/element-pointwise.component';
+import {ElementPointwiseComponent, type FollowingAssessmentState} from './elements/element-pointwise/element-pointwise.component';
 import {CountdownDialogComponent} from './countdown-dialog/countdown-dialog.component';
 
 /* Browser API */
@@ -301,7 +301,8 @@ export class DocumentComponent implements OnInit, AfterViewInit, OnDestroy {
             );
         } catch (error) {
             /* The navigation record may already have taken this snapshot's place. */
-            if (error?.name !== 'ConditionalCheckFailedException') throw error;
+            if (!error || typeof error !== 'object' || !('name' in error) ||
+                error.name !== 'ConditionalCheckFailedException') throw error;
         }
     }
 
@@ -385,18 +386,17 @@ export class DocumentComponent implements OnInit, AfterViewInit, OnDestroy {
         }
     }
 
-    public handleInitialAssessmentFormInteracted(data: any): void {
-        const idx = data['postAssessmentIndex'] as number;
-        const allFilled = data['allValuesNotEmpty'] as boolean;
-        if (allFilled) {
+    public handleInitialAssessmentFormInteracted(data: AssessmentFormValidity): void {
+        const idx = data.postAssessmentIndex;
+        if (data.allValuesNotEmpty) {
             this.task.initialAssessmentFormInteraction[this.documentIndex][idx] = true;
         }
     }
 
-    public unlockNextAssessmentRepetition(data: any): void {
-        const idx = data['postAssessmentIndex'] as number;
+    public unlockNextAssessmentRepetition(data: FollowingAssessmentState): void {
+        const idx = data.postAssessmentIndex;
         this.task.followingAssessmentAllowed[this.documentIndex][idx] =
-            data['followingAssessmentAllowed'] as boolean;
+            data.followingAssessmentAllowed;
         if (idx > 0) {
             this.assessmentFormsAdditional[idx - 1].disable();
         }

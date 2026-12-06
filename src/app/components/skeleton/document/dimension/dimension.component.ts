@@ -27,6 +27,11 @@ import {Dimension, ScaleCategorical, ScaleInterval, ScaleMagnitude} from '../../
 import {Worker} from '../../../../models/worker/worker';
 import {DataRecord} from '../../../../models/skeleton/data-record';
 
+export interface AssessmentFormValidity {
+    postAssessmentIndex: number;
+    allValuesNotEmpty: boolean;
+}
+
 @Component({
     selector: 'app-dimension',
     templateUrl: './dimension.component.html',
@@ -65,7 +70,7 @@ export class DimensionComponent implements OnInit, OnChanges {
 
     /* #################### EMITTERS #################### */
     @Output() formEmitter: EventEmitter<Object>;
-    @Output() assessmentFormValidityEmitter: EventEmitter<Object>;
+    @Output() assessmentFormValidityEmitter: EventEmitter<AssessmentFormValidity>;
     @Output() followingAssessmentAllowedEmitter: EventEmitter<boolean>;
 
     constructor(
@@ -80,7 +85,7 @@ export class DimensionComponent implements OnInit, OnChanges {
         this.formBuilder = formBuilder;
         this.task = this.sectionService.task;
         this.formEmitter = new EventEmitter<Object>();
-        this.assessmentFormValidityEmitter = new EventEmitter<boolean>();
+        this.assessmentFormValidityEmitter = new EventEmitter<AssessmentFormValidity>();
         this.followingAssessmentAllowedEmitter = new EventEmitter<boolean>();
     }
 
@@ -602,7 +607,7 @@ export class DimensionComponent implements OnInit, OnChanges {
 
 
     /* #################### JUSTIFICATION #################### */
-    public validateJustification(control: UntypedFormControl) {
+    public validateJustification(control: AbstractControl) {
         let minWords = 0;
         const words = (control.value || '').split(' ');
         const cleanedWords: Array<string> = [];

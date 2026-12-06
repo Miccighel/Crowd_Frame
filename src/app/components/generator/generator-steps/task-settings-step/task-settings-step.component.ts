@@ -558,7 +558,12 @@ export class TaskSettingsStepComponent implements OnInit {
             const source = docs === undefined ? JSON.parse(this.docsFile.content) : docs;
             this.docsParsed = this.HitsSolverService.validateDocuments(source).documents;
         } catch (error) {
-            this.errorMessage = error instanceof SyntaxError ? $localize`:@@solverInvalidJson:The document file is not valid JSON.` : error.message;
+            if (error instanceof SyntaxError) {
+                this.errorMessage = $localize`:@@solverInvalidJson:The document file is not valid JSON.`;
+            } else {
+                const message = error && typeof error === "object" && "message" in error ? error.message : error;
+                this.errorMessage = String(message);
+            }
         }
         this.docsParsedString = JSON.stringify(this.docsParsed);
         this.docsDetected = this.docsParsed.length;

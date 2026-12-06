@@ -2449,7 +2449,7 @@ export class ChatWidgetComponent implements OnInit {
         const meta = this.task.getElementIndex(overallIndex);
 
         // Preserve your chat telemetry
-        const responsesAmount = this.queryRetrieved.reduce((sum, g: any) => sum + (g?.response?.length ?? 0), 0);
+        const responsesAmount = this.queryRetrieved.reduce<number>((sum, g: any) => sum + (g?.response?.length ?? 0), 0);
         const chatExtras = {
             dimensions_selected: {data: this.dimensionSelected, amount: this.dimensionSelected.length},
             queries: {data: this.query, amount: this.query.length},

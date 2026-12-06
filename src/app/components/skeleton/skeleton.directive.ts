@@ -20,9 +20,9 @@ export class ButtonDirective {
             if (this.actionLogger.opt['button']['click']) {
                 /* ------- MOUSE CLICK ON BUTTON ------- */
                 // Debounce time was introduced to prevent click spamming on the Start button in token section
-                fromEvent(this.element.nativeElement, 'click')
+                fromEvent<MouseEvent>(this.element.nativeElement, 'click')
                     .pipe(
-                        tap((event: Event) => event.stopPropagation()),
+                        tap(event => event.stopPropagation()),
                         debounceTime(1000),
                         map((event: MouseEvent) => ({
                             timeStamp: event.timeStamp,
@@ -56,7 +56,7 @@ export class SkeletonDirective implements AfterViewInit {
                  * From each event only cursor position is kept
                  * All events are buffered until mouse stops for at least 500ms
                  */
-                const mouseMoveEvent = fromEvent(this.element.nativeElement, 'mousemove')
+                const mouseMoveEvent = fromEvent<MouseEvent>(this.element.nativeElement, 'mousemove')
                 mouseMoveEvent
                     .pipe(
                         throttleTime(100),
@@ -85,7 +85,7 @@ export class SkeletonDirective implements AfterViewInit {
                  */
                 let clicks = 0
                 let firstClickTime = 0
-                fromEvent(this.element.nativeElement, 'click')
+                fromEvent<MouseEvent>(this.element.nativeElement, 'click')
                     .pipe(
                         tap((event: MouseEvent) => {
                             event.stopPropagation();
@@ -119,7 +119,7 @@ export class SkeletonDirective implements AfterViewInit {
                 /*
                  * RIGHT MOUSE CLICK
                  */
-                fromEvent(this.element.nativeElement, 'contextmenu')
+                fromEvent<MouseEvent>(this.element.nativeElement, 'contextmenu')
                     .pipe(map((event: MouseEvent) => ({
                         startTime: event.timeStamp,
                         endTime: event.timeStamp,
@@ -217,7 +217,7 @@ export class SkeletonDirective implements AfterViewInit {
                             selectionStartTime = event.timeStamp
                         }),
                         concatMap(() => {
-                                return fromEvent(this.element.nativeElement, 'mouseup').pipe(take(1))
+                                return fromEvent<MouseEvent>(this.element.nativeElement, 'mouseup').pipe(take(1))
                             }
                         ),
                         map((event: Event) => ({startTime: selectionStartTime, endTime: event.timeStamp}))
@@ -293,7 +293,7 @@ export class SkeletonDirective implements AfterViewInit {
                  * COPY
                  * Listen to copy event, can't get clipboard content
                  */
-                fromEvent(this.element.nativeElement, 'copy')
+                fromEvent<ClipboardEvent>(this.element.nativeElement, 'copy')
                     .pipe(map((event: Event) => ({timeStamp: event.timeStamp})))
                     .subscribe(obj => this.actionLogger.onCopy(obj))
             }
@@ -303,7 +303,7 @@ export class SkeletonDirective implements AfterViewInit {
                  * CUT
                  * Listen to cut event, can't get clipboard content
                  */
-                fromEvent(this.element.nativeElement, 'cut')
+                fromEvent<ClipboardEvent>(this.element.nativeElement, 'cut')
                     .pipe(map((event: Event) => ({timeStamp: event.timeStamp})))
                     .subscribe(obj => this.actionLogger.onCut(obj))
             }
@@ -326,7 +326,7 @@ export class InputDirective implements AfterViewInit {
                  * PASTE (on input element)
                  * Listen to a paste event on input area and get pasted text
                  */
-                fromEvent(this.element.nativeElement, 'paste')
+                fromEvent<ClipboardEvent>(this.element.nativeElement, 'paste')
                     .pipe(map((event: ClipboardEvent) => ({
                         timeStamp: event.timeStamp,
                         text: event.clipboardData.getData('text')
@@ -339,7 +339,7 @@ export class InputDirective implements AfterViewInit {
                  * BACKSPACE and BLUR (on input element)
                  * When user delete something on the text area, the event handler log what has written
                  */
-                fromEvent(this.element.nativeElement, 'keydown')
+                fromEvent<KeyboardEvent>(this.element.nativeElement, 'keydown')
                     .pipe(
                         filter((event: KeyboardEvent) => event.key === 'Backspace'),
                         debounceTime(3000),
@@ -347,7 +347,7 @@ export class InputDirective implements AfterViewInit {
                     )
                     .subscribe((obj) => this.actionLogger.textLog(obj))
 
-                fromEvent(this.element.nativeElement, 'blur')
+                fromEvent<FocusEvent>(this.element.nativeElement, 'blur')
                     .pipe(map((event: Event) => ({timeStamp: event.timeStamp, target: event.target['value']})))
                     .subscribe((obj) => this.actionLogger.textLog(obj))
             }
@@ -369,8 +369,8 @@ export class RadioDirective implements AfterViewInit {
                 /*
                  *  When user change radio value on a group, log the new value
                  */
-                fromEvent(this.element.nativeElement, 'input')
-                    .pipe(map((event: InputEvent) => ({
+                fromEvent<Event>(this.element.nativeElement, 'input')
+                    .pipe(map(event => ({
                         timeStamp: event.timeStamp,
                         group: event.target['name'],
                         value: event.target['value']

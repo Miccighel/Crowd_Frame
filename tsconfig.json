@@ -3,7 +3,7 @@
      * tsconfig.json — TypeScript configuration for the Angular application
      * - Uses modern ESM output and esbuild-compatible module resolution
      * - Uses explicit path aliases instead of baseUrl
-     * - Keeps non-strict TypeScript checks for compatibility with the existing codebase
+     * - Enables strict checks incrementally for compatibility with the existing codebase
      * ============================================================================= */
 
     "compilerOptions": {
@@ -44,7 +44,9 @@
         "strict": false,
         "strictNullChecks": false,
         "strictPropertyInitialization": false,
-        "strictFunctionTypes": false,
+        "strictFunctionTypes": true,
+        "strictBindCallApply": true,
+        "useUnknownInCatchVariables": true,
 
         /* ========= DIAGNOSTICS & SAFETY ========= */
         "sourceMap": true,
@@ -59,6 +61,7 @@
         "noImplicitOverride": true,
         "noImplicitAny": false,
         /* Relaxed for now; can be tightened later */
+        "noImplicitThis": true,
         "noPropertyAccessFromIndexSignature": true,
         "noUnusedLocals": true,
         /* May be noisy in large refactors */

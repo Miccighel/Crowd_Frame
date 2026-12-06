@@ -20,6 +20,11 @@ import {Task} from '../../../../../models/skeleton/task';
 import {AttributeMain, AttributePost} from '../../../../../models/skeleton/task-settings';
 import {Worker} from '../../../../../models/worker/worker';
 
+export interface FollowingAssessmentState {
+    postAssessmentIndex: number;
+    followingAssessmentAllowed: boolean;
+}
+
 @Component({
     selector: 'app-element-pointwise',
     templateUrl: './element-pointwise.component.html',
@@ -52,7 +57,7 @@ export class ElementPointwiseComponent implements OnInit {
     @ViewChild('container', {static: true}) container!: ElementRef;
 
     /* #################### EMITTERS #################### */
-    @Output() followingAssessmentAllowedEmitter: EventEmitter<Object>;
+    @Output() followingAssessmentAllowedEmitter: EventEmitter<FollowingAssessmentState>;
 
     constructor(
         changeDetector: ChangeDetectorRef,
@@ -66,7 +71,7 @@ export class ElementPointwiseComponent implements OnInit {
         this.sectionService = sectionService;
         this.utilsService = utilsService;
         this.task = sectionService.task;
-        this.followingAssessmentAllowedEmitter = new EventEmitter<boolean>();
+        this.followingAssessmentAllowedEmitter = new EventEmitter<FollowingAssessmentState>();
         this.hasNonVideos = this.task.settings.attributesMain.some(attr => !attr.is_video);
     }
 

@@ -2,7 +2,7 @@
    Core Angular
    ------------------------------------------------------ */
 import {Component, EventEmitter, Input, OnInit, Output, ChangeDetectionStrategy} from '@angular/core';
-import {UntypedFormBuilder, UntypedFormControl, UntypedFormGroup} from '@angular/forms';
+import {AbstractControl, UntypedFormBuilder, UntypedFormControl, UntypedFormGroup} from '@angular/forms';
 
 /* ------------------------------------------------------
    Services & Models
@@ -201,7 +201,7 @@ export class OutcomeSectionComponent implements OnInit {
        ------------------------------------------------------ */
 
     /** Custom validator: require at least `wordsRequired` non-empty tokens. */
-    public validateComment(control: UntypedFormControl) {
+    public validateComment(control: AbstractControl) {
         const count = this.countWords(control?.value);
         return count < this.wordsRequired ? {required: true} : null;
     }
