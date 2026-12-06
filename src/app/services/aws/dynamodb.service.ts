@@ -199,9 +199,11 @@ export class DynamoDBService {
         const cached = this._schemaCache.get(tableName);
         if (cached) return cached;
 
+        const client = this.getBase();
         const desc = await this.describeTable(tableName);
+        if (client !== this._base) throw new Error('DynamoDB session changed while reading the table schema.');
         const ks = desc.Table?.KeySchema ?? [];
-               const attrs = desc.Table?.AttributeDefinitions ?? [];
+        const attrs = desc.Table?.AttributeDefinitions ?? [];
 
         const types: Record<string, 'S' | 'N' | 'B'> = {};
         for (const a of attrs) {
@@ -815,7 +817,9 @@ export class DynamoDBService {
         const ncfg = this.ensureClients(cfg);
         const TableName = logical === 'ACL' ? ncfg.table_acl_name : ncfg.table_data_name;
 
+        const client = this.getDoc();
         const {pk, sk, types} = await this.getKeySchema(TableName);
+        if (client !== this._doc) throw new Error('DynamoDB session changed before deletion.');
 
         const coerce = (name: string, v: any) => {
             const t = types[name];
@@ -832,7 +836,7 @@ export class DynamoDBService {
         }
 
         return this.send<DeleteCommandOutput>(
-            this.getDoc(),
+            client,
             new DeleteCommand({TableName, Key}),
             `Delete(${logical})`
         );

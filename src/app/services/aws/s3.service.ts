@@ -370,23 +370,27 @@ export class S3Service {
      * Bulk delete keys from the **private bucket** (falls back to cfg.bucket).
      * Handles S3 limit of 1000 objects per request via chunking.
      */
-    async deletePrivateObjects(cfg: S3Config, keys: string[]): Promise<void> {
-        if (!keys || keys.length === 0) return;
-        if (cfg.configuration_local) return; // no-op in local mode
+    async deletePrivateObjects(cfg: S3Config, keys: string[]): Promise<number> {
+        if (!keys || keys.length === 0 || cfg.configuration_local) return 0;
 
+        const clientKey = this.credentialsKey(cfg);
         const s3 = this.buildClient(cfg);
         const Bucket = this.resolvePrivateBucket(cfg);
 
         const CHUNK = 1000;
+        let deleted = 0;
         for (let i = 0; i < keys.length; i += CHUNK) {
+            if (this.clientCache.get(clientKey) !== s3) throw new Error('S3 session changed during deletion.');
             const slice = keys.slice(i, i + CHUNK);
-            await s3.send(new DeleteObjectsCommand({
+            const result: DeleteObjectsCommandOutput = await s3.send(new DeleteObjectsCommand({
                 Bucket,
                 Delete: {
                     Objects: slice.map(k => ({Key: k})),
                     Quiet: true
                 }
-            })) as DeleteObjectsCommandOutput;
+            }));
+            deleted += slice.length - (result.Errors?.length ?? 0);
         }
+        return deleted;
     }
 }

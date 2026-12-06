@@ -144,7 +144,7 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
 
     /* ───────────────────────────── DATA table ────────────────────────────── */
 
-    dataTable: SimpleTableState & { identifierCtrl: UntypedFormControl } = {
+    dataTable: SimpleTableState & { identifierCtrl: UntypedFormControl; identifier?: string } = {
         loading: false,
         error: undefined,
         items: [],
@@ -211,6 +211,7 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
 
     ngOnDestroy(): void {
         this.destroyed = true;
+        this.overlay.stopLoader(this.ADMIN_LOADER_ID);
         this.authSubscription?.unsubscribe();
         this.auth.destroy();
         this.s3.resetClients();
@@ -296,8 +297,10 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
         } finally {
             this.passwordControl.reset('');
             this.loginPending = false;
-            this.overlay.stopLoader(this.ADMIN_LOADER_ID);
-            if (!this.destroyed) this.cdr.markForCheck();
+            if (!this.destroyed) {
+                this.overlay.stopLoader(this.ADMIN_LOADER_ID);
+                this.cdr.markForCheck();
+            }
         }
     }
 
@@ -309,6 +312,12 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
         await this.auth.signOut();
     }
 
+    private captureSession(): () => boolean {
+        const sessionId = this.configService.environment.aws_credentials_id;
+        return () => this.loginGranted && !this.destroyed &&
+            !!sessionId && sessionId === this.configService.environment.aws_credentials_id;
+    }
+
     private clearWorkspace(): void {
         this.loginGranted = false;
         this.mount.generator = false;
@@ -316,7 +325,21 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
         this.aclTable.items = this.aclTable.view = [];
         this.dataTable.items = this.dataTable.view = [];
         this.storageState.items = this.storageState.view = [];
+        for (const table of [this.aclTable, this.dataTable]) {
+            table.loading = false;
+            table.lastEvaluatedKey = undefined;
+            table.error = undefined;
+            table.filter = '';
+        }
+        this.dataTable.identifierCtrl.reset('', {emitEvent: false});
+        this.dataTable.identifier = undefined;
+        this.storageState.isLoading = false;
+        this.storageState.nextToken = undefined;
+        this.storageState.error = undefined;
+        this.storageState.filter = '';
         this.deploymentMismatches = [];
+        this.isScanning = false;
+        this.overlay.stopLoader(this.ADMIN_LOADER_ID);
         this.selectedDataIds.clear();
         this.expandedAcl.clear();
         this.expandedData.clear();
@@ -337,6 +360,7 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
     async loadMoreAcl(): Promise<void> {
         if (!this.loginGranted || this.aclTable.loading) return;
 
+        const sessionIsCurrent = this.captureSession();
         this.aclTable.loading = true;
         this.aclTable.error = undefined;
         this.cdr.markForCheck();
@@ -350,6 +374,8 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
                 true
             );
 
+            if (!sessionIsCurrent()) return;
+
             const appended = (page.Items ?? []).map((raw: any, i: number) => ({
                 id: this.stableAclRowId(raw, this.aclTable.items.length + i),
                 raw
@@ -359,11 +385,14 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
             this.aclTable.lastEvaluatedKey = page.LastEvaluatedKey;
             this.recomputeAclView();
         } catch (err: any) {
+            if (!sessionIsCurrent()) return;
             console.error('[Admin] ACL load error:', err);
             this.aclTable.error = err?.message || String(err);
         } finally {
-            this.aclTable.loading = false;
-            this.cdr.markForCheck();
+            if (sessionIsCurrent()) {
+                this.aclTable.loading = false;
+                this.cdr.markForCheck();
+            }
         }
     }
 
@@ -399,6 +428,7 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
         );
         if (!ok) return;
 
+        const sessionIsCurrent = this.captureSession();
         this.overlay.startLoader(this.ADMIN_LOADER_ID);
         try {
             await this.ddb.deleteItemFromTable(
@@ -407,17 +437,22 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
                 row.raw
             );
 
+            if (!sessionIsCurrent()) return;
+
             this.aclTable.items = this.aclTable.items.filter(r => r.id !== row.id);
             this.aclTable.view = this.aclTable.view.filter(r => r.id !== row.id);
             this.expandedAcl.delete(row.id);
 
             this.showToast('ACL record deleted.', 2500);
         } catch (err) {
+            if (!sessionIsCurrent()) return;
             console.error('[Admin] deleteAclRow error:', err);
             this.showToast('Failed to delete ACL record. See console for details.', 4000);
         } finally {
-            this.overlay.stopLoader(this.ADMIN_LOADER_ID);
-            this.cdr.markForCheck();
+            if (sessionIsCurrent()) {
+                this.overlay.stopLoader(this.ADMIN_LOADER_ID);
+                this.cdr.markForCheck();
+            }
         }
     }
 
@@ -425,8 +460,15 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
 
     async reloadData(): Promise<void> {
         if (!this.loginGranted || this.dataTable.loading) return;
+        const identifier = String(this.dataTable.identifierCtrl.value || '').trim();
+        if (!identifier) {
+            this.showToast('Enter a worker ID to load records.', 2500);
+            return;
+        }
+
         this.dataTable.items = [];
         this.dataTable.view = [];
+        this.dataTable.identifier = identifier;
         this.dataTable.lastEvaluatedKey = undefined;
         this.selectedDataIds.clear();
         await this.loadMoreData();
@@ -435,12 +477,10 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
     async loadMoreData(): Promise<void> {
         if (!this.loginGranted || this.dataTable.loading) return;
 
-        const identifier = String(this.dataTable.identifierCtrl.value || '').trim();
-        if (!identifier) {
-            this.showToast('Enter a worker ID to load records.', 2500);
-            return;
-        }
+        const identifier = this.dataTable.identifier;
+        if (!identifier) return;
 
+        const sessionIsCurrent = this.captureSession();
         this.dataTable.loading = true;
         this.dataTable.error = undefined;
         this.cdr.markForCheck();
@@ -453,6 +493,8 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
                 this.dataTable.lastEvaluatedKey ?? null
             );
 
+            if (!sessionIsCurrent()) return;
+
             const appended = (page.Items ?? []).map((raw: any, i: number) => ({
                 id: this.stableDataRowId(raw, this.dataTable.items.length + i),
                 raw
@@ -462,11 +504,14 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
             this.dataTable.lastEvaluatedKey = page.LastEvaluatedKey;
             this.recomputeDataView();
         } catch (err: any) {
+            if (!sessionIsCurrent()) return;
             console.error('[Admin] DATA load error:', err);
             this.dataTable.error = err?.message || String(err);
         } finally {
-            this.dataTable.loading = false;
-            this.cdr.markForCheck();
+            if (sessionIsCurrent()) {
+                this.dataTable.loading = false;
+                this.cdr.markForCheck();
+            }
         }
     }
 
@@ -486,23 +531,29 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
             return;
         }
 
+        const sessionIsCurrent = this.captureSession();
         this.overlay.startLoader(this.ADMIN_LOADER_ID);
         try {
             this.dataTable.items = [];
             this.dataTable.view = [];
+            this.dataTable.identifier = identifier;
             this.dataTable.lastEvaluatedKey = undefined;
             this.selectedDataIds.clear();
 
             await this.loadMoreData();  /* first page */
 
-            while (this.dataTable.lastEvaluatedKey) {
+            while (sessionIsCurrent() && this.dataTable.lastEvaluatedKey && !this.dataTable.error) {
                 await this.loadMoreData();
             }
 
-            this.showToast(`Loaded ${this.dataTable.items.length} DATA record(s) for "${identifier}".`, 3000);
+            if (sessionIsCurrent() && !this.dataTable.error) {
+                this.showToast(`Loaded ${this.dataTable.items.length} DATA record(s) for "${identifier}".`, 3000);
+            }
         } finally {
-            this.overlay.stopLoader(this.ADMIN_LOADER_ID);
-            this.cdr.markForCheck();
+            if (sessionIsCurrent()) {
+                this.overlay.stopLoader(this.ADMIN_LOADER_ID);
+                this.cdr.markForCheck();
+            }
         }
     }
 
@@ -514,10 +565,12 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
         );
         if (!ok) return;
 
+        const sessionIsCurrent = this.captureSession();
         this.dataTable.loading = true;
         this.dataTable.error = undefined;
         this.dataTable.items = [];
         this.dataTable.view = [];
+        this.dataTable.identifier = undefined;
         this.dataTable.lastEvaluatedKey = undefined;
         this.selectedDataIds.clear();
         this.overlay.startLoader(this.ADMIN_LOADER_ID);
@@ -534,6 +587,8 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
                     startKey
                 );
 
+                if (!sessionIsCurrent()) return;
+
                 const baseIndex = this.dataTable.items.length;
                 const appended: SimpleRow[] = (page.Items ?? []).map((raw: any, i: number) => ({
                     id: this.stableDataRowId(raw, baseIndex + i),
@@ -549,14 +604,17 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
 
             this.showToast(`Loaded ${this.dataTable.items.length} DATA record(s).`, 3000);
         } catch (err: any) {
+            if (!sessionIsCurrent()) return;
             console.error('[Admin] DATA global scan error:', err);
             this.dataTable.error = err?.message || String(err);
             this.showToast('Global DATA scan failed. See console for details.', 4000);
         } finally {
-            this.dataTable.loading = false;
-            this.dataTable.lastEvaluatedKey = undefined;
-            this.overlay.stopLoader(this.ADMIN_LOADER_ID);
-            this.cdr.markForCheck();
+            if (sessionIsCurrent()) {
+                this.dataTable.loading = false;
+                this.dataTable.lastEvaluatedKey = undefined;
+                this.overlay.stopLoader(this.ADMIN_LOADER_ID);
+                this.cdr.markForCheck();
+            }
         }
     }
 
@@ -639,6 +697,7 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
         );
         if (!ok) return;
 
+        const sessionIsCurrent = this.captureSession();
         this.overlay.startLoader(this.ADMIN_LOADER_ID);
         try {
             await this.ddb.deleteItemFromTable(
@@ -646,6 +705,8 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
                 'DATA',
                 row.raw
             );
+
+            if (!sessionIsCurrent()) return;
 
             this.dataTable.items = this.dataTable.items.filter(r => r.id !== row.id);
             this.dataTable.view = this.dataTable.view.filter(r => r.id !== row.id);
@@ -655,17 +716,20 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
             this.showToast('DATA record deleted.', 2500);
             this.cdr.markForCheck();
         } catch (err) {
+            if (!sessionIsCurrent()) return;
             console.error('[Admin] deleteDataRow error:', err);
             this.showToast('Failed to delete DATA record. See console for details.', 4000);
         } finally {
-            this.overlay.stopLoader(this.ADMIN_LOADER_ID);
+            if (sessionIsCurrent()) {
+                this.overlay.stopLoader(this.ADMIN_LOADER_ID);
+            }
         }
     }
 
     async deleteSelectedData(): Promise<void> {
         if (!this.loginGranted || this.selectedDataIds.size === 0) return;
 
-        const identifier = String(this.dataTable.identifierCtrl.value || '').trim() || 'current selection';
+        const identifier = this.dataTable.identifier || 'current selection';
         const total = this.selectedDataIds.size;
 
         const ok = confirm(
@@ -673,40 +737,47 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
         );
         if (!ok) return;
 
+        const sessionIsCurrent = this.captureSession();
         this.overlay.startLoader(this.ADMIN_LOADER_ID);
 
-        let deleted = 0;
+        const deletedIds = new Set<string>();
         let failed = 0;
 
         try {
             const rowsToDelete = this.dataTable.items.filter(r => this.selectedDataIds.has(r.id));
 
             for (const row of rowsToDelete) {
+                if (!sessionIsCurrent()) return;
                 try {
                     await this.ddb.deleteItemFromTable(
                         this.configService.environment,
                         'DATA',
                         row.raw
                     );
-                    deleted++;
+                    deletedIds.add(row.id);
                 } catch (err) {
                     console.error('[Admin] deleteSelectedData error on row', row.id, err);
                     failed++;
                 }
             }
 
-            this.dataTable.items = this.dataTable.items.filter(r => !this.selectedDataIds.has(r.id));
+            if (!sessionIsCurrent()) return;
+            this.dataTable.items = this.dataTable.items.filter(r => !deletedIds.has(r.id));
             this.recomputeDataView();
-            this.selectedDataIds.clear();
-            this.expandedData.clear();
+            for (const id of deletedIds) {
+                this.selectedDataIds.delete(id);
+                this.expandedData.delete(id);
+            }
 
             this.showToast(
-                `Deleted ${deleted} DATA record(s).${failed ? ' Failed: ' + failed : ''}`,
+                `Deleted ${deletedIds.size} DATA record(s).${failed ? ' Failed: ' + failed : ''}`,
                 4000
             );
             this.cdr.markForCheck();
         } finally {
-            this.overlay.stopLoader(this.ADMIN_LOADER_ID);
+            if (sessionIsCurrent()) {
+                this.overlay.stopLoader(this.ADMIN_LOADER_ID);
+            }
         }
     }
 
@@ -817,7 +888,8 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
     }
 
     private async loadStoragePage(reset: boolean): Promise<void> {
-        if (this.storageState.isLoading) return;
+        if (!this.loginGranted || this.storageState.isLoading) return;
+        const sessionIsCurrent = this.captureSession();
         this.storageState.isLoading = true;
         this.storageState.error = undefined;
         this.cdr.markForCheck();
@@ -829,6 +901,8 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
                 continuationToken: reset ? undefined : this.storageState.nextToken,
                 maxKeys: 200
             });
+
+            if (!sessionIsCurrent()) return;
 
             const objs: S3Row[] = (res?.Contents ?? [])
                 .filter((o: any) => (o?.Key || '').startsWith(this.storageState.prefix)) // hard-scope
@@ -847,16 +921,20 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
 
             this.recomputeStorageView();
         } catch (err: any) {
+            if (!sessionIsCurrent()) return;
             console.error('[AdminComponent] listPrivateObjects error:', err);
             this.storageState.error = err?.message || String(err);
             this.showToast('Listing failed. See console for details.', 4000);
         } finally {
-            this.storageState.isLoading = false;
-            this.cdr.markForCheck();
+            if (sessionIsCurrent()) {
+                this.storageState.isLoading = false;
+                this.cdr.markForCheck();
+            }
         }
     }
 
     async deleteSelectedStorage(): Promise<void> {
+        if (!this.loginGranted) return;
         const keys = this.storageState.items.filter(r => r.selected).map(r => r.key);
         if (keys.length === 0) return;
 
@@ -872,18 +950,27 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
         const ok = confirm(`Delete ${scoped.length} object(s) under "${prefix}"?\nThis cannot be undone.`);
         if (!ok) return;
 
+        const sessionIsCurrent = this.captureSession();
         this.overlay.startLoader(this.ADMIN_LOADER_ID);
         try {
             const env = this.configService.environment as S3Config;
-            await this.s3.deletePrivateObjects(env, scoped);
-            if (skipped > 0) this.showToast(`Deleted ${scoped.length}; skipped ${skipped} out-of-scope.`, 3000);
-            else this.showToast(`Deleted ${scoped.length} object(s).`, 2500);
+            const deleted = await this.s3.deletePrivateObjects(env, scoped);
+            if (!sessionIsCurrent()) return;
+            const failed = scoped.length - deleted;
+            this.showToast(
+                `Deleted ${deleted} object(s).${failed ? ' Failed: ' + failed + '.' : ''}` +
+                (skipped ? ` Skipped ${skipped} out-of-scope object(s).` : ''),
+                failed ? 4000 : 2500
+            );
             await this.reloadStorage();
         } catch (err) {
+            if (!sessionIsCurrent()) return;
             console.error('[AdminComponent] deletePrivateObjects error:', err);
             this.showToast('Delete failed. See console for details.', 4000);
         } finally {
-            this.overlay.stopLoader(this.ADMIN_LOADER_ID);
+            if (sessionIsCurrent()) {
+                this.overlay.stopLoader(this.ADMIN_LOADER_ID);
+            }
         }
     }
 
@@ -900,6 +987,7 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
     async scanDeploymentHealth(): Promise<void> {
         if (!this.loginGranted || this.isScanning) return;
 
+        const sessionIsCurrent = this.captureSession();
         this.isScanning = true;
         this.deploymentMismatches = [];
         this.cdr.markForCheck();
@@ -910,9 +998,11 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
 
             /* 1) Current public IP */
             const currentPublicIp = await this.resolvePublicIp();
+            if (!sessionIsCurrent()) return;
 
             /* 2) hits.json → map by unit_id */
             const hitsArray = await this.s3.downloadHits(env);
+            if (!sessionIsCurrent()) return;
             const hitsByUnitMap = new Map<string, { tokenIn: string; tokenOut: string }>();
             for (const hit of (hitsArray ?? [])) {
                 hitsByUnitMap.set(hit.unit_id, {
@@ -923,6 +1013,7 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
 
             /* 3) ACL rows for this IP (current table inferred) */
             const aclQueryResponse = await this.ddb.getACLRecordIpAddress(this.configService.environment, currentPublicIp);
+            if (!sessionIsCurrent()) return;
             const aclItemsForIp: any[] = aclQueryResponse?.Items ?? [];
 
             /* 4) Compare → build rows */
@@ -962,12 +1053,15 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
             this.deploymentMismatches = mismatchRows;
             this.cdr.markForCheck();
         } catch (error) {
+            if (!sessionIsCurrent()) return;
             console.error('[AdminComponent] scanDeploymentHealth error:', error);
             this.showToast('Scan failed. See console for details.', 5000);
         } finally {
-            this.isScanning = false;
-            this.overlay.stopLoader(this.ADMIN_LOADER_ID);
-            this.cdr.markForCheck();
+            if (sessionIsCurrent()) {
+                this.isScanning = false;
+                this.overlay.stopLoader(this.ADMIN_LOADER_ID);
+                this.cdr.markForCheck();
+            }
         }
     }
 
@@ -980,6 +1074,7 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
             return;
         }
 
+        const sessionIsCurrent = this.captureSession();
         this.overlay.startLoader(this.ADMIN_LOADER_ID);
 
         let appliedOk = 0;
@@ -987,6 +1082,7 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
 
         try {
             for (const row of selectedRows) {
+                if (!sessionIsCurrent()) return;
                 try {
                     if (row.recommend === 'adopt') {
                         const patched = {...row.rawAclItem};
@@ -1006,11 +1102,14 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
                 }
             }
 
+            if (!sessionIsCurrent()) return;
             this.showToast(`Fixes applied: ${appliedOk} ok, ${appliedFail} failed.`, 5000);
             await this.scanDeploymentHealth();
         } finally {
-            this.overlay.stopLoader(this.ADMIN_LOADER_ID);
-            this.cdr.markForCheck();
+            if (sessionIsCurrent()) {
+                this.overlay.stopLoader(this.ADMIN_LOADER_ID);
+                this.cdr.markForCheck();
+            }
         }
     }
 
