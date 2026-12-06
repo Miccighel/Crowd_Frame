@@ -540,7 +540,7 @@
                     <!-- track by control instance -->
                     @for (control of this.countdownPositionValues().controls; track control; let i = $index) {
                         <mat-form-field matLine class="indent p-2px" [formGroupName]="i">
-                            <mat-label>Position {{ i }}</mat-label>
+                            <mat-label>Position {{ control.get('position')?.value ?? i }}</mat-label>
                             <input matInput type="number" formControlName="time" min="0"/>
                             <app-error-message [formField]="$safeNavigationMigration(this.formStep.get('countdown_position_values')?.get(i.toString())?.get('time'))"></app-error-message>
                         </mat-form-field>

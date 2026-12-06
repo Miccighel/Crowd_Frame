@@ -39,6 +39,7 @@ import localRawWorkers from '../../../../data/build/task/workers.json';
 import localRawInstructionsMain from '../../../../data/build/task/instructions_general.json';
 
 /* ---------- Domain models ---------- */
+import type {TaskSettingsConfig} from '../../models/skeleton/task-settings';
 import {Worker} from '../../models/worker/worker';
 
 /* Minimal, stable shape of the config object used across calls */
@@ -217,9 +218,9 @@ export class S3Service {
 
     /* ---------- FILE DOWNLOADERS ---------- */
 
-    downloadTaskSettings(cfg: S3Config) {
+    downloadTaskSettings(cfg: S3Config): TaskSettingsConfig | Promise<TaskSettingsConfig> {
         const file = `${this.getFolder(cfg)}Task/task.json`;
-        return cfg.configuration_local ? localRawTaskSettings : this.download(cfg, file);
+        return cfg.configuration_local ? localRawTaskSettings : this.download<TaskSettingsConfig>(cfg, file);
     }
 
     downloadSearchEngineSettings(cfg: S3Config) {

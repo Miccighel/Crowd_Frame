@@ -8,112 +8,169 @@ function titleize(str: string): string {
         .join(' ');
 }
 
+type NumericSetting = number | string;
+
+interface TimeCheckByElement {
+    default?: number;
+    document?: number;
+    document_task_type?: Record<string, number>;
+    document_id?: Record<string, number>;
+    questionnaire?: number;
+    questionnaire_position_start?: number;
+    questionnaire_position_end?: number;
+    questionnaire_name?: Record<string, number>;
+}
+
+interface AttributeConfig {
+    name: string;
+    name_pretty?: string | boolean | null;
+    is_video?: boolean;
+}
+
+interface AttributeMainConfig extends AttributeConfig {
+    show?: boolean | string[];
+    annotate?: boolean;
+    required?: boolean;
+}
+
+interface AttributePostConfig extends AttributeConfig {
+    index: number;
+    text?: string | boolean;
+}
+
+interface DimensionPostConfig {
+    name: string;
+    indexes: number[];
+}
+
+interface PostAssessmentConfig {
+    attributes?: AttributePostConfig[];
+    dimensions?: DimensionPostConfig[];
+}
+
+interface AnnotatorConfig {
+    type: string;
+    values?: AnnotatorValue[];
+}
+
+export interface CountdownAttributeValue {
+    name: unknown;
+    time: NumericSetting;
+}
+
+export interface CountdownPositionValue {
+    position?: number;
+    name?: number;
+    time: NumericSetting;
+}
+
+type LoggerOptions = Record<string, Record<string, boolean | string>>;
+
+export interface TaskSettingsConfig {
+    modality?: string;
+    allowed_tries: NumericSetting;
+    time_assessment?: NumericSetting;
+    time_check_amount: number | TimeCheckByElement;
+    attributes?: AttributeMainConfig[];
+    statements?: AttributeMainConfig[][];
+    element_labels?: Record<string, string> | null;
+    post_assessment?: PostAssessmentConfig | boolean | null;
+    annotator?: AnnotatorConfig | boolean | null;
+    countdown_time?: NumericSetting | boolean | null;
+    countdown_behavior?: string | boolean | null;
+    countdown_modality?: string | boolean | null;
+    countdown_attribute?: string | boolean | null;
+    countdown_attribute_values?: CountdownAttributeValue[];
+    countdown_position_values?: CountdownPositionValue[];
+    messages?: string[];
+    logger?: boolean;
+    logger_option?: LoggerOptions | boolean | null;
+    server_endpoint?: string | null;
+    domains_to_filter?: string[];
+    domains_filter?: string[];
+}
+
 export class TaskSettings {
-    modality: string;
+    modality?: string | null;
     allowed_tries: number;
     time_assessment: number;
-    time_check_amount;
+    time_check_amount: number | TimeCheckByElement;
     attributesMain: Array<AttributeMain>;
-    element_labels?: Object;
-    post_assessment: Object;
+    element_labels: Record<string, string> | null;
+    post_assessment: PostAssessmentConfig | boolean | null;
     attributesPost: Array<AttributePost>;
     dimensionsPost: Array<DimensionPost>;
-    annotator?: Annotator;
+    annotator: Annotator | null;
     countdownTime: number | null;
-    countdown_behavior?: string;
-    countdown_modality?: string;
-    countdown_attribute?: string;
-    countdown_attribute_values?: Array<JSON>;
-    countdown_position_values?: Array<JSON>;
-    messages?: Array<string>;
-    logger_enable?: boolean;
-    logger_options?: Object;
-    logger_server_endpoint?: string;
+    countdown_behavior: string | boolean | null;
+    countdown_modality: string | boolean | null;
+    countdown_attribute: string | boolean | null;
+    countdown_attribute_values: CountdownAttributeValue[];
+    countdown_position_values: CountdownPositionValue[];
+    messages: string[];
+    logger_enable: boolean;
+    logger_options: LoggerOptions | boolean;
+    logger_server_endpoint: string | null;
 
     get countdownEnabled(): boolean {
         return this.countdownTime !== null;
     }
 
-    constructor(data = null as JSON) {
+    constructor(data: TaskSettingsConfig | null = null) {
         if (data) {
             if ('domains_to_filter' in data) {
-                data['domains_filter'] = data['domains_to_filter'];
-                delete data['domains_to_filter'];
+                data.domains_filter = data.domains_to_filter;
+                delete data.domains_to_filter;
             }
         }
 
-        this.modality = data ? data['modality'] : null;
-        this.allowed_tries = data ? parseInt(data['allowed_tries']) : 0;
-        this.time_assessment = data ? parseFloat(data['time_assessment']) : 2;
-        this.time_check_amount = data ? data['time_check_amount'] : 0;
-        if (typeof this.time_check_amount !== 'number' && !this.time_check_amount['default']) {
-            this.time_check_amount['default'] = 0;
+        this.modality = data ? data.modality : null;
+        this.allowed_tries = data ? parseInt(String(data.allowed_tries)) : 0;
+        /* An existing task can omit its time limit. */
+        this.time_assessment = data ? parseFloat(String(data.time_assessment)) : 2;
+        this.time_check_amount = data ? data.time_check_amount : 0;
+        if (typeof this.time_check_amount !== 'number' && !this.time_check_amount.default) {
+            this.time_check_amount.default = 0;
         }
 
         this.attributesMain = [];
-        if (data) {
-            if ('attributes' in data) {
-                const attributes = data['attributes'] as Array<JSON>;
-                for (let index = 0; index < attributes.length; index++) {
-                    this.attributesMain.push(new AttributeMain(index, attributes[index]));
-                }
-            }
-            if ('statements' in data) {
-                const attributes = data['statements'][0] as Array<JSON>;
-                for (let index = 0; index < attributes.length; index++) {
-                    this.attributesMain.push(new AttributeMain(index, attributes[index]));
-                }
+        for (const attributes of [data?.attributes ?? [], data?.statements?.[0] ?? []]) {
+            for (const [index, attribute] of attributes.entries()) {
+                this.attributesMain.push(new AttributeMain(index, attribute));
             }
         }
 
-        this.post_assessment = data ? (data['post_assessment'] ?? null) : null;
+        this.post_assessment = data?.post_assessment ?? null;
         this.attributesPost = [];
         this.dimensionsPost = [];
 
-        if (this.post_assessment) {
-            if ('attributes' in this.post_assessment) {
-                const attributes = this.post_assessment['attributes'] as Array<JSON>;
-                for (const attr of attributes) {
-                    this.attributesPost.push(new AttributePost(attr));
-                }
+        if (this.post_assessment && typeof this.post_assessment === 'object') {
+            for (const attr of this.post_assessment.attributes ?? []) {
+                this.attributesPost.push(new AttributePost(attr));
             }
-            if ('dimensions' in this.post_assessment) {
-                const dimensions = this.post_assessment['dimensions'] as Array<JSON>;
-                for (const dim of dimensions) {
-                    this.dimensionsPost.push(new DimensionPost(dim));
-                }
+            for (const dim of this.post_assessment.dimensions ?? []) {
+                this.dimensionsPost.push(new DimensionPost(dim));
             }
         }
 
-        this.element_labels = data ? data['element_labels'] ?? null : null;
-        this.annotator = data && data['annotator'] ? new Annotator(data['annotator']) : null;
-        const configuredCountdown = data?.['countdown_time'];
-        const countdownSeconds = parseInt(configuredCountdown);
-        this.countdownTime = Number.isFinite(countdownSeconds) && configuredCountdown >= 0 ? countdownSeconds : null;
+        this.element_labels = data?.element_labels ?? null;
+        this.annotator = data?.annotator && typeof data.annotator === 'object' ? new Annotator(data.annotator) : null;
+        const configuredCountdown = data?.countdown_time;
+        const countdownSeconds = parseInt(String(configuredCountdown));
+        this.countdownTime = Number.isFinite(countdownSeconds) && Number(configuredCountdown) >= 0 ? countdownSeconds : null;
 
-        const countdownBehavior = data?.['countdown_behavior'] ?? null;
+        const countdownBehavior = data?.countdown_behavior ?? null;
         /* Older configurations saved by the Generator used the singular value. */
         this.countdown_behavior = countdownBehavior === 'disable_form' ? 'disable_forms' : countdownBehavior;
-        this.countdown_modality = data ? data['countdown_modality'] ?? null : null;
-        this.countdown_attribute = data ? data['countdown_attribute'] ?? null : null;
+        this.countdown_modality = data?.countdown_modality ?? null;
+        this.countdown_attribute = data?.countdown_attribute ?? null;
 
-        this.countdown_attribute_values = [];
-        if (data && 'countdown_attribute_values' in data) {
-            for (const value of data['countdown_attribute_values'] as Array<JSON>) {
-                this.countdown_attribute_values.push(value);
-            }
-        }
+        this.countdown_attribute_values = [...(data?.countdown_attribute_values ?? [])];
+        this.countdown_position_values = [...(data?.countdown_position_values ?? [])];
 
-        this.countdown_position_values = [];
-        if (data && 'countdown_position_values' in data) {
-            for (const value of data['countdown_position_values'] as Array<JSON>) {
-                this.countdown_position_values.push(value);
-            }
-        }
-
-        this.logger_enable = data ? !!data['logger'] : false;
+        this.logger_enable = !!data?.logger;
         this.logger_options = data
-            ? data['logger_option'] ?? {
+            ? data.logger_option ?? {
             button: {general: 'false', click: 'false'},
             mouse: {general: 'false', mouseMovements: 'false', leftClicks: 'false', rightClicks: 'false'},
             keyboard: {general: 'false', shortcuts: 'false', keys: 'false'},
@@ -125,14 +182,8 @@ export class TaskSettings {
         }
             : {};
 
-        this.logger_server_endpoint = data ? data['server_endpoint'] ?? null : null;
-
-        this.messages = [];
-        if (data && 'messages' in data) {
-            for (const message of data['messages'] as Array<string>) {
-                this.messages.push(message);
-            }
-        }
+        this.logger_server_endpoint = data?.server_endpoint ?? null;
+        this.messages = [...(data?.messages ?? [])];
     }
 }
 
@@ -158,17 +209,13 @@ export class Attribute {
     name_pretty: string;
     is_video: boolean;
 
-    constructor(index: number, data: JSON) {
+    constructor(index: number, data: AttributeConfig) {
         this.index = index;
-        this.name = data['name'];
-        this.name_pretty = data['name_pretty'] || titleize(this.name);
+        this.name = data.name;
+        this.name_pretty = typeof data.name_pretty === 'string' && data.name_pretty ? data.name_pretty : titleize(this.name);
 
         /* unified video detection */
-        if ('is_video' in data) {
-            this.is_video = !!data['is_video'];
-        } else {
-            this.is_video = false;
-        }
+        this.is_video = !!data.is_video;
     }
 
     public isImage(v: string): boolean {
@@ -177,15 +224,15 @@ export class Attribute {
 }
 
 export class AttributeMain extends Attribute {
-    show: boolean | string[]
+    show?: boolean | string[];
     annotate: boolean;
     required: boolean;
 
-    constructor(index: number, data: JSON) {
+    constructor(index: number, data: AttributeMainConfig) {
         super(index, data);
-        this.show = data['show'];
-        this.annotate = !!data['annotate'];
-        this.required = !!data['required'];
+        this.show = data.show;
+        this.annotate = !!data.annotate;
+        this.required = !!data.required;
     }
 }
 
@@ -194,24 +241,18 @@ export class DimensionPost {
     name: string;
     indexes: Array<number>;
 
-    constructor(data: JSON) {
-        this.name = data['name'] as string;
-        this.indexes = [];
-        for (const index of data['indexes'] as Array<number>) {
-            this.indexes.push(index);
-        }
+    constructor(data: DimensionPostConfig) {
+        this.name = data.name;
+        this.indexes = [...data.indexes];
     }
 }
 
 export class AttributePost extends Attribute {
-    override index: number;
-    override name: string;
-    text: string | boolean;
+    text?: string | boolean;
 
-    constructor(data: JSON) {
-        super(data['index'] as number, data);
-        this.name = data['name'] as string;
-        this.text = 'text' in data ? data['text'] as string : false;
+    constructor(data: AttributePostConfig) {
+        super(data.index, data);
+        this.text = 'text' in data ? data.text : false;
     }
 }
 
@@ -219,10 +260,10 @@ export class Annotator {
     type: string;
     values: AnnotatorValue[] = [];
 
-    constructor(data: JSON) {
-        this.type = data['type'];
-        if (data['values'] && Array.isArray(data['values'])) {
-            this.values = data['values'] as AnnotatorValue[];
+    constructor(data: AnnotatorConfig) {
+        this.type = data.type;
+        if (Array.isArray(data.values)) {
+            this.values = data.values;
         }
     }
 }

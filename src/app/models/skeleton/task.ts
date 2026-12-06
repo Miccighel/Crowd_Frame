@@ -352,12 +352,13 @@ export class Task {
             const record = this.mostRecentDataRecordsForDocuments[index];
             let extraTime = 0;
             if (this.settings.countdown_modality === "attribute") {
+                const countdownAttribute = String(this.settings.countdown_attribute);
                 const value = this.settings.countdown_attribute_values.find(item =>
-                    item["name"] === document[this.settings.countdown_attribute]);
-                extraTime = Number(value?.["time"] ?? 0);
+                    item.name === document[countdownAttribute]);
+                extraTime = Number(value?.time ?? 0);
             } else if (this.settings.countdown_modality === "position") {
-                const value = this.settings.countdown_position_values.find(item => item["position"] === document.index);
-                extraTime = Number(value?.["time"] ?? 0);
+                const value = this.settings.countdown_position_values.find(item => item.position === document.index);
+                extraTime = Number(value?.time ?? 0);
             }
 
             const configuredSeconds = (this.settings.countdownTime ?? 0) + (Number.isFinite(extraTime) ? extraTime : 0);

@@ -13,7 +13,14 @@ import {HitsSolverService} from "../../../../services/hits-solver.service";
 import {ReadFile, ReadMode} from "ngx-file-helpers";
 /* Models */
 import {Hit} from "../../../../models/skeleton/hit";
-import {AttributeMain, DocumentCategory, TaskSettings} from "../../../../models/skeleton/task-settings";
+import {
+    AttributeMain,
+    type CountdownAttributeValue,
+    type CountdownPositionValue,
+    DocumentCategory,
+    TaskSettings,
+    type TaskSettingsConfig
+} from "../../../../models/skeleton/task-settings";
 import {S3Service} from "../../../../services/aws/s3.service";
 
 interface AnnotatorType {
@@ -47,7 +54,7 @@ export class TaskSettingsStepComponent implements OnInit {
 
     /* STEP #6 - Task Settings */
     dataStored: TaskSettings;
-    private settingsSource: Record<string, any> = {};
+    private settingsSource: Partial<TaskSettingsConfig> = {};
     formStep: UntypedFormGroup;
 
     annotatorTypes: AnnotatorType[] = [
@@ -291,7 +298,7 @@ export class TaskSettingsStepComponent implements OnInit {
         /* Load dataStored either from local storage or S3 */
         let serializedTaskSettings = this.localStorageService.getItem("task-settings");
         if (!serializedTaskSettings) this.initializeControls();
-        let rawTaskSettings = serializedTaskSettings
+        const rawTaskSettings: TaskSettingsConfig = serializedTaskSettings
             ? JSON.parse(serializedTaskSettings)
             : await this.S3Service.downloadTaskSettings(this.configService.environment);
         this.settingsSource = JSON.parse(JSON.stringify(rawTaskSettings));
@@ -912,11 +919,11 @@ export class TaskSettingsStepComponent implements OnInit {
         }
     }
 
-    updateCountdownAttribute(countdownAttribute: any = null) {
+    updateCountdownAttribute(countdownAttribute: CountdownAttributeValue | null = null) {
         if (countdownAttribute) {
             let control = this._formBuilder.group({
-                name: countdownAttribute["name"],
-                time: countdownAttribute["time"]
+                name: countdownAttribute.name,
+                time: countdownAttribute.time
             });
             this.countdownAttrValuesFA.push(control);
         } else {
@@ -933,11 +940,11 @@ export class TaskSettingsStepComponent implements OnInit {
         }
     }
 
-    updateCountdownPosition(countdownPosition: any = null) {
+    updateCountdownPosition(countdownPosition: CountdownPositionValue | null = null) {
         if (countdownPosition) {
             let control = this._formBuilder.group({
-                position: countdownPosition["name"],
-                time: countdownPosition["time"]
+                position: countdownPosition.position ?? countdownPosition.name,
+                time: countdownPosition.time
             });
             this.countdownPosValuesFA.push(control);
         } else {
