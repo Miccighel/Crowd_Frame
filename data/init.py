@@ -3586,6 +3586,18 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
         "text/css",
         "public-read",
     )
+    for relative_path in static_asset_paths:
+        asset_file = Path(folder_tasks_batch_deploy_path) / relative_path
+        asset_key = relative_path.as_posix()
+        upload(
+            str(asset_file),
+            aws_deploy_bucket,
+            f"{s3_deploy_path}{asset_key}",
+            "Static Assets",
+            mimetypes.guess_type(asset_file.name)[0] or "application/octet-stream",
+            "public-read",
+        )
+
     upload(
         f"{folder_tasks_batch_deploy_path}index.html",
         aws_deploy_bucket,
@@ -3603,41 +3615,25 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
         "text/html",
         "public-read",
     )
-    for relative_path in static_asset_paths:
-        asset_file = Path(folder_tasks_batch_deploy_path) / relative_path
-        asset_key = relative_path.as_posix()
-        upload(
-            str(asset_file),
-            aws_deploy_bucket,
-            f"{s3_deploy_path}{asset_key}",
-            "Static Assets",
-            mimetypes.guess_type(asset_file.name)[0] or "application/octet-stream",
-            "public-read",
-        )
 
-    if "results_retrieved" in search_engine_config and len(search_engine_config["results_retrieved"]) > 0:
-        console.rule(f"{step_index} - Invalidating Contents on Cloudfront distribution")
-        step_index = step_index + 1
+    console.rule(f"{step_index} - Invalidating Contents on CloudFront distribution")
+    step_index = step_index + 1
 
-        invalidation_items = [
-            f"/{task_name}/{batch_name}/styles.css",
-            f"/{task_name}/{batch_name}/scripts.js",
-            f"/{task_name}/{batch_name}/index.html",
-            f"/{task_name}/{batch_name}/admin",
-        ]
-        invalidation_items.extend(
-            f"/{task_name}/{batch_name}/{relative_path.as_posix()}"
-            for relative_path in static_asset_paths
-        )
-        paths = {"Quantity": len(invalidation_items), "Items": invalidation_items}
-
-        cloudfront_client.create_invalidation(
-            DistributionId=distribution["Id"],
-            InvalidationBatch={
-                "Paths": paths,
-                "CallerReference": str(time.time()),
-            },
-        )
+    # Invalidate the published batch, including both forms of its directory URL.
+    invalidation_items = [f"/{s3_deploy_path.rstrip('/')}", f"/{s3_deploy_path}*"]
+    paths = {"Quantity": len(invalidation_items), "Items": invalidation_items}
+    distribution_id = distribution["Id"]
+    invalidation = cloudfront_client.create_invalidation(
+        DistributionId=distribution_id,
+        InvalidationBatch={
+            "Paths": paths,
+            "CallerReference": str(time.time()),
+        },
+    )
+    status.update("Waiting for CloudFront invalidation")
+    cloudfront_client.get_waiter("invalidation_completed").wait(
+        DistributionId=distribution_id, Id=invalidation["Invalidation"]["Id"]
+    )
 
     console.rule(f"{step_index} - Public Links")
     step_index = step_index + 1
@@ -3655,8 +3651,7 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
         f"[bold white on black]http://{aws_deploy_bucket}.s3-website.{aws_region}.amazonaws.com/{task_name}/{batch_name}/[/bold white on black]"
     )
 
-    if "results_retrieved" in search_engine_config and len(search_engine_config["results_retrieved"]) > 0:
-        console.print("Cloudfront Endpoint")
-        console.print(
-            f"[bold white on black]https://{cloudfront_endpoint}/{task_name}/{batch_name}/[/bold white on black]"
-        )
+    console.print("CloudFront Endpoint")
+    console.print(
+        f"[bold white on black]https://{cloudfront_endpoint}/{task_name}/{batch_name}/[/bold white on black]"
+    )

@@ -121,7 +121,7 @@ A software system that lets you design and deploy diverse types of crowdsourcing
    https://<deploy_bucket>.s3.<region>.amazonaws.com/<task_name>/<batch_name>/index.html
    ```
 
-   To use CloudFront, take the **Domain name** from the part of the `init.py` output that shows the distribution for your deployment bucket. Use it in the addresses below. The first opens the task and the second opens the [admin dashboard](#admin-dashboard).
+   `init.py` waits for CloudFront to clear the batch cache, then shows the task URL under **CloudFront Endpoint**. Add `admin` to that URL to open the [admin dashboard](#admin-dashboard).
 
    ```text
    https://<cloudfront_domain>/<task_name>/<batch_name>/
