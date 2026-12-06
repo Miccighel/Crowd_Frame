@@ -1545,7 +1545,13 @@ if 'mturk' in platforms:
 
                 if len(links) != 1:
                     continue
-                link = urlparse(next(iter(links)))
+                href = next(iter(links))
+                link = urlparse(href)
+                if not link.scheme:
+                    # Older MTurk wrappers omitted the scheme from CloudFront links.
+                    legacy = urlparse('//' + href.lstrip('/'), scheme='https')
+                    if legacy.hostname and legacy.hostname.endswith('.cloudfront.net'):
+                        link = legacy
                 if link.scheme not in ('http', 'https') or not link.hostname:
                     continue
                 hit_batch = mturk_paths.get(unquote(link.path))
@@ -3270,9 +3276,6 @@ if not df_acl.empty:
 console.rule(f"{step_index} - Building [cyan on white]workers_dimensions_selection[/cyan on white] dataframe")
 step_index = step_index + 1
 
-if os.path.exists(df_data_path):
-    df_data = pd.read_csv(df_data_path)
-
 df_dim_sel = pd.DataFrame(columns=[
     "worker_id",
     "paid",
@@ -3302,66 +3305,62 @@ df_dim_sel['try_last'] = df_dim_sel['try_last'].astype(int)
 df_dim_sel['try_current'] = df_dim_sel['try_current'].astype(int)
 
 
-def parse_dimensions_selected(df, worker_id, worker_paid, task, info, documents, dimensions, dimensions_selected_data, timestamp_start, timestamp_end):
-    for index_current, dimensions_selected in enumerate(dimensions_selected_data):
+def parse_dimensions_selected(df, worker_id, worker_paid, task, info, documents, dimensions, dimensions_selected, timestamp_start, timestamp_end):
+    previous_timestamp = float(timestamp_start) if timestamp_start is not None else None
 
-        for dimension_current in dimensions_selected['data']:
-            dimension_data = dimensions[dimension_current['dimension']]
+    for dimension_current in dimensions_selected.get('data', []):
+        dimension_data = dimensions[dimension_current['dimension']]
 
-            timestamp_selection = float(dimension_current['timestamp'])
-            timestamp_selection_parsed = datetime.fromtimestamp(timestamp_selection)
-            timestamp_parsed_previous = timestamps_found[counter - 1]
-            time_elapsed = (timestamp_selection_parsed - timestamp_parsed_previous).total_seconds()
-            if time_elapsed < 0:
-                time_elapsed = (timestamp_parsed_previous - timestamp_selection_parsed).total_seconds()
-            timestamps_found.append(timestamp_selection_parsed)
+        timestamp_selection = float(dimension_current['timestamp'])
+        time_elapsed = abs(timestamp_selection - previous_timestamp) if previous_timestamp is not None else np.nan
+        previous_timestamp = timestamp_selection
 
-            selection_type = np.nan
-            selection_value = np.nan
-            selection_label = np.nan
-            if 'justification' in dimension_current.keys():
-                selection_type = 'justification'
-                selection_value = dimension_current['justification']
-            if 'value' in dimension_current.keys():
-                selection_value = dimension_current['value']
-                if dimension_data['scale']:
-                    selection_type = dimension_data['scale']['type']
-                    if dimension_data['scale']['type'] == 'categorical':
-                        for mapping in dimension_data['scale']['mapping']:
-                            if int(mapping['value']) == int(dimension_current['value']):
-                                selection_label = mapping['label']
+        selection_type = np.nan
+        selection_value = np.nan
+        selection_label = np.nan
+        if 'justification' in dimension_current.keys():
+            selection_type = 'justification'
+            selection_value = dimension_current['justification']
+        if 'value' in dimension_current.keys():
+            selection_value = dimension_current['value']
+            if dimension_data['scale']:
+                selection_type = dimension_data['scale']['type']
+                if dimension_data['scale']['type'] == 'categorical':
+                    for mapping in dimension_data['scale']['mapping']:
+                        if int(mapping['value']) == int(dimension_current['value']):
+                            selection_label = mapping['label']
 
-            row = {
-                'worker_id': worker_id,
-                'paid': worker_paid,
-                'task_name': task['task_name'],
-                'batch_name': task['batch_name'],
-                'unit_id': task['unit_id'],
-                'try_last': task['try_last'],
-                'try_current': info['try'],
-                'document_index': dimension_current['document'],
-                'post_assessment': int(dimension_current['post_assessment']) if 'post_assessment' in dimension_current.keys() else np.nan,
-                'document_id': documents[dimension_current['document']]['id'],
-                'dimension_index': dimension_current['dimension'],
-                'dimension_name': dimension_data['name'],
-                'timestamp_start': timestamp_start,
-                'timestamp_start_parsed': find_date_string(timestamp_start, seconds=True),
-                'selection_index': dimension_current['index'],
-                'selection_type': selection_type,
-                'selection_value': selection_value,
-                'selection_label': selection_label,
-                'selection_timestamp': dimension_current['timestamp'],
-                'selection_timestamp_parsed': find_date_string(dimension_current['timestamp'], seconds=True),
-                'selection_time_elapsed': time_elapsed,
-                'timestamp_end': timestamp_end,
-                'timestamp_end_parsed': find_date_string(timestamp_end, seconds=True)
-            }
-            df = pd.concat([df, pd.DataFrame([row])], ignore_index=True)
+        row = {
+            'worker_id': worker_id,
+            'paid': worker_paid,
+            'task_name': task['task_name'],
+            'batch_name': task['batch_name'],
+            'unit_id': task['unit_id'],
+            'try_last': task['try_last'],
+            'try_current': info['try'],
+            'document_index': dimension_current['document'],
+            'post_assessment': int(dimension_current['post_assessment']) if 'post_assessment' in dimension_current.keys() else np.nan,
+            'document_id': documents[dimension_current['document']]['id'],
+            'dimension_index': dimension_current['dimension'],
+            'dimension_name': dimension_data['name'],
+            'timestamp_start': timestamp_start,
+            'timestamp_start_parsed': find_date_string(timestamp_start, seconds=True),
+            'selection_index': dimension_current['index'],
+            'selection_type': selection_type,
+            'selection_value': selection_value,
+            'selection_label': selection_label,
+            'selection_timestamp': dimension_current['timestamp'],
+            'selection_timestamp_parsed': find_date_string(dimension_current['timestamp'], seconds=True),
+            'selection_time_elapsed': time_elapsed,
+            'timestamp_end': timestamp_end,
+            'timestamp_end_parsed': find_date_string(timestamp_end, seconds=True)
+        }
+        df = pd.concat([df, pd.DataFrame([row])], ignore_index=True)
 
     return df
 
 
-if os.path.exists(df_data_path):
+if not df_acl.empty:
 
     for index, acl_record in tqdm(df_acl.iterrows(), total=df_acl.shape[0]):
 
@@ -3377,30 +3376,16 @@ if os.path.exists(df_data_path):
             documents = worker_snapshot['documents']
             documents_answers = worker_snapshot['documents_answers']
 
-            worker_data = df_data.loc[df_data['worker_id'] == worker_id]
-            timestamp_start = worker_data['time_start'].min()
-            timestamp_end = worker_data['time_start'].max()
-
-            if len(documents_answers) > 0:
-
-                timestamps_found = []
-
-                for document_data in documents_answers:
-                    timestamps_elapsed = document_data['serialization']["timestamps_elapsed"]
-                    timestamps_start = document_data['serialization']["timestamps_start"]
-                    timestamps_end = document_data['serialization']["timestamps_end"]
-                    info = document_data['serialization']["info"]
-
-                    timestamp_first = timestamp_start
-
-                    timestamp_first_parsed = datetime.fromtimestamp(timestamp_first)
-                    timestamps_found = [timestamp_first_parsed]
-
-                    counter = 0
-
-                    dimensions_selected_data = [document_data['serialization']["dimensions_selected"]]
-
-                    df_dim_sel = parse_dimensions_selected(df_dim_sel, worker_id, worker_paid, task, info, documents, dimensions, dimensions_selected_data, timestamp_start, timestamp_end)
+            for document_data in documents_answers:
+                document = document_data['serialization']
+                timestamps_start = document.get('timestamps_start') or []
+                timestamps_end = document.get('timestamps_end') or []
+                timestamp_start = next((value for value in timestamps_start if value is not None), None)
+                timestamp_end = next((value for value in reversed(timestamps_end) if value is not None), None)
+                df_dim_sel = parse_dimensions_selected(
+                    df_dim_sel, worker_id, worker_paid, task, document['info'], documents, dimensions,
+                    document.get('dimensions_selected') or {}, timestamp_start, timestamp_end
+                )
 
     df_dim_sel.drop_duplicates(inplace=True)
 
@@ -3424,9 +3409,6 @@ if os.path.exists(df_data_path):
 
 console.rule(f"{step_index} - Building [cyan on white]workers_urls[/cyan on white] dataframe")
 step_index = step_index + 1
-
-if os.path.exists(df_data_path):
-    df_data = pd.read_csv(df_data_path)
 
 df_urls = pd.DataFrame(columns=[
     "worker_id",
@@ -3705,8 +3687,12 @@ column_names = [
     "last_processed_time"
 ]
 counter = 0
+exported_events = set()
 
 if not df_acl.empty:
+    assignment_columns = ['worker_id', 'task_name', 'batch_name', 'unit_id']
+    paid_by_assignment = df_acl.set_index(assignment_columns)['paid'].to_dict()
+    identifier_types = dict.fromkeys([*assignment_columns, 'event_id'], 'string')
 
     for index, acl_record in tqdm(df_acl.iterrows(), total=df_acl.shape[0]):
 
@@ -3716,13 +3702,14 @@ if not df_acl.empty:
         if worker_snapshot is not None:
 
             worker_paid = acl_record['paid']
-            task = worker_snapshot['task']
             logs = worker_snapshot['logs']
 
             df_logs_part_path = f"{df_log_partial_folder_path}{worker_file_stems[worker_id]}.csv"
             df_logs_part = pd.DataFrame(columns=column_names)
             if os.path.exists(df_logs_part_path):
-                df_logs_part = pd.read_csv(df_logs_part_path)
+                df_logs_part = pd.read_csv(
+                    df_logs_part_path, dtype=identifier_types, keep_default_na=False, na_values=['']
+                )
                 for column in ['event_id', 'write_attempt', 'last_processed_time']:
                     if column not in df_logs_part.columns:
                         df_logs_part[column] = None
@@ -3734,18 +3721,30 @@ if not df_acl.empty:
                 (df_logs_part['unit_id'] == acl_record['unit_id'])
                 ]
 
-            if len(logs) > 0 and existing_snapshot_records.shape[0] <= 0:
+            if logs:
 
                 task_started = True
 
                 for data_log in logs:
+                    event_id = data_log.get('event_id')
+                    if event_id:
+                        # The same worker and batch log query can appear in several snapshots.
+                        event = (worker_id, data_log['task'], data_log['batch'], event_id)
+                        if event in exported_events:
+                            continue
+                        exported_events.add(event)
+                    elif not existing_snapshot_records.empty:
+                        continue
 
+                    unit_id = data_log['unit_id']
+                    assignment = (worker_id, data_log['task'], data_log['batch'], unit_id)
+                    paid = worker_paid if unit_id is None else paid_by_assignment.get(assignment, pd.NA)
                     row = {
                         'worker_id': worker_id,
-                        'paid': worker_paid,
+                        'paid': paid,
                         'task_name': data_log['task'],
                         'batch_name': data_log['batch'],
-                        'unit_id': data_log['unit_id'],
+                        'unit_id': unit_id,
                         'task_started': task_started,
                         'sequence': data_log['sequence'],
                         'time_server': data_log['time_server'],
@@ -3903,7 +3902,7 @@ if not df_acl.empty:
     console.print(f"Merging together {len(df_partials_paths)} partial log dataframes")
 
     for df_partial_path in tqdm(df_partials_paths):
-        partial_df = pd.read_csv(df_partial_path)
+        partial_df = pd.read_csv(df_partial_path, dtype=identifier_types, keep_default_na=False, na_values=[''])
         if partial_df.shape[0] > 0:
             dataframes_partial.append(partial_df)
     if len(dataframes_partial) > 0:
