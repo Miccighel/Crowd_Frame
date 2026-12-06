@@ -28,9 +28,9 @@ export class HitRequest{
         this.categories.push(new Category(categoryId, new Array<string>(), worker_assignment))
     }
 
-    addItems(docs: Array<JSON>){
+    addItems(docs: Array<JSON>, idAttribute: string){
         for(let i = 0; i < docs.length; i++) {
-            let item_id = docs[i]["id"];
+            let item_id = docs[i][idAttribute];
             let item_categories = new Array<ItemCategory>()
             for(let category of this.categories){
                 if(!category.getLevels().includes(docs[i][`${category.getId()}`]))

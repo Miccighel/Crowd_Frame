@@ -46,17 +46,31 @@ export class HitsSolverService {
         return this.client.get<JSON>(url)
     }
 
-    validateDocuments(docs: unknown): JSON[] {
+    validateDocuments(docs: unknown): {documents: JSON[]; idAttribute: string} {
         if (!Array.isArray(docs) || docs.length === 0) {
             throw new Error($localize`:@@solverDocumentArrayRequired:The document file must contain a nonempty JSON array.`);
+        }
+
+        for (const [index, document] of docs.entries()) {
+            if (!document || typeof document !== "object" || Array.isArray(document)) {
+                const position = index + 1;
+                throw new Error($localize`:@@solverInvalidDocument:Document ${position}:position: must be a JSON object.`);
+            }
+        }
+
+        /* Older document files may use another unique string attribute. */
+        if (docs.every(document => !Object.hasOwn(document, "id"))) {
+            const idAttribute = Object.keys(docs[0]).find(attribute => {
+                const values = docs.map(document => document[attribute]);
+                return values.every(value => typeof value === "string" && value.trim()) &&
+                    new Set(values).size === docs.length;
+            });
+            if (idAttribute !== undefined) return {documents: docs, idAttribute};
         }
 
         const ids = new Set<string>();
         for (const [index, document] of docs.entries()) {
             const position = index + 1;
-            if (!document || typeof document !== "object" || Array.isArray(document)) {
-                throw new Error($localize`:@@solverInvalidDocument:Document ${position}:position: must be a JSON object.`);
-            }
             if (!Object.hasOwn(document, "id")) {
                 throw new Error($localize`:@@solverDocumentMissingId:Document ${position}:position: is missing the id field.`);
             }
@@ -70,7 +84,7 @@ export class HitsSolverService {
             }
             ids.add(id);
         }
-        return docs;
+        return {documents: docs, idAttribute: "id"};
     }
 
     createRequest(docs: Array<JSON>, min_item_rep: number, min_item_quality_level: number, categories: Array<string>, worker_assignment: Record<string, number>, num_workers: number): HitRequest {
@@ -78,7 +92,8 @@ export class HitsSolverService {
         categories.forEach(category => {
             req.addCategory(category, worker_assignment[category])
         })
-        req.addItems(docs)
+        const {documents, idAttribute} = this.validateDocuments(docs);
+        req.addItems(documents, idAttribute)
         req.createProperties()
         req.addWorkers(num_workers)
 
@@ -152,7 +167,8 @@ export class HitsSolverService {
             }
         }
 
-        const docsById = new Map<string, JSON>(this.validateDocuments(docs).map(doc => [doc["id"], doc]));
+        const {documents, idAttribute} = this.validateDocuments(docs);
+        const docsById = new Map<string, JSON>(documents.map(doc => [doc[idAttribute], doc]));
 
         const hitSize = request.categories[0].levels.length * request.categories[0].worker_assignments;
         const repetitions = new Map<string, number>();

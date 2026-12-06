@@ -361,6 +361,7 @@ export class GeneratorComponent implements OnDestroy {
 
             this.configService.environment['taskName'] = tName;
             this.configService.environment['batchName'] = bName;
+            this.configService.environment.configuration_local = false;
 
             this.taskCloned = true;
             this.configurationReloading = true;
@@ -389,8 +390,7 @@ export class GeneratorComponent implements OnDestroy {
             this.batchCloned = new UntypedFormControl();
             this.localStorageService.clear();
 
-            this.configService.environment['taskName'] = this.configService.environment['taskNameInitial'];
-            this.configService.environment['batchName'] = this.configService.environment['batchNameInitial'];
+            this.configService.resetTaskNames();
 
             this.taskCloned = true;
             this.configurationReloading = true;

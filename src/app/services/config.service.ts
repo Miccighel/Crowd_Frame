@@ -30,6 +30,7 @@ export interface AwsAccess {
  * This class provide an implementation of a service used to provide environment variables
  */
 export class ConfigService {
+  private readonly configurationLocal = CROWD_FRAME_LOCAL_CONFIGURATION || environment.configuration_local;
   /* Each injector owns its config; admin credentials never reach the worker. */
   environment: typeof environment & AwsAccess & {
     cognito_user_pool_id?: string;
@@ -39,11 +40,12 @@ export class ConfigService {
     worker_resume_endpoint?: string;
   } = {
     ...environment,
-    configuration_local: CROWD_FRAME_LOCAL_CONFIGURATION || environment.configuration_local
+    configuration_local: this.configurationLocal
   }
 
   resetTaskNames(): void {
     this.environment.taskName = environment.taskName;
     this.environment.batchName = environment.batchName;
+    this.environment.configuration_local = this.configurationLocal;
   }
 }
