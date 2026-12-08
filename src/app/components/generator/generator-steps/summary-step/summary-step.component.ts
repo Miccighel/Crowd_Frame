@@ -205,6 +205,9 @@ export class SummaryStepComponent implements OnInit {
     }
 
     public async uploadConfiguration(): Promise<void> {
+        const searchEngineConfiguration = this.searchEngineStep?.configurationSerialized;
+        if (!searchEngineConfiguration) return;
+
         this.uploadStarted = true;
         this.uploadCompleted = false;
         this.cdr.markForCheck();
@@ -219,7 +222,7 @@ export class SummaryStepComponent implements OnInit {
                 this.S3Service.uploadDimensionsConfig(env, this.dimensionsStep.configurationSerialized),
                 this.S3Service.uploadTaskInstructionsConfig(env, this.generalInstructionsStep.configurationSerialized),
                 this.S3Service.uploadDimensionsInstructionsConfig(env, this.evaluationInstructionsStep.configurationSerialized),
-                this.S3Service.uploadSearchEngineSettings(env, this.searchEngineStep.configurationSerialized),
+                this.S3Service.uploadSearchEngineSettings(env, searchEngineConfiguration),
                 this.S3Service.uploadTaskSettings(env, this.taskSettingsStep.configurationSerialized),
                 this.S3Service.uploadWorkersCheck(env, this.workerChecksStep.configurationSerialized)
             ]);
@@ -269,7 +272,7 @@ export class SummaryStepComponent implements OnInit {
     }
 
     get searchValid(): boolean {
-        return !!this.searchEngineStep?.formStep?.valid;
+        return !!this.searchEngineStep?.configurationSerialized && !!this.searchEngineStep.formStep?.valid;
     }
 
     get taskSettingsValid(): boolean {

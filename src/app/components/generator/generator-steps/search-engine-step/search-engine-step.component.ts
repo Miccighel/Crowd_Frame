@@ -10,12 +10,16 @@ import {
 import { ConfigService } from "../../../../services/config.service";
 import { LocalStorageService } from "../../../../services/local-storage.service";
 /* Models */
-import { SearchEngineSettings } from "../../../../models/search-engine/search-engine-settings";
-import { S3Service } from "../../../../services/aws/s3.service";
+import { SearchEngineSettings, type SearchEngineConfig } from "../../../../models/search-engine/search-engine-settings";
+import { S3Service, type S3Config } from "../../../../services/aws/s3.service";
 
 interface SourceType {
     value: string | null;
     viewValue: string;
+}
+
+interface CachedSearchEngineConfig {
+    configuration: SearchEngineConfig;
 }
 
 @Component({
@@ -53,9 +57,10 @@ export class SearchEngineStepComponent implements OnInit {
         { value: "PubmedSearch",    viewValue: $localize`:@@generatorSearchPubMed:PubMed (biomedical articles)` },
     ];
 
-    @Output() formEmitter: EventEmitter<UntypedFormGroup>;
+    @Output() formEmitter = new EventEmitter<UntypedFormGroup>();
 
-    configurationSerialized: string;
+    configurationSerialized = "";
+    private preRetrievedConfig?: Pick<SearchEngineConfig, "results_retrieved" | "results_retrieved_settings">;
 
     constructor(
         localStorageService: LocalStorageService,
@@ -75,30 +80,46 @@ export class SearchEngineStepComponent implements OnInit {
             source: [""],
             domains_filter: this._formBuilder.array([]),
         });
-        this.formEmitter = new EventEmitter<UntypedFormGroup>();
+    }
+
+    private async loadConfiguration(env: S3Config): Promise<SearchEngineConfig | null> {
+        const serialized = this.localStorageService.getItem("search-engine-settings");
+        const cached: CachedSearchEngineConfig | SearchEngineConfig | null = serialized ? JSON.parse(serialized) : null;
+
+        if (cached && "configuration" in cached) return cached.configuration;
+        if (cached && ("results_retrieved" in cached || "results_retrieved_settings" in cached)) return cached;
+
+        /* Older drafts saved only the editable fields. Read the results from the batch file. */
+        const original = await Promise.resolve(this.S3Service.downloadSearchEngineSettings(env)).catch((error: unknown) => {
+            if (cached && error instanceof Error && error.name === "NoSuchKey") return null;
+            throw error;
+        });
+        if (!cached) return original;
+
+        return {
+            ...cached,
+            results_retrieved: original?.results_retrieved,
+            results_retrieved_settings: original?.results_retrieved_settings,
+        };
     }
 
     public async ngOnInit() {
-        const serializedSearchEngineSettings = this.localStorageService.getItem(
-            "search-engine-settings"
-        );
+        this.configurationSerialized = "";
+        this.preRetrievedConfig = undefined;
+        this.initalizeControls();
+        const loadingForm = this.formStep;
+        const env = { ...this.configService.environment };
+        const rawSettings = await this.loadConfiguration(env);
 
-        if (serializedSearchEngineSettings) {
-            this.dataStored = new SearchEngineSettings(
-                JSON.parse(serializedSearchEngineSettings)
-            );
-        } else {
-            this.initalizeControls();
-            const rawSearchEngineSettings =
-                await this.S3Service.downloadSearchEngineSettings(
-                    this.configService.environment
-                );
-            this.dataStored = new SearchEngineSettings(rawSearchEngineSettings);
-            this.localStorageService.setItem(
-                "search-engine-settings",
-                JSON.stringify(rawSearchEngineSettings)
-            );
-        }
+        const currentEnv = this.configService.environment;
+        if (this.formStep !== loadingForm || env.configuration_local !== currentEnv.configuration_local
+            || this.S3Service.getFolder(env) !== this.S3Service.getFolder(currentEnv)) return;
+
+        this.dataStored = new SearchEngineSettings(rawSettings);
+        this.preRetrievedConfig = {
+            results_retrieved: rawSettings?.results_retrieved,
+            results_retrieved_settings: rawSettings?.results_retrieved_settings,
+        };
 
         /*
          * Backwards compatibility:
@@ -120,8 +141,9 @@ export class SearchEngineStepComponent implements OnInit {
             );
         }
 
-        this.formStep.valueChanges.subscribe(() => {
-            this.serializeConfiguration();
+        const form = this.formStep;
+        form.valueChanges.subscribe(() => {
+            if (this.formStep === form) this.serializeConfiguration();
         });
 
         this.serializeConfiguration();
@@ -147,24 +169,19 @@ export class SearchEngineStepComponent implements OnInit {
     /* JSON OUTPUT */
 
     serializeConfiguration() {
-        const searchEngineJSON = JSON.parse(JSON.stringify(this.formStep.value));
+        if (!this.preRetrievedConfig) return;
 
-        if (searchEngineJSON.source) {
-            const domainsStringArray: string[] = [];
-            for (const domain of searchEngineJSON.domains_filter) {
-                domainsStringArray.push(domain.url);
-            }
-            searchEngineJSON.domains_filter = domainsStringArray;
-        } else {
-            // No source selected: normalize to false + empty domains
-            searchEngineJSON.source = false;
-            searchEngineJSON.domains_filter = [];
-        }
+        const formValue: { source: SearchEngineConfig["source"]; domains_filter: { url: string }[] } =
+            JSON.parse(JSON.stringify(this.formStep.value));
+        const configuration: SearchEngineConfig = {
+            ...formValue,
+            source: formValue.source || false,
+            domains_filter: formValue.source ? formValue.domains_filter.map(domain => domain.url) : [],
+            ...this.preRetrievedConfig,
+        };
 
-        this.localStorageService.setItem(
-            "search-engine-settings",
-            JSON.stringify(searchEngineJSON)
-        );
-        this.configurationSerialized = JSON.stringify(searchEngineJSON);
+        this.configurationSerialized = JSON.stringify(configuration);
+        const cached: CachedSearchEngineConfig = { configuration };
+        this.localStorageService.setItem("search-engine-settings", JSON.stringify(cached));
     }
 }
