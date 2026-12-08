@@ -773,15 +773,15 @@ export class SearchEngineBodyComponent implements OnInit, AfterViewInit {
         }
 
         /* Useful properties that can be sent to search APIs for improving the search experience */
-        if ((this.worker.getIP() as any)?.ip) {
-            const ip = (this.worker.getIP() as any).ip;
+        const ip = this.worker.getIP()?.ip;
+        if (ip) {
             this.braveService.ipAddress = ip;
         }
-        if ((this.worker as any).latitude) {
-            this.braveService.latitude = (this.worker as any).latitude;
+        if (this.worker.latitude) {
+            this.braveService.latitude = this.worker.latitude;
         }
-        if ((this.worker as any).longitude) {
-            this.braveService.longitude = (this.worker as any).longitude;
+        if (this.worker.longitude) {
+            this.braveService.longitude = this.worker.longitude;
         }
     }
 

@@ -446,7 +446,7 @@ export class DynamoDBService {
         env: Cfg | any,
         worker: Worker,
         statusCode?: StatusCodes,
-        extra?: Record<string, any>
+        extra?: Record<string, unknown>
     ): Promise<'update' | 'put'> {
         const ncfg = this.ensureClients(env);
 
@@ -456,7 +456,7 @@ export class DynamoDBService {
         }
         if (extra) {
             for (const [k, v] of Object.entries(extra)) {
-                worker.setParameter(k, v as any);
+                worker.setParameter(k, v);
             }
         }
 
@@ -464,15 +464,15 @@ export class DynamoDBService {
         const {pk, sk, types} = await this.getAclKeySchema(ncfg.table_acl_name);
 
         /* Build UpdateItem key; if incomplete, fallback to PUT */
-        const pkValRaw = (worker.paramsFetched as any)?.[pk];
-        const skValRaw = sk ? (worker.paramsFetched as any)?.[sk] : undefined;
+        const pkValRaw = worker.paramsFetched?.[pk];
+        const skValRaw = sk ? worker.paramsFetched?.[sk] : undefined;
         if (pkValRaw === undefined || (sk && skValRaw === undefined)) {
             await this.insertACLRecordWorkerID(ncfg, worker);
             return 'put';
         }
 
         /* Coerce key types to match table definitions */
-        const coerceKey = (name: string, v: any) => {
+        const coerceKey = (name: string, v: unknown) => {
             const t = types[name];
             if (t === 'N') return typeof v === 'number' ? v : Number(v);
             if (t === 'S') return typeof v === 'string' ? v : String(v);
@@ -486,7 +486,7 @@ export class DynamoDBService {
             .filter(([k]) => k !== pk && k !== sk && k !== 'time_update');
 
         /* De-duplicate by attribute path (keep last occurrence) */
-        const byKey = new Map<string, any>(rawEntries);
+        const byKey = new Map(rawEntries);
 
         /* De-overlap: if we set 'a', skip 'a.b'/'a.b.c' etc. */
         const keys = Array.from(byKey.keys()).sort(
@@ -497,7 +497,7 @@ export class DynamoDBService {
             if (kept.some(p => this.isPrefixPath(p, k))) continue;
             kept.push(k);
         }
-        const updates: Array<[string, any]> = kept.map(k => [k, byKey.get(k)]);
+        const updates: Array<[string, unknown]> = kept.map(k => [k, byKey.get(k)]);
 
         /* Build UpdateExpression: SET time_update = :now, plus each path safely tokenized */
         const names: Record<string, string> = {'#time_update': 'time_update'};
@@ -594,7 +594,7 @@ export class DynamoDBService {
     ): Promise<PutCommandOutput> {
         const ncfg = this.ensureClients(cfg);
 
-        const rawIp = worker.getIP() as any;
+        const rawIp = worker.getIP();
         const ip = (typeof rawIp === 'string' ? rawIp : rawIp?.ip) ?? 'unknown';
 
         const seqBase = `${worker.identifier}-${ip}-${task.unitId}-${task.tryCurrent}`;

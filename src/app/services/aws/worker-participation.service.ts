@@ -3,12 +3,21 @@ import {Sha256Js} from '@smithy/core/checksum';
 import {SignatureV4} from '@smithy/signature-v4';
 import {ConfigService} from '../config.service';
 import type {SavedDataRecord} from '../../models/skeleton/data-record';
+import type {WorkerParticipationData, WorkerUrlParameters} from '../../models/worker/worker';
 
 type Payload = Record<string, any>;
 
+interface WorkerParticipationAcl extends WorkerParticipationData {
+    identifier: string;
+    unit_id: string;
+    token_input: string;
+    token_output: string;
+    try_current: string;
+}
+
 export type WorkerParticipation =
     | {state: 'blocked'; status: string; time_expiration_nearest?: string}
-    | {state: 'active' | 'retry' | 'paid' | 'failed'; acl: Record<string, string>; allowed: number; sequence: number};
+    | {state: 'active' | 'retry' | 'paid' | 'failed'; acl: WorkerParticipationAcl; allowed: number; sequence: number};
 
 export class ParticipationError extends Error {
     constructor(readonly code: string) {
@@ -42,7 +51,7 @@ export class WorkerParticipationService {
         return url.href;
     }
 
-    async open(params: Record<string, string>): Promise<WorkerParticipation> {
+    async open(params: WorkerUrlParameters): Promise<WorkerParticipation> {
         this.ready = false;
         if (!window.isSecureContext) throw new ParticipationError('secure_connection');
 

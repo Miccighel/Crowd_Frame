@@ -1,4 +1,46 @@
-import {WorkerSettings} from "./worker-settings";
+import type {WorkerSettings} from "./worker-settings";
+
+interface WorkerProperties extends Record<string, unknown> {
+    cf_ip?: string | null;
+    ipify_ip?: string | null;
+    cf_uag?: string | null;
+    ngx_user_agent?: string | null;
+    nav_user_agent?: string | null;
+}
+
+interface WorkerNetworkInfo {
+    ip: string | null | undefined;
+    source: 'cf' | 'ipify';
+}
+
+interface WorkerUserAgent {
+    uag: string | null | undefined;
+    source: 'cf' | 'ngx' | 'nav';
+}
+
+export type WorkerUrlParameters = Record<string, string>;
+
+type WorkerTimestamp = string | number | null;
+
+export interface WorkerParticipationData extends Record<string, unknown> {
+    identifier?: string;
+    unit_id?: string;
+    token_input?: string;
+    token_output?: string;
+    status_code?: string;
+    platform?: string;
+    paid?: string | boolean;
+    in_progress?: string | boolean;
+    position_current?: string | number;
+    access_counter?: string | number;
+    try_current?: string | number;
+    try_left?: string | number;
+    time_arrival?: WorkerTimestamp;
+    time_completion?: WorkerTimestamp;
+    time_removal?: WorkerTimestamp;
+    time_expiration?: WorkerTimestamp;
+    time_expiration_nearest?: WorkerTimestamp;
+}
 
 export class Worker {
 
@@ -7,8 +49,8 @@ export class Worker {
     identifier: string;
     identifiersProvided: Array<string>;
     folder: string
-    paramsFetched: Record<string, string>
-    propertiesFetched: Record<string, Object>
+    paramsFetched: WorkerParticipationData
+    propertiesFetched: WorkerProperties
 
     latitude: number
     longitude: number
@@ -17,14 +59,11 @@ export class Worker {
     altitudeAccuracy: number
     heading: number
 
-    error: Object
+    error: unknown
 
-    constructor(paramsFetched: Record<string, string>) {
-        if (paramsFetched)
-            this.paramsFetched = paramsFetched
-        else
-            this.paramsFetched = {}
-        for (const [param, value] of Object.entries(this.paramsFetched)) {
+    constructor(urlParams: WorkerUrlParameters) {
+        this.paramsFetched = {...urlParams}
+        for (const [param, value] of Object.entries(urlParams ?? {})) {
             if (param.toLowerCase().includes('identifier'))
                 this.identifier = value
         }
@@ -32,15 +71,15 @@ export class Worker {
         this.identifiersProvided = []
     }
 
-    public setParameter(name: string, value: any) {
+    public setParameter<K extends string>(name: K, value: WorkerParticipationData[K]) {
         this.paramsFetched[name] = value
     }
 
-    public getParameter(name: string) {
+    public getParameter<K extends string>(name: K): WorkerParticipationData[K] {
         return this.paramsFetched[name]
     }
 
-    public updateProperties(source: string, propertiesData: any) {
+    public updateProperties(source: string, propertiesData: unknown) {
 
         let unwantedProperties = [
             "registerProtocolHandler",
@@ -78,7 +117,7 @@ export class Worker {
         ]
 
         if (source.toLowerCase() == 'ipify') {
-            for (const [property, value] of Object.entries(propertiesData)) {
+            for (const [property, value] of Object.entries(propertiesData as Record<string, unknown>)) {
                 if (!unwantedProperties.includes(property)) {
                     this.propertiesFetched[`ipify_${this.convertToSnakeCase(property)}`] = value
                 }
@@ -86,7 +125,7 @@ export class Worker {
         }
 
         if (source.toLowerCase() == 'cloudflare') {
-            for (let property of (propertiesData).toString().split(/\n/)) {
+            for (let property of (propertiesData as string).toString().split(/\n/)) {
                 if (property.length > 0 && !unwantedProperties.includes(property)) {
                     this.propertiesFetched[`cf_${this.convertToSnakeCase(property.split("=")[0])}`] = property.split("=")[1]
                 }
@@ -94,14 +133,14 @@ export class Worker {
         }
 
         if (source.toLowerCase() == 'navigator') {
-            propertiesData = propertiesData as Navigator
-            for (let property in propertiesData) {
+            const navigatorProperties = propertiesData as Record<string, unknown>;
+            for (let property in navigatorProperties) {
                 if (!unwantedProperties.includes(property)) {
-                    let data = propertiesData[property]
+                    const data = navigatorProperties[property]
                     if (typeof data != "function") {
                         if (typeof data == "object") {
                             for (let propertySub in data) {
-                                let dataSub = propertiesData[property][propertySub]
+                                const dataSub = (navigatorProperties[property] as Record<string, unknown>)[propertySub]
                                 if (typeof dataSub != "function") {
                                     if (!(propertySub.includes('zone_symbol'))) {
                                         this.propertiesFetched[`nav_${this.convertToSnakeCase(property.split("=")[0])}_${this.convertToSnakeCase(propertySub.split("=")[0])}`] = dataSub
@@ -110,7 +149,7 @@ export class Worker {
                             }
                         } else {
                             if (!(property.includes('zone_symbol'))) {
-                                this.propertiesFetched[`nav_${this.convertToSnakeCase(property.split("=")[0])}`] = propertiesData[property]
+                                this.propertiesFetched[`nav_${this.convertToSnakeCase(property.split("=")[0])}`] = navigatorProperties[property]
                             }
                         }
                     }
@@ -118,7 +157,7 @@ export class Worker {
             }
         }
         if (source.toLowerCase() == 'ngxdevicedetector') {
-            for (const [property, value] of Object.entries(propertiesData)) {
+            for (const [property, value] of Object.entries(propertiesData as Record<string, unknown>)) {
                 if (!unwantedProperties.includes(property)) {
                     this.propertiesFetched[`ngx_${this.convertToSnakeCase(property)}`] = value
                 }
@@ -145,62 +184,43 @@ export class Worker {
         return this.identifiersProvided.join(':::');
     }
 
-    public getIP(): Object {
-        let ipData = {
-            ip: null,
-            source: null
-        }
-        if (this.propertiesFetched['cf_ip']) {
-            ipData["source"] = 'cf'
-            ipData["ip"] = this.propertiesFetched['cf_ip']
-        } else {
-            ipData["source"] = 'ipify'
-            ipData["ip"] = this.propertiesFetched['ipify_ip']
-        }
-        return ipData
+    public getIP(): WorkerNetworkInfo {
+        const {cf_ip, ipify_ip} = this.propertiesFetched;
+        return cf_ip ? {ip: cf_ip, source: 'cf'} : {ip: ipify_ip, source: 'ipify'};
     }
 
-    public getUAG(): Object {
-        let uagData = {
-            uag: null,
-            source: null
-        }
-        if (this.propertiesFetched['cf_uag']) {
-            uagData["source"] = 'cf'
-            uagData["uag"] = this.propertiesFetched['cf_uag']
-        } else {
-            if (this.propertiesFetched['ngx_user_agent']) {
-                uagData["source"] = 'ngx'
-                uagData["uag"] = this.propertiesFetched['ngx_user_agent']
-            } else {
-                uagData["source"] = 'nav'
-                uagData["uag"] = this.propertiesFetched['nav_user_agent']
-            }
-        }
-        return uagData
+    public getUAG(): WorkerUserAgent {
+        const {cf_uag, ngx_user_agent, nav_user_agent} = this.propertiesFetched;
+        if (cf_uag) return {uag: cf_uag, source: 'cf'};
+        if (ngx_user_agent) return {uag: ngx_user_agent, source: 'ngx'};
+        return {uag: nav_user_agent, source: 'nav'};
     }
 
     getPositionCurrent(): number {
-        return parseInt(this.getParameter('position_current'))
+        return parseInt(String(this.getParameter('position_current')))
     }
 
     prettyTimeArrival(): string {
-        return new Date(this.getParameter('time_arrival')).toLocaleString()
+        return this.prettyTime(this.getParameter('time_arrival'))
     }
 
     prettyTimeCompletion(): string {
-        return new Date(this.getParameter('time_completion')).toLocaleString()
+        return this.prettyTime(this.getParameter('time_completion'))
     }
 
     prettyTimeRemoval(): string {
-        return new Date(this.getParameter('time_removal')).toLocaleString()
+        return this.prettyTime(this.getParameter('time_removal'))
     }
 
     prettyTimeExpiration(): string {
-        return new Date(this.getParameter('time_expiration')).toLocaleString()
+        return this.prettyTime(this.getParameter('time_expiration'))
     }
 
-    convertToSnakeCase(property) {
+    private prettyTime(value: WorkerTimestamp | undefined): string {
+        return new Date(value === null ? 0 : value ?? NaN).toLocaleString()
+    }
+
+    convertToSnakeCase(property: string) {
         return property.replace(/(?:^|\.?)([A-Z])/g, function (_x, _y) {
             return "_" + _y.toLowerCase()
         }).replace(/^_/, "")

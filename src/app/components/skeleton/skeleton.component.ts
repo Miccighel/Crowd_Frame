@@ -42,7 +42,7 @@ import {NgxUiLoaderService} from "ngx-ui-loader";
 /* Models */
 import {Task} from "../../models/skeleton/task";
 import type {SavedDataRecord} from "../../models/skeleton/data-record";
-import {Worker} from "../../models/worker/worker";
+import {Worker, type WorkerUrlParameters} from "../../models/worker/worker";
 import {WorkerSettings, type WorkerSettingsConfig} from "../../models/worker/worker-settings";
 import {GoldChecker} from "../../../../data/build/skeleton/goldChecker";
 
@@ -251,8 +251,8 @@ export class SkeletonComponent implements OnInit, OnDestroy {
             .pipe(takeUntil(this.unsubscribe$))
             .subscribe(_params => {
                 this.task = this.sectionService.task;
-                const paramsFetched = this.parseURLParams(new URL(window.location.href));
-                this.startWorkerInitialization(paramsFetched);
+                const urlParams = this.parseURLParams(new URL(window.location.href));
+                this.startWorkerInitialization(urlParams);
             });
     }
 
@@ -266,8 +266,8 @@ export class SkeletonComponent implements OnInit, OnDestroy {
        Parse URL params and normalize keys.
        Preserves original behavior (identifier autodetection).
        ------------------------------------------------------ */
-    private parseURLParams(url: URL): Record<string, string> {
-        const paramsFetched: Record<string, string> = {};
+    private parseURLParams(url: URL): WorkerUrlParameters {
+        const paramsFetched: WorkerUrlParameters = {};
         url.searchParams.forEach((value, key) => {
             if (key.toLowerCase().includes("workerid")) {
                 paramsFetched["identifier"] = value;
@@ -285,14 +285,14 @@ export class SkeletonComponent implements OnInit, OnDestroy {
        - Fetch external IP hints (best-effort).
        - UI unlock is deferred to finalization to prevent flicker.
        ------------------------------------------------------ */
-    private startWorkerInitialization(params: Record<string, string>) {
-        this.worker = new Worker(params);
+    private startWorkerInitialization(urlParams: WorkerUrlParameters) {
+        this.worker = new Worker(urlParams);
         this.worker.updateProperties('ngxdevicedetector', this.deviceDetectorService.getDeviceInfo());
         this.worker.updateProperties('navigator', window.navigator);
 
         this.fetchExternalData()
             .pipe(takeUntil(this.unsubscribe$))
-            .subscribe({complete: () => this.finalizeWorkerInitialization()});
+            .subscribe({complete: () => this.finalizeWorkerInitialization(urlParams)});
     }
 
     /* ------------------------------------------------------
@@ -354,9 +354,9 @@ export class SkeletonComponent implements OnInit, OnDestroy {
   * - Writes TASK_OVERBOOKING / TASK_COMPLETED_BY_OTHERS outcomes back to ACL for auditability.
   * - Uses best-effort unit claim helper; behavior is preserved, data consistency is improved.
   */
-    public async finalizeWorkerInitialization() {
+    private async finalizeWorkerInitialization(urlParams: WorkerUrlParameters) {
         if (this.participation.enabled) {
-            await this.initializeParticipation();
+            await this.initializeParticipation(urlParams);
             return;
         }
         /* Flag to indicate if a HIT is assigned to the current worker. */
@@ -413,7 +413,7 @@ export class SkeletonComponent implements OnInit, OnDestroy {
             const ipStr = this.getNormalizedWorkerIp();
             this.worker.setParameter("ip_address", ipStr ?? String(false));
             const rawIp = this.worker?.getIP?.();
-            const ipSource = (rawIp && typeof rawIp === 'object') ? (rawIp as any).source ?? null : null;
+            const ipSource = (rawIp && typeof rawIp === 'object') ? rawIp.source ?? null : null;
             if (ipSource != null) this.worker.setParameter("ip_source", ipSource);
             this.worker.setParameter("user_agent", this.worker.getUAG()["uag"]);
             this.worker.setParameter("user_agent_source", this.worker.getUAG()["source"]);
@@ -478,7 +478,7 @@ export class SkeletonComponent implements OnInit, OnDestroy {
                     /* Valid, in-progress slot retained by this worker. */
                     Object.entries(aclEntry).forEach(([k, v]) => this.worker.setParameter(k, v));
                     this.worker.identifier = this.worker.getParameter("identifier");
-                    this.worker.setParameter("access_counter", (parseInt(this.worker.getParameter("access_counter")) + 1).toString());
+                    this.worker.setParameter("access_counter", (parseInt(String(this.worker.getParameter("access_counter"))) + 1).toString());
                     this.worker.setParameter("status_code", StatusCodes.TASK_HIT_ASSIGNED);
                     this.worker.setParameter('identifiers_provided', this.worker.storeIdentifiersProvided(workerIdentifierProvided, aclEntry['identifiers_provided']));
                     await this.dynamoDBService.updateWorkerAcl(env, this.worker, StatusCodes.TASK_HIT_ASSIGNED);
@@ -742,11 +742,14 @@ export class SkeletonComponent implements OnInit, OnDestroy {
         this.changeDetector.markForCheck();
     }
 
-    private async initializeParticipation() {
+    private async initializeParticipation(urlParams: WorkerUrlParameters) {
         const env = this.configService.environment;
         try {
-            const params = {...this.worker.paramsFetched};
+            const params = {...urlParams};
             delete params['resume'];
+            const status = this.worker.getParameter('status_code');
+            if (status !== undefined) params['status_code'] = status;
+
             const view = await this.participation.open(params);
             if (view.state === 'blocked') {
                 this.worker.setParameter('status_code', view.status);
@@ -1453,7 +1456,7 @@ export class SkeletonComponent implements OnInit, OnDestroy {
         const env = this.configService.environment;
         const out: SavedDataRecord[] = [];
         const ip = this.getNormalizedWorkerIp();
-        const ipNeedle = ip ?? (this.worker.getIP() as any)?.ip ?? '';
+        const ipNeedle = ip ?? this.worker.getIP()?.ip ?? '';
 
         let page = await this.dynamoDBService.getDataRecord(env, this.worker.identifier);
         for (const it of (page.Items ?? [])) {
