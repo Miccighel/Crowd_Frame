@@ -78,10 +78,7 @@ export class SearchEngineComponent implements OnInit {
         if (!this.searchEngineForms[this.documentIndex] || !this.searchEngineForms[this.documentIndex][this.dimensionIndex]) {
             const controlsConfig: Record<string, UntypedFormControl> = {};
             if ((this.dimension as any).url) {
-                let urlValue = '';
-                if (mostRecentDataRecord) {
-                    urlValue = mostRecentDataRecord.loadAnswers()[`${this.dimension.name}_url`];
-                }
+                const urlValue = mostRecentDataRecord ? mostRecentDataRecord.loadAnswers()[`${this.dimension.name}_url`] : '';
                 // NOTE: URL is optional (no Validators.required). Keep only semantic validator.
                 controlsConfig[`${this.dimension.name}_url`] =
                     new UntypedFormControl(urlValue, [this.validateSearchEngineUrl.bind(this)]);

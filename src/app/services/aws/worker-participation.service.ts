@@ -2,6 +2,7 @@ import {Injectable} from '@angular/core';
 import {Sha256Js} from '@smithy/core/checksum';
 import {SignatureV4} from '@smithy/signature-v4';
 import {ConfigService} from '../config.service';
+import type {SavedDataRecord} from '../../models/skeleton/data-record';
 
 type Payload = Record<string, any>;
 
@@ -78,15 +79,13 @@ export class WorkerParticipationService {
         return view;
     }
 
-    async records(unitId: string): Promise<JSON[]> {
-        const records: JSON[] = [];
+    async records(unitId: string): Promise<SavedDataRecord[]> {
+        const records: SavedDataRecord[] = [];
         let after: string | null = null;
         do {
-            const page = await this.request<{records: JSON[]; after: string | null}>('records', {after});
+            const page = await this.request<{records: SavedDataRecord<string>[]; after: string | null}>('records', {after});
             for (const record of page.records) {
-                record['data'] = JSON.parse(record['data']);
-                record['unit_id'] = unitId;
-                records.push(record);
+                records.push({...record, data: JSON.parse(record.data), unit_id: unitId});
             }
             after = page.after;
         } while (after);

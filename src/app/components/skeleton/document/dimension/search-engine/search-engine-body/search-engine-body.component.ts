@@ -33,7 +33,7 @@ import {
 } from "../../../../../../models/search-engine/search-engine-settings";
 import {CustomDataSource} from "../../../../../../models/search-engine/custom-data-source";
 import {BaseResponse} from "../../../../../../models/search-engine/base-response";
-import {DataRecord} from "../../../../../../models/skeleton/data-record";
+import {DataRecord, type SavedSearchQuery} from "../../../../../../models/skeleton/data-record";
 import {Dimension} from "app/models/skeleton/dimension";
 import {PubmedSearchResponse} from "../../../../../../models/search-engine/pubmed-search-response";
 import {FakeSearchResponse} from "../../../../../../models/search-engine/fake-search-response";
@@ -215,12 +215,11 @@ export class SearchEngineBodyComponent implements OnInit, AfterViewInit {
     }
 
     /** Safely get the most recent query record for this doc/dimension (or null). */
-    private getLastQueryRecordForDocDim(): any | null {
+    private getLastQueryRecordForDocDim(): SavedSearchQuery | null {
         try {
-            const all = this.previousDataRecord
-                ?.loadSearchEngineQueries?.().data ?? [];
+            const all = this.previousDataRecord?.loadSearchEngineQueries?.().data ?? [];
             if (!Array.isArray(all) || all.length === 0) return null;
-            let last: any = null;
+            let last: SavedSearchQuery | null = null;
             for (const q of all) {
                 if (q.document === this.documentIndex && q.dimension === this.dimensionIndex) {
                     if (!last || (q.timestamp ?? 0) > (last.timestamp ?? 0)) last = q;
@@ -665,19 +664,18 @@ export class SearchEngineBodyComponent implements OnInit, AfterViewInit {
 
             const prevRetrievedAll =
                 this.previousDataRecord
-                    .loadSearchEngineRetrievedResponses()
-                    .data ?? [];
+                    .loadSearchEngineRetrievedResponses().data ?? [];
             if (prevRetrievedAll.length > 0) {
                 /* prefer matching query index if available, else fallback to last by timestamp for doc+dim */
-                let retrievedForThis: any[] = prevRetrievedAll.filter(
-                    (r: any) =>
+                let retrievedForThis = prevRetrievedAll.filter(
+                    r =>
                         r.document === this.documentIndex &&
                         r.dimension === this.dimensionIndex &&
                         (previousQuery ? r.query === previousQuery.index : true)
                 );
                 if (retrievedForThis.length === 0) {
                     retrievedForThis = prevRetrievedAll.filter(
-                        (r: any) =>
+                        r =>
                             r.document === this.documentIndex &&
                             r.dimension === this.dimensionIndex
                     );
@@ -704,26 +702,25 @@ export class SearchEngineBodyComponent implements OnInit, AfterViewInit {
                     }
                     this.baseResponses = baseResponses;
                     this.estimatedMatches =
-                        parseInt(last.estimated_matches, 10) || 0;
+                        parseInt(String(last.estimated_matches), 10) || 0;
                     this.resultsAmount =
-                        parseInt(last.results_amount, 10) ||
+                        parseInt(String(last.results_amount), 10) ||
                         this.baseResponses.length;
-                    pageSize = parseInt(last.page_size, 10) || pageSize;
-                    pageIndex = parseInt(last.page_index, 10) || pageIndex;
+                    pageSize = parseInt(String(last.page_size), 10) || pageSize;
+                    pageIndex = parseInt(String(last.page_index), 10) || pageIndex;
                 }
             }
 
             const prevSelected =
                 this.previousDataRecord
-                    .loadSearchEngineSelectedResponses()
-                    .data ?? [];
+                    .loadSearchEngineSelectedResponses().data ?? [];
             if (prevSelected.length > 0) {
                 prevSelected.sort(
                     (a, b) => (a.timestamp ?? 0) - (b.timestamp ?? 0)
                 );
                 /* match doc/dim; if query missing, ignore it */
                 const candidates = prevSelected.filter(
-                    (s: any) =>
+                    s =>
                         s.document === this.documentIndex &&
                         s.dimension === this.dimensionIndex &&
                         (previousQuery ? s.query === previousQuery.index : true)

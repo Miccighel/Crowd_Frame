@@ -41,6 +41,7 @@ import {NgxUiLoaderService} from "ngx-ui-loader";
 
 /* Models */
 import {Task} from "../../models/skeleton/task";
+import type {SavedDataRecord} from "../../models/skeleton/data-record";
 import {Worker} from "../../models/worker/worker";
 import {WorkerSettings, type WorkerSettingsConfig} from "../../models/worker/worker-settings";
 import {GoldChecker} from "../../../../data/build/skeleton/goldChecker";
@@ -1448,9 +1449,9 @@ export class SkeletonComponent implements OnInit, OnDestroy {
        - Entries are filtered by sequence IP match (normalized).
        - Items are parsed incrementally to cap memory usage.
        ------------------------------------------------------ */
-    public async retrieveDataRecords() {
+    public async retrieveDataRecords(): Promise<SavedDataRecord[]> {
         const env = this.configService.environment;
-        const out: any[] = [];
+        const out: SavedDataRecord[] = [];
         const ip = this.getNormalizedWorkerIp();
         const ipNeedle = ip ?? (this.worker.getIP() as any)?.ip ?? '';
 
@@ -1461,7 +1462,7 @@ export class SkeletonComponent implements OnInit, OnDestroy {
                     it["data"] = JSON.parse(it["data"]);
                 } catch { /* keep original if parsing fails */
                 }
-                out.push(it);
+                out.push(it as SavedDataRecord);
             }
         }
 
@@ -1475,7 +1476,7 @@ export class SkeletonComponent implements OnInit, OnDestroy {
                         it["data"] = JSON.parse(it["data"]);
                     } catch { /* ignore */
                     }
-                    out.push(it);
+                    out.push(it as SavedDataRecord);
                 }
             }
         }

@@ -143,6 +143,7 @@ export class DimensionComponent implements OnInit, OnChanges {
      */
     public initializeControls(controlSuffix: string) {
         const controlsConfig: any = {};
+        const previousAnswers = this.mostRecentDataRecord ? this.mostRecentDataRecord.loadAnswers() : {};
 
         for (let index_dimension = 0; index_dimension < this.task.dimensions.length; index_dimension++) {
             const dimension: Dimension = this.task.dimensions[index_dimension];
@@ -156,11 +157,7 @@ export class DimensionComponent implements OnInit, OnChanges {
                 if (!this.checkIfDimensionIsEnabledForPostAssessment(dimension.name)) continue;
 
                 if (dimension.scale) {
-                    let answerValue: any = null;
-                    if (this.mostRecentDataRecord) {
-                        const prev = this.mostRecentDataRecord.loadAnswers()[`${dimension.name}_value${controlSuffix}`];
-                        answerValue = (prev === undefined) ? null : prev;
-                    }
+                    const answerValue = previousAnswers[`${dimension.name}_value${controlSuffix}`] ?? null;
 
                     if (dimension.scale.type === 'categorical') {
                         if ((dimension.scale as ScaleCategorical).multipleSelection) {
@@ -185,7 +182,6 @@ export class DimensionComponent implements OnInit, OnChanges {
                     }
 
                     if (dimension.scale.type === 'interval') {
-                        if (answerValue === undefined) answerValue = null; // must choose explicitly
                         controlsConfig[`${dimension.name}_value${controlSuffix}`] =
                             new UntypedFormControl(
                                 answerValue,
@@ -203,11 +199,7 @@ export class DimensionComponent implements OnInit, OnChanges {
                 }
 
                 if (dimension.justification) {
-                    let answerJustification = '';
-                    if (this.mostRecentDataRecord) {
-                        const prevJ = this.mostRecentDataRecord.loadAnswers()[`${dimension.name}_justification${controlSuffix}`];
-                        answerJustification = prevJ || '';
-                    }
+                    const answerJustification = previousAnswers[`${dimension.name}_justification${controlSuffix}`] || '';
                     controlsConfig[`${dimension.name}_justification${controlSuffix}`] =
                         new UntypedFormControl(
                             answerJustification,
@@ -217,13 +209,9 @@ export class DimensionComponent implements OnInit, OnChanges {
 
                 // Optional URL (post steps only)
                 if ((dimension as any).url && controlSuffix !== '') {
-                    let urlPrev = '';
-                    if (this.mostRecentDataRecord) {
-                        const answers = this.mostRecentDataRecord.loadAnswers();
-                        urlPrev = answers[`${dimension.name}_url${controlSuffix}`]
-                            ?? answers[`${dimension.name}_url`]
-                            ?? '';
-                    }
+                    const urlPrev = previousAnswers[`${dimension.name}_url${controlSuffix}`]
+                        ?? previousAnswers[`${dimension.name}_url`]
+                        ?? '';
                     controlsConfig[`${dimension.name}_url${controlSuffix}`] =
                         new UntypedFormControl(urlPrev);
                 }
@@ -233,11 +221,7 @@ export class DimensionComponent implements OnInit, OnChanges {
                 const subdocs = (this.task.documents[this.documentIndex] as any)?.subdocuments || [];
                 for (let j = 0; j < subdocs.length; j++) {
                     if (dimension.scale) {
-                        let answerValue: any = null;
-                        if (this.mostRecentDataRecord) {
-                            const prev = this.mostRecentDataRecord.loadAnswers()[`${dimension.name}_value_element_${j}`];
-                            answerValue = (prev === undefined) ? null : prev;
-                        }
+                        const answerValue = previousAnswers[`${dimension.name}_value_element_${j}`] ?? null;
 
                         if (dimension.scale.type === 'categorical') {
                             controlsConfig[`${dimension.name}_value_element_${j}`] =
@@ -248,7 +232,6 @@ export class DimensionComponent implements OnInit, OnChanges {
                         }
 
                         if (dimension.scale.type === 'interval') {
-                            if (answerValue === undefined) answerValue = null;
                             controlsConfig[`${dimension.name}_value_element_${j}`] =
                                 new UntypedFormControl(
                                     answerValue,
@@ -266,11 +249,7 @@ export class DimensionComponent implements OnInit, OnChanges {
                     }
 
                     if (dimension.justification) {
-                        let answerJustification = '';
-                        if (this.mostRecentDataRecord) {
-                            const prevJ = this.mostRecentDataRecord.loadAnswers()[`${dimension.name}_justification_element_${j}`];
-                            answerJustification = prevJ || '';
-                        }
+                        const answerJustification = previousAnswers[`${dimension.name}_justification_element_${j}`] || '';
                         controlsConfig[`${dimension.name}_justification_element_${j}`] =
                             new UntypedFormControl(
                                 answerJustification,

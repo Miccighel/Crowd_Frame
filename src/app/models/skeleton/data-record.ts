@@ -1,113 +1,185 @@
-import {Note} from "./annotators/notes";
+import type {BaseResponse} from "../search-engine/base-response";
+import type {Note} from "./annotators/notes";
+
+type CountdownValue<T> = T | (T | null)[] | null;
+
+interface SavedSeries<Entry = unknown> {
+    data: Entry[];
+    amount: number;
+    groups?: number;
+}
+
+interface SavedSearchEntry {
+    document: number;
+    dimension: number;
+    timestamp?: number;
+}
+
+export interface SavedSearchQuery extends SavedSearchEntry {
+    index: number;
+    text: string;
+}
+
+interface SavedRetrievedResponses extends SavedSearchEntry {
+    query: number;
+    estimated_matches?: string | number;
+    results_amount?: string | number;
+    page_size?: string | number;
+    page_index?: string | number;
+    response?: (Pick<BaseResponse, 'url' | 'name' | 'snippet' | 'visited'> &
+        Partial<Pick<BaseResponse, 'parameters'>>)[];
+}
+
+interface SavedSelectedResponse extends SavedSearchEntry {
+    query: number;
+    response: Pick<BaseResponse, 'url'>;
+}
+
+interface DataRecordPayload {
+    info?: {position?: number};
+    queries?: SavedSeries<SavedSearchQuery>;
+    responses_retrieved?: SavedSeries<SavedRetrievedResponses>;
+    responses_selected?: SavedSeries<SavedSelectedResponse>;
+    dimensions_selected?: SavedSeries;
+    timestamps_start?: (number | null)[];
+    timestamps_end?: (number | null)[];
+    timestamps_elapsed?: number;
+    answers?: Record<string, unknown>;
+    accesses?: number;
+    notes?: Note[];
+    countdown?: CountdownValue<number>;
+    countdown_time_start?: CountdownValue<number>;
+    countdown_time_value?: CountdownValue<number>;
+    countdown_time_started?: CountdownValue<number>;
+    countdown_time_expired?: CountdownValue<number>;
+    countdowns_times_start?: CountdownValue<number>;
+    countdowns_times_left?: CountdownValue<number>;
+    countdowns_started?: CountdownValue<boolean>;
+    countdowns_expired?: CountdownValue<boolean>;
+    countdown_started_timestamp?: CountdownValue<number>;
+    countdown_expired_timestamp?: CountdownValue<number>;
+    overtime?: CountdownValue<number>;
+}
+
+export interface SavedDataRecord<Payload = DataRecordPayload> {
+    identifier: string;
+    sequence: string;
+    sequence_number: string | number;
+    try: string | number;
+    index?: string | number;
+    access?: string | number;
+    action?: string;
+    time: string | number;
+    element: string;
+    unit_id?: string | null;
+    data: Payload;
+}
 
 export class DataRecord {
 
-    identifier: string
-    sequence: string
-    index: number
-    position?: number
-    sequenceNumber: number
-    tryCurrent: number
-    access: number
-    action: string
-    time: Date
-    element: string
-    data: Object
-    unitId: string
+    identifier: string;
+    sequence: string;
+    index: number;
+    position?: number;
+    sequenceNumber: number;
+    tryCurrent: number;
+    access: number;
+    action?: string;
+    time: Date;
+    element: string;
+    data: DataRecordPayload;
+    unitId?: string | null;
 
-    constructor(rawRecord: JSON) {
-        this.identifier = rawRecord['identifier']
-        this.sequence = rawRecord['sequence']
-        this.index = parseInt(rawRecord['index'])
-        this.sequenceNumber = parseInt(rawRecord['sequence_number'])
-        this.tryCurrent = parseInt(rawRecord['try'])
-        this.access = parseInt(rawRecord['access'])
-        this.action = rawRecord['action']
-        this.time = new Date(rawRecord['time']);
-        this.element = rawRecord['element']
-        this.data = rawRecord['data']
-        this.position = this.data?.['info']?.['position']
-        this.unitId = rawRecord['unit_id']
+    constructor(rawRecord: SavedDataRecord) {
+        this.identifier = rawRecord.identifier;
+        this.sequence = rawRecord.sequence;
+        this.index = parseInt(String(rawRecord.index));
+        this.sequenceNumber = parseInt(String(rawRecord.sequence_number));
+        this.tryCurrent = parseInt(String(rawRecord.try));
+        this.access = parseInt(String(rawRecord.access));
+        this.action = rawRecord.action;
+        this.time = new Date(rawRecord.time);
+        this.element = rawRecord.element;
+        this.data = rawRecord.data;
+        this.position = this.data?.info?.position;
+        this.unitId = rawRecord.unit_id;
         if (this.unitId == null) {
-            let sequenceParts = this.sequence.split("-")
-            for (let sequencePart of sequenceParts) {
-                if (sequencePart.includes('unit'))
-                    this.unitId = sequencePart
+            for (const part of this.sequence.split('-')) {
+                if (part.includes('unit')) this.unitId = part;
             }
         }
     }
 
-    public loadSearchEngineQueries() {
-        return this.data['queries']
+    public loadSearchEngineQueries(): SavedSeries<SavedSearchQuery> | undefined {
+        return this.data.queries;
     }
 
-    public loadSearchEngineRetrievedResponses() {
-        return this.data['responses_retrieved']
+    public loadSearchEngineRetrievedResponses(): SavedSeries<SavedRetrievedResponses> | undefined {
+        return this.data.responses_retrieved;
     }
 
-    public loadSearchEngineSelectedResponses() {
-        return this.data['responses_selected']
+    public loadSearchEngineSelectedResponses(): SavedSeries<SavedSelectedResponse> | undefined {
+        return this.data.responses_selected;
     }
 
-    public loadDimensionsSelected() {
-        return this.data['dimensions_selected']
+    public loadDimensionsSelected(): SavedSeries | undefined {
+        return this.data.dimensions_selected;
     }
 
-    public loadTimestampsStart() {
-        return this.data['timestamps_start']
+    public loadTimestampsStart(): (number | null)[] | undefined {
+        return this.data.timestamps_start;
     }
 
-    public loadTimestampsEnd() {
-        return this.data['timestamps_end']
+    public loadTimestampsEnd(): (number | null)[] | undefined {
+        return this.data.timestamps_end;
     }
 
-    public loadTimestampsElapsed() {
-        return this.data['timestamps_elapsed']
+    public loadTimestampsElapsed(): number | undefined {
+        return this.data.timestamps_elapsed;
     }
 
-    public loadAnswers() {
-        return this.data['answers']
+    public loadAnswers(): Record<string, unknown> | undefined {
+        return this.data.answers;
     }
 
-    public loadAccesses() {
-        return this.data['accesses']
+    public loadAccesses(): number | undefined {
+        return this.data.accesses;
     }
 
-    public loadNotes(): Note[] {
-        return this.data['notes']
+    public loadNotes(): Note[] | undefined {
+        return this.data.notes;
     }
 
-    private countdownValue(key: string) {
-        const value = this.data[key];
+    private countdownValue<T>(value: CountdownValue<T> | undefined): T | null | undefined {
         return Array.isArray(value) ? value[this.index] : value;
     }
 
-    public loadCountdownTimeStart() : number {
-        return this.countdownValue('countdown_time_start') ?? this.countdownValue('countdowns_times_start');
+    public loadCountdownTimeStart(): number | null | undefined {
+        return this.countdownValue(this.data.countdown_time_start) ?? this.countdownValue(this.data.countdowns_times_start);
     }
 
-    public loadCountdownTimeLeft() : number {
-        return this.countdownValue('countdown_time_value') ??
-            this.countdownValue('countdowns_times_left') ?? this.countdownValue('countdown');
+    public loadCountdownTimeLeft(): number | null | undefined {
+        return this.countdownValue(this.data.countdown_time_value) ??
+            this.countdownValue(this.data.countdowns_times_left) ?? this.countdownValue(this.data.countdown);
     }
 
-    public loadCountdownExpired() : boolean {
-        return this.countdownValue('countdowns_expired');
+    public loadCountdownExpired(): boolean | null | undefined {
+        return this.countdownValue(this.data.countdowns_expired);
     }
 
-    public loadCountdownStarted() : boolean {
-        return this.countdownValue('countdowns_started');
+    public loadCountdownStarted(): boolean | null | undefined {
+        return this.countdownValue(this.data.countdowns_started);
     }
 
     public loadCountdownStartedTimestamp(): number | null {
-        return this.countdownValue('countdown_time_started') ?? this.countdownValue('countdown_started_timestamp') ?? null;
+        return this.countdownValue(this.data.countdown_time_started) ?? this.countdownValue(this.data.countdown_started_timestamp) ?? null;
     }
 
-    public loadCountdownExpiredTimestamp(): number{
-        return this.countdownValue('countdown_time_expired') ?? this.countdownValue('countdown_expired_timestamp');
+    public loadCountdownExpiredTimestamp(): number | null | undefined {
+        return this.countdownValue(this.data.countdown_time_expired) ?? this.countdownValue(this.data.countdown_expired_timestamp);
     }
 
-    public loadOvertime(): number {
-        return this.countdownValue('overtime');
+    public loadOvertime(): number | null | undefined {
+        return this.countdownValue(this.data.overtime);
     }
 }
