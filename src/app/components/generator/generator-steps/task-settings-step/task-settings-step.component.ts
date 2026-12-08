@@ -12,7 +12,7 @@ import {UtilsService} from "../../../../services/utils.service";
 import {HitsSolverService} from "../../../../services/hits-solver.service";
 import {ReadFile, ReadMode} from "ngx-file-helpers";
 /* Models */
-import {Hit} from "../../../../models/skeleton/hit";
+import type {Hit, HitDocument} from "../../../../models/skeleton/hit";
 import {
     AttributeMain,
     type CountdownAttributeValue,
@@ -95,7 +95,7 @@ export class TaskSettingsStepComponent implements OnInit {
     /* Variables to handle docs file upload */
     docsFile: ReadFile;
     docsFileName: string;
-    docsParsed: Array<JSON>;
+    docsParsed: HitDocument[];
     docsParsedString: string;
 
     /* SAFER typings (fixed) */
@@ -483,7 +483,7 @@ export class TaskSettingsStepComponent implements OnInit {
         }
 
         if (this.hitsParsed?.length > 0) {
-            const h0: any = this.hitsParsed[0] ?? {};
+            const h0: Partial<Hit> = this.hitsParsed[0] ?? {};
             const valid =
                 Array.isArray(h0.documents) &&
                 "token_input" in h0 &&
@@ -500,26 +500,27 @@ export class TaskSettingsStepComponent implements OnInit {
         this.hitsPositions = 0;
 
         if (this.hitsDetected > 0) {
-            const copy = JSON.parse(JSON.stringify(this.hitsParsed)) as any[];
+            const copy: Hit[] = JSON.parse(JSON.stringify(this.hitsParsed));
 
-            const firstDocs: any[] = Array.isArray(copy[0]?.documents) ? copy[0].documents : [];
+            const firstDocs: HitDocument[] = Array.isArray(copy[0]?.documents) ? copy[0].documents : [];
             this.hitsPositions = firstDocs.length;
 
             /* Walk every document of every hit, discover attributes + distinct values safely */
             for (const hit of copy) {
-                const docs: any[] = Array.isArray(hit?.documents) ? hit.documents : [];
+                const docs: HitDocument[] = Array.isArray(hit?.documents) ? hit.documents : [];
                 for (const doc of docs) {
-                    if (Array.isArray(doc?.statements) && doc.statements[0] && typeof doc.statements[0] === "object") {
-                        for (const [attr, val] of Object.entries(doc.statements[0])) {
+                    const statements = doc?.['statements'];
+                    if (Array.isArray(statements) && statements[0] && typeof statements[0] === "object") {
+                        for (const [attr, val] of Object.entries(statements[0])) {
                             if (!this.hitsAttributes.includes(attr)) this.hitsAttributes.push(attr);
                             const bucket = this.ensureArrayBucket(this.hitsAttributesValues, attr);
-                            this.pushUnique(bucket, val as any);
+                            this.pushUnique(bucket, val);
                         }
                     } else if (doc && typeof doc === "object") {
                         for (const [attr, val] of Object.entries(doc)) {
                             if (!this.hitsAttributes.includes(attr)) this.hitsAttributes.push(attr);
                             const bucket = this.ensureArrayBucket(this.hitsAttributesValues, attr);
-                            this.pushUnique(bucket, val as any);
+                            this.pushUnique(bucket, val);
                         }
                     }
                 }
@@ -583,7 +584,7 @@ export class TaskSettingsStepComponent implements OnInit {
         this.docsCategoriesValues = {};
 
         if (this.docsDetected > 0) {
-            const docsCopy = JSON.parse(JSON.stringify(this.docsParsed)) as any[];
+            const docsCopy: HitDocument[] = JSON.parse(JSON.stringify(this.docsParsed));
             const doc_sample = docsCopy[0] ?? {};
 
             for (let attribute in doc_sample) {
@@ -597,7 +598,7 @@ export class TaskSettingsStepComponent implements OnInit {
                 Object.entries(doc).forEach(([attribute, value]) => {
                     if (this.docsCategories.includes(attribute)) {
                         const bucket = this.ensureArrayBucket(this.docsCategoriesValues, attribute);
-                        this.pushUnique(bucket, value as any);
+                        this.pushUnique(bucket, value);
                     }
                 });
             }
@@ -692,7 +693,7 @@ export class TaskSettingsStepComponent implements OnInit {
         let report = "";
         let MAX_VALUE_LENGTH = 12;
         (this.docsCategoriesValues[category] ?? []).forEach((element) => {
-            let docs: any[] = [];
+            let docs: HitDocument[] = [];
             for (let doc of this.docsParsed ?? []) {
                 if (doc[category] == element) docs.push(doc);
             }
@@ -742,7 +743,7 @@ export class TaskSettingsStepComponent implements OnInit {
         const counts: number[] = [];
         for (const v of values) {
             let n = 0;
-            for (const doc of this.docsParsed) if ((doc as any)?.[category] === v) n++;
+            for (const doc of this.docsParsed) if (doc?.[category] === v) n++;
             counts.push(n);
         }
         return counts.length > 0 && counts.every((el) => el === counts[0]);

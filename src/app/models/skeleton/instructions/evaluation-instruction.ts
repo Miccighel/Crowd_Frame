@@ -1,4 +1,4 @@
-import {BaseInstruction} from "./base-instruction";
+import {BaseInstruction, type BaseInstructionConfig} from "./base-instruction";
 export class EvaluationInstruction {
 
     instructions: Array<BaseInstruction>
@@ -10,7 +10,7 @@ export class EvaluationInstruction {
         this.instructions = new Array<BaseInstruction>()
         if (data) {
             if ('instructions' in data) {
-                let instructions = data['instructions'] as Array<JSON>
+                const instructions = data['instructions'] as Array<BaseInstructionConfig>;
                 instructions.forEach((instruction, index) => {
                     this.instructions.push(new BaseInstruction(index, instruction))
                 });

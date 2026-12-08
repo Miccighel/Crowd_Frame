@@ -266,7 +266,7 @@ export class GeneratorComponent implements OnDestroy {
             const tasksRaw: any[] = await this.S3Service.listFolders(env).catch(() => []) ?? [];
 
             // Try to read worker settings; if missing (e.g., after a fresh deploy), default to empty.
-            const workerSettingsRaw = await this.S3Service.downloadWorkers(env).catch(() => null as any);
+            const workerSettingsRaw = await this.S3Service.downloadWorkers(env).catch(() => null);
             const workerSettings = {
                 blacklist_batches: Array.isArray(workerSettingsRaw?.blacklist_batches) ? workerSettingsRaw.blacklist_batches : [],
                 whitelist_batches: Array.isArray(workerSettingsRaw?.whitelist_batches) ? workerSettingsRaw.whitelist_batches : [],

@@ -42,8 +42,7 @@ import {NgxUiLoaderService} from "ngx-ui-loader";
 /* Models */
 import {Task} from "../../models/skeleton/task";
 import {Worker} from "../../models/worker/worker";
-import {WorkerSettings} from "../../models/worker/worker-settings";
-import {Hit} from "../../models/skeleton/hit";
+import {WorkerSettings, type WorkerSettingsConfig} from "../../models/worker/worker-settings";
 import {GoldChecker} from "../../../../data/build/skeleton/goldChecker";
 
 /* Custom Components */
@@ -963,14 +962,14 @@ export class SkeletonComponent implements OnInit, OnDestroy {
                     ? tableNames.find(t => t === `Crowd_Frame-${previousTaskName}_${previousBatchName}_ACL`)
                     : undefined;
 
-                const meta: any = {};
+                const meta: Pick<WorkerSettingsConfig, 'blacklist' | 'whitelist'> & {tableName?: string} = {};
                 if (tableName) meta.tableName = tableName;
                 if (prevBlacklistBatches.includes(batchName)) meta.blacklist = s3Workers?.blacklist ?? [];
                 if (prevWhitelistBatches.includes(batchName)) meta.whitelist = s3Workers?.whitelist ?? [];
                 return [batchName, meta] as const;
             })
         );
-        const batchesStatus = new Map<string, any>(prevBatchEntries);
+        const batchesStatus = new Map(prevBatchEntries);
 
         /* 1) Previous-batch BLACKLIST. */
         for (const [batchName, meta] of batchesStatus.entries()) {
@@ -1108,7 +1107,7 @@ export class SkeletonComponent implements OnInit, OnDestroy {
 
         /* Scan each entry for the token input → now direct find by unit_id */
         const unitId = this.worker.getParameter('unit_id');
-        let currentHit = hits.find(h => h.unit_id === unitId);
+        const currentHit = hits.find(hit => hit.unit_id === unitId);
 
         if (!currentHit) {
             /* Defensive guard: assignment became stale or corrupted.
@@ -1124,15 +1123,13 @@ export class SkeletonComponent implements OnInit, OnDestroy {
             return;
         }
 
-        /* If the token input of the current hit matches with the one inserted by the worker the right hit has been found */
-        currentHit = currentHit as Hit;
         this.task.tokenInput = currentHit.token_input;
         this.task.tokenOutput = currentHit.token_output;
         this.task.unitId = currentHit.unit_id;
         this.task.documentsAmount = currentHit.documents.length;
         this.task.hit = currentHit;
         /* The array of documents is initialized */
-        this.task.initializeDocuments(currentHit.documents, (currentHit as any)["documents_params"]);
+        this.task.initializeDocuments(currentHit.documents, currentHit.documents_params);
 
         if (this.task.settings.logger_enable)
             this.actionLogger!.unitId = this.task.unitId;

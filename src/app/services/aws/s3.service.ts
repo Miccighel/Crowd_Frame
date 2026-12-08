@@ -39,8 +39,13 @@ import localRawWorkers from '../../../../data/build/task/workers.json';
 import localRawInstructionsMain from '../../../../data/build/task/instructions_general.json';
 
 /* ---------- Domain models ---------- */
+import type {SearchEngineConfig} from '../../models/search-engine/search-engine-settings';
+import type {DimensionConfig} from '../../models/skeleton/dimension';
+import type {Hit} from '../../models/skeleton/hit';
+import type {QuestionnaireConfig} from '../../models/skeleton/questionnaires/questionnaire';
 import type {TaskSettingsConfig} from '../../models/skeleton/task-settings';
 import {Worker} from '../../models/worker/worker';
+import type {WorkerSettingsConfig} from '../../models/worker/worker-settings';
 
 /* Minimal, stable shape of the config object used across calls */
 export interface S3Config extends AwsAccess {
@@ -223,14 +228,14 @@ export class S3Service {
         return cfg.configuration_local ? localRawTaskSettings : this.download<TaskSettingsConfig>(cfg, file);
     }
 
-    downloadSearchEngineSettings(cfg: S3Config) {
+    downloadSearchEngineSettings(cfg: S3Config): SearchEngineConfig | null | Promise<SearchEngineConfig | null> {
         const file = `${this.getFolder(cfg)}Task/search_engine.json`;
-        return cfg.configuration_local ? localRawSearchEngineSettings : this.download(cfg, file);
+        return cfg.configuration_local ? localRawSearchEngineSettings : this.download<SearchEngineConfig | null>(cfg, file);
     }
 
-    downloadHits(cfg: S3Config) {
+    downloadHits(cfg: S3Config): Hit[] | Promise<Hit[]> {
         const file = `${this.getFolder(cfg)}Task/hits.json`;
-        return cfg.configuration_local ? localRawHits : this.download(cfg, file);
+        return cfg.configuration_local ? localRawHits : this.download<Hit[]>(cfg, file);
     }
 
     downloadGeneralInstructions(cfg: S3Config) {
@@ -243,23 +248,23 @@ export class S3Service {
         return cfg.configuration_local ? localRawInstructionsDimensions : this.download(cfg, file);
     }
 
-    downloadDimensions(cfg: S3Config) {
+    downloadDimensions(cfg: S3Config): DimensionConfig[] | Promise<DimensionConfig[]> {
         const file = `${this.getFolder(cfg)}Task/dimensions.json`;
-        return cfg.configuration_local ? localRawDimensions : this.download(cfg, file);
+        return cfg.configuration_local ? localRawDimensions as DimensionConfig[] : this.download<DimensionConfig[]>(cfg, file);
     }
 
-    downloadQuestionnaires(cfg: S3Config) {
+    downloadQuestionnaires(cfg: S3Config): QuestionnaireConfig[] | Promise<QuestionnaireConfig[]> {
         const file = `${this.getFolder(cfg)}Task/questionnaires.json`;
-        return cfg.configuration_local ? localRawQuestionnaires : this.download(cfg, file);
+        return cfg.configuration_local ? localRawQuestionnaires : this.download<QuestionnaireConfig[]>(cfg, file);
     }
 
-    downloadWorkers(cfg: S3Config, batch: string | null = null): Promise<any> {
+    downloadWorkers(cfg: S3Config, batch: string | null = null): Promise<WorkerSettingsConfig | null> {
         const file = batch
             ? `${batch}Task/workers.json`
             : `${this.getFolder(cfg)}Task/workers.json`;
 
         return batch || !cfg.configuration_local
-            ? this.download(cfg, file)
+            ? this.download<WorkerSettingsConfig | null>(cfg, file)
             : Promise.resolve(localRawWorkers);
     }
 

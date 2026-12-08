@@ -1,23 +1,31 @@
 // questionnaire.ts
 
-import {Question} from './question';
+import {Question, type QuestionConfig} from './question';
 
-export interface QNode {
-    index?: number;
-    indexFull?: string;
-    name?: string;
-    nameFull?: string;
-    text?: string;
-    type?: string;
-    required?: boolean;
-    repeat?: boolean;
-    times?: number;
-    target?: string;
-    dependant?: boolean;
-    needed?: string;
-    answers?: Record<string, string> | string[];
-    position?: any;
-    questions?: QNode[];
+export interface QNode extends QuestionConfig {
+    position?: string | null;
+    questions?: QNode[] | null;
+}
+
+interface QNodeConfig extends QNode {
+    questions?: QNodeConfig[] | null;
+    children?: QNodeConfig[] | null;
+}
+
+interface MappingConfig {
+    label: string;
+    key?: string;
+    value: string;
+    spacing?: boolean | string;
+}
+
+export interface QuestionnaireConfig extends QNodeConfig {
+    type: string;
+    name_pretty?: string | null;
+    description?: string | null;
+    caption?: string | boolean | null;
+    allow_back?: boolean | null;
+    mapping?: MappingConfig[] | null;
 }
 
 export function walkNode(node: QNode, fn: (n: QNode) => void): void {
@@ -59,11 +67,11 @@ export function dropNode(root: QNode, victim: QNode): void {
 export class Mapping {
     index: number;
     label: string;
-    key: string;
+    key?: string;
     value: string;
-    spacing: string;
+    spacing?: boolean | string;
 
-    constructor(index: number, data: any) {
+    constructor(index: number, data: MappingConfig) {
         this.index = index;
         this.label = data.label;
         this.key = data.key;
@@ -78,7 +86,7 @@ export class Questionnaire {
     name_pretty: string | null;
     type: string;
     description?: string | null;
-    caption?: string | null;
+    caption?: string | boolean | null;
     position?: string | null;
     allow_back: boolean;
     mappings: Mapping[] = [];
@@ -89,7 +97,7 @@ export class Questionnaire {
     questionsToRepeat: Question[] = [];
     questionDependencies: Record<string, boolean> = {};
 
-    constructor(index: number, raw: any) {
+    constructor(index: number, raw: QuestionnaireConfig) {
         this.index = index;
         this.name = raw.name ?? null;
         this.name_pretty = raw.name_pretty ?? null;
@@ -99,10 +107,10 @@ export class Questionnaire {
         this.allow_back = raw.allow_back ?? false;
         this.type = raw.type;
 
-        const clone = (o: any): QNode => {
-            const kids = (o.questions ?? o.children) as any[] | undefined;
-            const node: QNode = {...o};
-            delete (node as any).children;
+        const clone = (o: QNodeConfig): QNode => {
+            const kids = o.questions ?? o.children;
+            const node = {...o};
+            delete node.children;
             if (kids?.length) node.questions = kids.map(clone);
             return node;
         };
@@ -130,7 +138,7 @@ export class Questionnaire {
             if (node === this.treeCut) return;
             const rawIdx = node.indexFull;
             if (rawIdx === undefined) return;
-            const q = new Question(this.lastQuestionIndex, node as any);
+            const q = new Question(this.lastQuestionIndex, node);
             q.indexFull = rawIdx;
             q.nameFull = node.nameFull;
             q.dropped = true;
@@ -151,7 +159,7 @@ export class Questionnaire {
         });
 
         // Optional mappings
-        raw.mapping?.forEach((m: any, i: number) => this.mappings.push(new Mapping(i, m)));
+        raw.mapping?.forEach((m, i) => this.mappings.push(new Mapping(i, m)));
     }
 
     /**
@@ -185,7 +193,7 @@ export class Questionnaire {
      * Recursively register all Questions from a (newly cloned) QNode subtree.
      */
     public registerQuestionsFromNode(node: QNode): void {
-        const q = new Question(this.lastQuestionIndex, node as any);
+        const q = new Question(this.lastQuestionIndex, node);
         q.indexFull = node.indexFull;
         q.nameFull = node.nameFull;
         q.dropped = false;

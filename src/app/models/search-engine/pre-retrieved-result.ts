@@ -1,20 +1,30 @@
+export interface PreRetrievedResultConfig {
+    result_uuid?: string | null
+    page_name?: string | null
+    page_snippet?: string | null
+    page_url?: string | null
+    page_title?: string | null
+    page_summary?: string | null
+    query_text?: string | null
+}
+
 export class PreRetrievedResult {
 
     elementID: string
-    resultUUID: string
+    resultUUID?: string | null
 
-    pageName: string
-    pageSnippet: string
-    pageUrl: string
-    pageTitle: string
-    pageSummary: string
+    pageName?: string | null
+    pageSnippet?: string | null
+    pageUrl?: string | null
+    pageTitle?: string | null
+    pageSummary?: string | null
 
-    queryText: string
+    queryText?: string | null
 
     visited = false
     constructor(
         elementID: string,
-        data: Object
+        data: PreRetrievedResultConfig | null
     ) {
         this.elementID = elementID
         this.resultUUID = data ? data["result_uuid"] : null;

@@ -1,13 +1,13 @@
 /* Settings */
 import {TaskSettings} from "./task-settings";
 /* Models */
-import {Hit} from "./hit";
+import type {Hit, HitDocument} from "./hit";
 import {DataRecord} from "./data-record";
 import {BaseInstruction} from "./instructions/base-instruction";
 import {EvaluationInstruction} from "./instructions/evaluation-instruction";
 import {Document} from "../../../../data/build/skeleton/document";
-import {Questionnaire} from "./questionnaires/questionnaire";
-import {Dimension, ScaleInterval, ScaleMagnitude} from "./dimension";
+import {Questionnaire, type QuestionnaireConfig} from "./questionnaires/questionnaire";
+import {Dimension, type DimensionConfig, ScaleInterval, ScaleMagnitude} from "./dimension";
 /* Annotator */
 import {Note} from "./annotators/notes";
 import {NoteStandard} from "./annotators/notes-standard";
@@ -234,18 +234,16 @@ export class Task {
 
     /* #################### CONFIGURATION INITIALIZATION #################### */
 
-    public initializeDocuments(rawDocuments, documentsParams) {
+    public initializeDocuments(rawDocuments: HitDocument[], documentsParams?: Hit['documents_params']) {
         this.documents = new Array<Document>();
         this.showMessageFailGoldCheck = new Array<String>();
 
         /* Parse and store each raw document into the Task.documents array */
         for (let index = 0; index < rawDocuments.length; index++) {
-            let currentDocument = rawDocuments[index];
-            let currentParams = {} as JSON;
-            if (documentsParams != undefined && documentsParams[currentDocument["id"]] != undefined) {
-                currentParams = documentsParams[currentDocument["id"]];
-            }
-            this.documents.push(new Document(index, currentDocument, currentParams));
+            const currentDocument = rawDocuments[index];
+            const currentParams = documentsParams?.[String(currentDocument.id)] ?? {};
+            /* The generated Document constructor still declares its inputs as JSON. */
+            this.documents.push(new Document(index, currentDocument as unknown as JSON, currentParams as unknown as JSON));
             this.showMessageFailGoldCheck.push(null);
         }
 
@@ -394,7 +392,7 @@ export class Task {
         }
     }
 
-    public initializeQuestionnaires(rawQuestionnaires) {
+    public initializeQuestionnaires(rawQuestionnaires: QuestionnaireConfig[]) {
         /* The array of questionnaires is initialized */
         this.questionnaires = new Array<Questionnaire>();
         this.questionnaireAmount = rawQuestionnaires.length;
@@ -421,7 +419,7 @@ export class Task {
         );
     }
 
-    public initializeDimensions(rawDimensions) {
+    public initializeDimensions(rawDimensions: DimensionConfig[]) {
         /* The array of dimensions is initialized */
         this.dimensions = new Array<Dimension>();
         this.dimensionsAmount = rawDimensions.length;

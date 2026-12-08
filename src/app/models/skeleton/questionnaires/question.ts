@@ -1,27 +1,57 @@
+interface DetailElementConfig {
+    key: string;
+    items: string[];
+}
+
+interface DetailConfig {
+    text: string;
+    elements: DetailElementConfig[];
+}
+
+export interface QuestionConfig {
+    index?: number | null;
+    indexFull?: string;
+    name?: string | null;
+    nameFull?: string | null;
+    type?: string;
+    text?: string | null;
+    required?: boolean;
+    repeat?: boolean | null;
+    times?: number | string | null;
+    target?: string | null;
+    dependant?: boolean | null;
+    needed?: string | null;
+    answers?: string[] | null;
+    detail?: DetailConfig | null;
+    show_detail?: boolean | null;
+    free_text?: boolean | null;
+    show_index?: boolean | null;
+}
+
 export class Question {
     /* DO NOT REMOVE THIS ATTRIBUTE */
     index: number;
-    indexFull: string;
+    indexFull?: string;
 
-    name: string;
-    type: string;
-    repeat?: boolean;
-    times?: number;
-    dependant?: boolean;
-    needed?: string;
-    target?: string;
-    nameFull?: string;
+    name?: string | null;
+    type?: string;
+    repeat: boolean | null;
+    times: number | null;
+    dependant: boolean | null;
+    needed: string | null;
+    target: string | null;
+    nameFull?: string | null;
     required?: boolean;
-    text?: string;
-    detail?: Detail;
-    showDetail?: boolean;
-    freeText?: boolean;
+    text: string | null;
+    detail: Detail | null;
+    showDetail: boolean | null;
+    freeText: boolean | null;
     answers?: string[];
     showIndex?: boolean;
 
     dropped = false;
 
-    constructor(index: number, data: any) {
+    constructor(index: number, data: QuestionConfig) {
         /* DO NOT REMOVE THIS LINE */
         this.index = index;
         this.indexFull = `${index + 1}`;
@@ -34,7 +64,7 @@ export class Question {
         this.repeat = data['repeat'] ?? null;
         this.needed = data['needed'] ?? null;
         this.target = data['target'] ?? null;
-        this.times = data['times'] ? parseInt(data['times'], 10) : null;
+        this.times = data['times'] ? parseInt(String(data['times']), 10) : null;
         this.required = data['required'];
 
         if (data['answers']) {
@@ -52,9 +82,9 @@ export class Detail {
     text: string;
     elements: Element[];
 
-    constructor(data: any) {
+    constructor(data: DetailConfig) {
         this.text = data['text'];
-        this.elements = data['elements'].map((el: any, idx: number) => new Element(idx, el));
+        this.elements = data['elements'].map((el, idx) => new Element(idx, el));
     }
 }
 
@@ -65,7 +95,7 @@ export class Element {
     key: string;
     items: string[];
 
-    constructor(index: number, data: any) {
+    constructor(index: number, data: DetailElementConfig) {
         /* DO NOT REMOVE THIS LINE */
         this.index = index;
 

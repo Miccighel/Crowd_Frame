@@ -1,3 +1,5 @@
+import type {HitDocument} from "../skeleton/hit";
+
 export class HitRequest{
 
     id: string;
@@ -25,19 +27,20 @@ export class HitRequest{
     }
 
     addCategory(categoryId: string, worker_assignment: number){
-        this.categories.push(new Category(categoryId, new Array<string>(), worker_assignment))
+        this.categories.push(new Category(categoryId, [], worker_assignment))
     }
 
-    addItems(docs: Array<JSON>, idAttribute: string){
-        for(let i = 0; i < docs.length; i++) {
-            let item_id = docs[i][idAttribute];
-            let item_categories = new Array<ItemCategory>()
-            for(let category of this.categories){
-                if(!category.getLevels().includes(docs[i][`${category.getId()}`]))
-                    category.addLevel(docs[i][`${category.getId()}`])
-                item_categories.push(new ItemCategory(category.getId(), docs[i][`${category.getId()}`]))
+    addItems(docs: HitDocument[], idAttribute: string){
+        for (const document of docs) {
+            const itemId = document[idAttribute] as string;
+            const itemCategories = new Array<ItemCategory>()
+            for (const category of this.categories) {
+                const level = document[category.getId()];
+                if (!category.getLevels().includes(level))
+                    category.addLevel(level)
+                itemCategories.push(new ItemCategory(category.getId(), level))
             }
-            this.items.push(new Item(item_id, item_categories));
+            this.items.push(new Item(itemId, itemCategories));
         }
     }
 
@@ -65,11 +68,11 @@ export class HitRequest{
 
 class Category{
     id: string;
-    levels: Array<string>;
+    levels: Array<unknown>;
 
     worker_assignments: number;
 
-    constructor(id: string, levels: Array<string>, worker_assignments: number){
+    constructor(id: string, levels: Array<unknown>, worker_assignments: number){
         this.id = id;
         this.levels = levels;
         this.worker_assignments = worker_assignments;
@@ -79,11 +82,11 @@ class Category{
         return this.id;
     }
     
-    getLevels(): Array<string>{
+    getLevels(): Array<unknown>{
         return this.levels;
     }
 
-    addLevel(level: string) {
+    addLevel(level: unknown) {
         this.levels.push(level)
     }
 
@@ -147,9 +150,9 @@ class Item{
 class ItemCategory{
     
     id: string;
-    level: string;
+    level: unknown;
 
-    constructor(id: string, level: string){
+    constructor(id: string, level: unknown){
         this.id = id;
         this.level = level;
     }

@@ -6,7 +6,7 @@ import {HitResponse} from '../models/solver/hit-response';
 import {HitRequest} from '../models/solver/hit-request';
 import {HitSolution} from '../models/solver/hit-solution';
 import {HitSolutionStatus} from '../models/solver/hit-solution-status';
-import {Hit} from '../models/skeleton/hit';
+import type {Hit, HitDocument} from '../models/skeleton/hit';
 
 @Injectable({
     providedIn: 'root'
@@ -46,7 +46,7 @@ export class HitsSolverService {
         return this.client.get<JSON>(url)
     }
 
-    validateDocuments(docs: unknown): {documents: JSON[]; idAttribute: string} {
+    validateDocuments(docs: unknown): {documents: HitDocument[]; idAttribute: string} {
         if (!Array.isArray(docs) || docs.length === 0) {
             throw new Error($localize`:@@solverDocumentArrayRequired:The document file must contain a nonempty JSON array.`);
         }
@@ -87,7 +87,7 @@ export class HitsSolverService {
         return {documents: docs, idAttribute: "id"};
     }
 
-    createRequest(docs: Array<JSON>, min_item_rep: number, min_item_quality_level: number, categories: Array<string>, worker_assignment: Record<string, number>, num_workers: number): HitRequest {
+    createRequest(docs: HitDocument[], min_item_rep: number, min_item_quality_level: number, categories: Array<string>, worker_assignment: Record<string, number>, num_workers: number): HitRequest {
         let req = new HitRequest(min_item_rep, min_item_quality_level)
         categories.forEach(category => {
             req.addCategory(category, worker_assignment[category])
@@ -151,7 +151,7 @@ export class HitsSolverService {
         return token;
     }
 
-    createHits(response: HitSolution, docs: Array<JSON>, request: HitRequest): Hit[] {
+    createHits(response: HitSolution, docs: HitDocument[], request: HitRequest): Hit[] {
         const assignments = response?.solution?.Workers;
         if (!Array.isArray(assignments) || assignments.length !== request.workers.length) {
             throw new Error($localize`:@@solverUnexpectedHitCount:The solver returned an unexpected number of HITs.`);
@@ -168,7 +168,7 @@ export class HitsSolverService {
         }
 
         const {documents, idAttribute} = this.validateDocuments(docs);
-        const docsById = new Map<string, JSON>(documents.map(doc => [doc[idAttribute], doc]));
+        const docsById = new Map(documents.map(doc => [doc[idAttribute] as string, doc]));
 
         const hitSize = request.categories[0].levels.length * request.categories[0].worker_assignments;
         const repetitions = new Map<string, number>();
@@ -191,7 +191,7 @@ export class HitsSolverService {
             });
 
             for (const category of request.categories) {
-                const counts = new Map<string, number>();
+                const counts = new Map<unknown, number>();
                 for (const document of documents) {
                     const value = document[category.id];
                     counts.set(value, (counts.get(value) ?? 0) + 1);

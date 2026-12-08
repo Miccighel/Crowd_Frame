@@ -5,7 +5,7 @@ export interface CategoricalDimensionModel {
 
 export interface CategoricalInfo {
     label: string;
-    description?: string;
+    description?: string | false | null;
     value: string;
 }
 export interface MagnitudeDimensionInfo {

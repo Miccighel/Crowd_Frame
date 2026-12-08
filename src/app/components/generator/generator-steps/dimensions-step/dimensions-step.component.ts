@@ -177,7 +177,8 @@ export class DimensionsStepComponent implements OnInit {
             url = this._formBuilder.group(urlConfig);
         }
 
-        const setScale = !!dimension?.scale;
+        const configuredScale = dimension?.scale;
+        const setScale = !!configuredScale;
         let scale = this._formBuilder.group({
             type: "",
             setMultipleSelection: false,
@@ -193,21 +194,25 @@ export class DimensionsStepComponent implements OnInit {
             step: "",
             mapping: this._formBuilder.array([]),
         });
-        if (dimension?.scale) {
+        if (configuredScale) {
+            const multipleSelection = configuredScale.type === "categorical" && configuredScale.multipleSelection;
+            const min = "min" in configuredScale ? configuredScale.min : undefined;
+            const max = "max" in configuredScale ? configuredScale.max : undefined;
+            const step = "step" in configuredScale ? configuredScale.step : undefined;
             const scaleConfig: any = {
-                type: [dimension.scale.type, [Validators.required]],
-                setMultipleSelection: !!dimension.scale["multiple_selection"],
-                multiple_selection: dimension.scale["multiple_selection"] ?? false,
-                setInstructions: !!dimension.scale["instructions"],
-                min: dimension.scale["min"] != null ? [dimension.scale["min"], [Validators.required]] : "",
-                max: dimension.scale["max"] != null ? [dimension.scale["max"], [Validators.required]] : "",
-                step: dimension.scale["step"] != null ? [dimension.scale["step"], [Validators.required]] : "",
+                type: [configuredScale.type, [Validators.required]],
+                setMultipleSelection: multipleSelection,
+                multiple_selection: multipleSelection,
+                setInstructions: !!configuredScale.instructions,
+                min: min != null ? [min, [Validators.required]] : "",
+                max: max != null ? [max, [Validators.required]] : "",
+                step: step != null ? [step, [Validators.required]] : "",
                 mapping: this._formBuilder.array([]),
             };
             scaleConfig["instructions"] = this._formBuilder.group({
-                caption: dimension.scale.instructions?.["caption"] ?? "",
-                label: dimension.scale.instructions?.["label"] ?? "",
-                text: dimension.scale.instructions?.["text"] ?? "",
+                caption: configuredScale.instructions?.caption ?? "",
+                label: configuredScale.instructions?.label ?? "",
+                text: configuredScale.instructions?.text ?? "",
             });
             scale = this._formBuilder.group(scaleConfig);
         }
@@ -248,11 +253,9 @@ export class DimensionsStepComponent implements OnInit {
         );
 
         if (dimension) {
-            if (dimension.scale?.type === "categorical") {
-                if (dimension.scale["mapping"]) {
-                    for (const mapping of dimension.scale["mapping"]) {
-                        this.addDimensionMapping(dimensionIndex!, mapping);
-                    }
+            if (configuredScale?.type === "categorical") {
+                for (const mapping of configuredScale.mapping) {
+                    this.addDimensionMapping(dimensionIndex!, mapping);
                 }
                 if (this.dimensionMapping(dimensionIndex!).length === 0) {
                     this.addDimensionMapping(dimensionIndex!);
@@ -474,6 +477,7 @@ export class DimensionsStepComponent implements OnInit {
                 label: mapping?.label ?? "",
                 description: mapping?.description ?? "",
                 value: [mapping?.value ?? "", [Validators.required]],
+                ...(mapping?.separator ? {separator: true} : {}),
             })
         );
     }

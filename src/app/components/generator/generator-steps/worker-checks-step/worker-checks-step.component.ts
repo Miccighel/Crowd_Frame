@@ -23,10 +23,19 @@ import {ConfigService} from '../../../../services/config.service';
 import {S3Service} from '../../../../services/aws/s3.service';
 
 /* Models */
-import {WorkerSettings} from '../../../../models/worker/worker-settings';
+import {WorkerSettings, type WorkerSettingsConfig} from '../../../../models/worker/worker-settings';
 
 /* Single-select batch mode */
 type BatchMode = 'none' | 'blacklist' | 'whitelist';
+
+interface WorkerChecksFormValue extends WorkerSettingsConfig {
+    batches?: {
+        name: string;
+        mode?: BatchMode | null;
+        blacklist?: boolean;
+        whitelist?: boolean;
+    }[];
+}
 
 @Component({
     selector: 'app-worker-checks',
@@ -242,7 +251,7 @@ export class WorkerChecksStepComponent implements OnInit, OnChanges {
     /* ---------------- JSON serialization ---------------- */
 
     private serializeConfiguration() {
-        const configurationRaw = JSON.parse(JSON.stringify(this.formStep.value));
+        const configurationRaw: WorkerChecksFormValue = JSON.parse(JSON.stringify(this.formStep.value));
 
         const blacklistClean = Array.from(this.blacklistedWorkerId.values()).filter(id => this.isValidId(id)).sort();
         const whitelistClean = Array.from(this.whitelistedWorkerId.values()).filter(id => this.isValidId(id)).sort();
@@ -254,7 +263,7 @@ export class WorkerChecksStepComponent implements OnInit, OnChanges {
         const whitelist_batches: string[] = [];
 
         for (const batch of configurationRaw.batches ?? []) {
-            const mode: BatchMode = (batch.mode as BatchMode) ?? 'none';
+            const mode = batch.mode ?? 'none';
             const isBlacklist = mode === 'blacklist' || (!!batch.blacklist && !batch.whitelist);
             const isWhitelist = mode === 'whitelist' || (!!batch.whitelist && !batch.blacklist);
             if (isBlacklist) blacklist_batches.push(batch.name);

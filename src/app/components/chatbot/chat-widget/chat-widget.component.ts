@@ -2053,7 +2053,8 @@ export class ChatWidgetComponent implements OnInit {
         this.readOnly = true;
 
         const selectedDimension = dimensions[index];
-        let scaleType = selectedDimension.scale?.type;
+        const configuredScaleType = selectedDimension.scale?.type;
+        let scaleType: typeof configuredScaleType | "url" | "textual" = configuredScaleType;
 
         if (selectedDimension.url && scaleType) {
             this.hasDoubleInput = true;
@@ -2153,7 +2154,7 @@ export class ChatWidgetComponent implements OnInit {
         const dimensionInfos = this.exampleStatement.dimensionInfo;
         this.buttonOptions = (
             dimensionInfos.scale as ScaleCategorical
-        ).mapping.map((el: CategoricalInfo) => ({
+        ).mapping.map(el => ({
             label: el.label,
             value: el.value,
         }));
@@ -2168,7 +2169,7 @@ export class ChatWidgetComponent implements OnInit {
 
         this.categoricalInfo = (
             dimension.scale as ScaleCategorical
-        ).mapping.map(({label, description, value}: CategoricalInfo) => ({
+        ).mapping.map(({label, description, value}) => ({
             label,
             description,
             value,
