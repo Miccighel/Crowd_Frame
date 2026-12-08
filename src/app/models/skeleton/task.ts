@@ -260,8 +260,8 @@ export class Task {
             this.searchEngineQueries[index] = {};
             this.searchEngineQueries[index]["data"] = [];
             this.searchEngineQueries[index]["amount"] = 0;
-            if (this.mostRecentDataRecordsForDocuments[index]) {
-                const existing = this.mostRecentDataRecordsForDocuments[index].loadSearchEngineQueries();
+            const existing = this.mostRecentDataRecordsForDocuments[index]?.loadSearchEngineQueries();
+            if (existing) {
                 this.searchEngineQueries[index]["data"] = existing.data;
                 this.searchEngineQueries[index]["amount"] = existing.amount;
                 this.currentQuery = existing.amount - 1;
@@ -275,8 +275,8 @@ export class Task {
             this.searchEngineRetrievedResponses[index]["data"] = [];
             this.searchEngineRetrievedResponses[index]["amount"] = 0;
             this.searchEngineRetrievedResponses[index]["groups"] = 0;
-            if (this.mostRecentDataRecordsForDocuments[index]) {
-                const existing = this.mostRecentDataRecordsForDocuments[index].loadSearchEngineRetrievedResponses();
+            const existing = this.mostRecentDataRecordsForDocuments[index]?.loadSearchEngineRetrievedResponses();
+            if (existing) {
                 this.searchEngineRetrievedResponses[index]["data"] = existing.data;
                 this.searchEngineRetrievedResponses[index]["amount"] = existing.amount;
                 this.searchEngineRetrievedResponses[index]["groups"] = existing.data?.length ?? 0;
@@ -289,8 +289,8 @@ export class Task {
             this.searchEngineSelectedResponses[index] = {};
             this.searchEngineSelectedResponses[index]["data"] = [];
             this.searchEngineSelectedResponses[index]["amount"] = 0;
-            if (this.mostRecentDataRecordsForDocuments[index]) {
-                const existing = this.mostRecentDataRecordsForDocuments[index].loadSearchEngineSelectedResponses();
+            const existing = this.mostRecentDataRecordsForDocuments[index]?.loadSearchEngineSelectedResponses();
+            if (existing) {
                 this.searchEngineSelectedResponses[index]["data"] = existing.data;
                 this.searchEngineSelectedResponses[index]["amount"] = existing.amount;
             }
@@ -434,12 +434,10 @@ export class Task {
             this.dimensionsSelectedValues[index] = {};
             this.dimensionsSelectedValues[index]["data"] = [];
             this.dimensionsSelectedValues[index]["amount"] = 0;
-            if (this.mostRecentDataRecordsForDocuments) {
-                if (this.mostRecentDataRecordsForDocuments[index]) {
-                    const existing = this.mostRecentDataRecordsForDocuments[index].loadDimensionsSelected();
-                    this.dimensionsSelectedValues[index]["data"] = existing.data;
-                    this.dimensionsSelectedValues[index]["amount"] = existing.amount;
-                }
+            const existing = this.mostRecentDataRecordsForDocuments?.[index]?.loadDimensionsSelected();
+            if (existing) {
+                this.dimensionsSelectedValues[index]["data"] = existing.data;
+                this.dimensionsSelectedValues[index]["amount"] = existing.amount;
             }
         }
 

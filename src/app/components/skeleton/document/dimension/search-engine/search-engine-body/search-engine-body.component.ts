@@ -217,7 +217,7 @@ export class SearchEngineBodyComponent implements OnInit, AfterViewInit {
     /** Safely get the most recent query record for this doc/dimension (or null). */
     private getLastQueryRecordForDocDim(): SavedSearchQuery | null {
         try {
-            const all = this.previousDataRecord?.loadSearchEngineQueries?.().data ?? [];
+            const all = this.previousDataRecord?.loadSearchEngineQueries()?.data ?? [];
             if (!Array.isArray(all) || all.length === 0) return null;
             let last: SavedSearchQuery | null = null;
             for (const q of all) {
@@ -664,7 +664,7 @@ export class SearchEngineBodyComponent implements OnInit, AfterViewInit {
 
             const prevRetrievedAll =
                 this.previousDataRecord
-                    .loadSearchEngineRetrievedResponses().data ?? [];
+                    .loadSearchEngineRetrievedResponses()?.data ?? [];
             if (prevRetrievedAll.length > 0) {
                 /* prefer matching query index if available, else fallback to last by timestamp for doc+dim */
                 let retrievedForThis = prevRetrievedAll.filter(
@@ -713,7 +713,7 @@ export class SearchEngineBodyComponent implements OnInit, AfterViewInit {
 
             const prevSelected =
                 this.previousDataRecord
-                    .loadSearchEngineSelectedResponses().data ?? [];
+                    .loadSearchEngineSelectedResponses()?.data ?? [];
             if (prevSelected.length > 0) {
                 prevSelected.sort(
                     (a, b) => (a.timestamp ?? 0) - (b.timestamp ?? 0)

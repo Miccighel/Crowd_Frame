@@ -143,7 +143,7 @@ export class DimensionComponent implements OnInit, OnChanges {
      */
     public initializeControls(controlSuffix: string) {
         const controlsConfig: any = {};
-        const previousAnswers = this.mostRecentDataRecord ? this.mostRecentDataRecord.loadAnswers() : {};
+        const previousAnswers = this.mostRecentDataRecord?.loadAnswers() ?? {};
 
         for (let index_dimension = 0; index_dimension < this.task.dimensions.length; index_dimension++) {
             const dimension: Dimension = this.task.dimensions[index_dimension];

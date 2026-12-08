@@ -75,6 +75,18 @@ export interface SavedDataRecord<Payload = DataRecordPayload> {
     data: Payload;
 }
 
+function isStoredAddress(value: string): boolean {
+    if (['', 'unknown', 'undefined', 'null'].includes(value)) return true;
+    const ipv6 = value.includes(':') && /^[\da-f:.]+$/i.test(value);
+    if (!ipv6 && !/^(\d{1,3}\.){3}\d{1,3}$/.test(value)) return false;
+    try {
+        const address = new URL(`http://${ipv6 ? `[${value}]` : value}/`);
+        return ipv6 || address.hostname === value;
+    } catch {
+        return false;
+    }
+}
+
 export class DataRecord {
 
     identifier: string;
@@ -102,12 +114,24 @@ export class DataRecord {
         this.element = rawRecord.element;
         this.data = rawRecord.data;
         this.position = this.data?.info?.position;
-        this.unitId = rawRecord.unit_id;
-        if (this.unitId == null) {
-            for (const part of this.sequence.split('-')) {
-                if (part.includes('unit')) this.unitId = part;
+        this.unitId = rawRecord.unit_id ?? this.unitFromSequence() ?? rawRecord.unit_id;
+    }
+
+    private unitFromSequence(): string | undefined {
+        const prefix = this.identifier + '-';
+        if (this.sequence.startsWith(prefix)) {
+            const scope = this.sequence.slice(prefix.length).match(/^(.+)-\d+-\d+$/)?.[1];
+            if (scope) {
+                /* Stored sequences can include an address before the unit. */
+                const separator = scope.indexOf('-');
+                if (separator >= 0 && isStoredAddress(scope.slice(0, separator))) {
+                    return scope.slice(separator + 1);
+                }
+                return scope;
             }
         }
+        /* Keep the fallback for records that predate the current sequence format. */
+        return this.sequence.split('-').reverse().find(part => part.includes('unit'));
     }
 
     public loadSearchEngineQueries(): SavedSeries<SavedSearchQuery> | undefined {
@@ -126,28 +150,28 @@ export class DataRecord {
         return this.data.dimensions_selected;
     }
 
-    public loadTimestampsStart(): (number | null)[] | undefined {
-        return this.data.timestamps_start;
+    public loadTimestampsStart(): (number | null)[] {
+        return this.data.timestamps_start ?? [];
     }
 
-    public loadTimestampsEnd(): (number | null)[] | undefined {
-        return this.data.timestamps_end;
+    public loadTimestampsEnd(): (number | null)[] {
+        return this.data.timestamps_end ?? [];
     }
 
     public loadTimestampsElapsed(): number | undefined {
         return this.data.timestamps_elapsed;
     }
 
-    public loadAnswers(): Record<string, unknown> | undefined {
-        return this.data.answers;
+    public loadAnswers(): Record<string, unknown> {
+        return this.data.answers ?? {};
     }
 
     public loadAccesses(): number | undefined {
         return this.data.accesses;
     }
 
-    public loadNotes(): Note[] | undefined {
-        return this.data.notes;
+    public loadNotes(): Note[] {
+        return this.data.notes ?? [];
     }
 
     private countdownValue<T>(value: CountdownValue<T> | undefined): T | null | undefined {
