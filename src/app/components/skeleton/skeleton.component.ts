@@ -305,12 +305,14 @@ export class SkeletonComponent implements OnInit, OnDestroy {
     private fetchExternalData() {
         return this.client?.get("https://1.0.0.1/cdn-cgi/trace", {responseType: "text"})?.pipe(
             tap(cloudflareData => this.worker.updateProperties("cloudflare", cloudflareData)),
-            catchError(() => this.client?.get("https://api64.ipify.org?format=json")),
-            catchError(() => of(null)),
-            tap(ipifyData => {
-                if (ipifyData) {
-                    this.worker.updateProperties("ipify", ipifyData);
-                } else {
+            catchError(() => this.client.get<Record<string, unknown>>("https://api64.ipify.org?format=json").pipe(
+                catchError(() => of(null)),
+                tap(ipifyData => {
+                    if (ipifyData) this.worker.updateProperties("ipify", ipifyData);
+                })
+            )),
+            tap(data => {
+                if (!data) {
                     this.worker.setParameter("status_code", StatusCodes.IP_INFORMATION_MISSING);
                     /* Do not unlock here; allow the normal init flow to decide. */
                 }
