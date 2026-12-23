@@ -28,24 +28,36 @@
                                     <div class="qs-validation">
                                         <mat-icon aria-hidden="true">error_outline</mat-icon>
 
-                                        @if (e['duplicateNames']) {
-                                            <span i18n>Duplicate names: {{ e['duplicateNames'].join(', ') }}</span>
-                                        }
-                                        @if (e['insufficientAnswers']) {
-                                            <span i18n>MCQ/List need ≥2 answers: {{ e['insufficientAnswers'].join(', ') }}</span>
-                                        }
-                                        @if (e['emptySections']) {
-                                            <span i18n>Empty sections: {{ e['emptySections'].join(', ') }}</span>
-                                        }
-                                        @if (e['invalidRepeaters']) {
-                                            <span i18n>Enter at least one repetition for: {{ e['invalidRepeaters'].join(', ') }}</span>
-                                        }
-                                        @if (e['invalidDependencies']) {
-                                            <span i18n>Dependencies: {{ e['invalidDependencies'].length }} issue(s)</span>
-                                        }
-                                        @if (e['likertMapping'] || e['likertMappingUnique']) {
-                                            <span i18n>Likert mapping needs unique labels/values (≥2)</span>
-                                        }
+                                        <div>
+                                            @if (e['emptyQuestionnaire']) {
+                                                <span i18n="@@emptyQuestionnaire">Add at least one question.</span>
+                                            }
+                                            @if (e['duplicateNames']) {
+                                                <span i18n>Duplicate names: {{ e['duplicateNames'].join(', ') }}</span>
+                                            }
+                                            @if (e['insufficientAnswers']) {
+                                                <span i18n>Add at least two options to {{ e['insufficientAnswers'].join(', ') }}</span>
+                                            }
+                                            @if (e['emptySections']) {
+                                                <span i18n>Empty sections: {{ e['emptySections'].join(', ') }}</span>
+                                            }
+                                            @if (e['invalidRepeaters']) {
+                                                <span i18n>Enter at least one repetition for: {{ e['invalidRepeaters'].join(', ') }}</span>
+                                            }
+                                            @if (e['invalidTemplates']) {
+                                                <span i18n="@@questionnaireRepeatTemplate">Add one subquestion to {{ e['invalidTemplates'].join(', ') }} and select its parent under “Question to check”.</span>
+                                            }
+                                            @if (e['likertMapping'] || e['likertMappingUnique']) {
+                                                <span i18n>Likert mapping needs unique labels/values (≥2)</span>
+                                            }
+                                            @if (e['invalidDependencies']) {
+                                                <ul>
+                                                    @for (message of e['invalidDependencies']; track $index) {
+                                                        <li>{{ message }}</li>
+                                                    }
+                                                </ul>
+                                            }
+                                        </div>
                                     </div>
                                 }
 
@@ -93,11 +105,32 @@
                                         </mat-form-field>
                                     </div>
 
-                                    <!-- Description (full width, optional) -->
+                                    <!-- Name and title -->
+                                    <div>
+                                        <mat-form-field appearance="fill">
+                                            <mat-label><span i18n>Internal name</span></mat-label>
+                                            <input matInput type="text" formControlName="name"/>
+                                        </mat-form-field>
+                                    </div>
+                                    <div>
+                                        <mat-form-field appearance="fill">
+                                            <mat-label><span i18n>Title</span></mat-label>
+                                            <input matInput type="text" formControlName="name_pretty"/>
+                                        </mat-form-field>
+                                    </div>
+
+                                    <!-- Description and caption -->
                                     <div class="full-span">
                                         <mat-form-field appearance="fill">
                                             <mat-label><span i18n>Description</span></mat-label>
                                             <textarea matInput formControlName="description"></textarea>
+                                        </mat-form-field>
+                                    </div>
+
+                                    <div class="full-span">
+                                        <mat-form-field appearance="fill">
+                                            <mat-label><span i18n>Caption</span></mat-label>
+                                            <textarea matInput formControlName="caption"></textarea>
                                         </mat-form-field>
                                     </div>
 
@@ -110,8 +143,14 @@
                                 </div>
 
                                 <!-- Questions (recursive editor) -->
-                                @if (questionnairesArray().at(questionnaireIndex).get('type')?.value !== '') {
+                                @let questionnaireType = questionnaireGroup.get('type')?.value;
+                                @if (questionnaireType !== '') {
                                     <div class="qs-section" formArrayName="questions">
+                                        @if (questionnaireType === 'crt') {
+                                            <p i18n>Each question requires a numeric answer.</p>
+                                        } @else if (questionnaireType === 'likert') {
+                                            <p i18n>All questions use the same scale. Participants must choose one option per question.</p>
+                                        }
                                         <button
                                             mat-flat-button
                                             color="primary"
@@ -123,6 +162,7 @@
                                         @for (questionGroup of questionArrayAt(questionnaireIndex).controls; track questionGroup; let questionIndex = $index) {
                                             <app-question-item
                                                 [questionGroup]="$any(questionGroup)"
+                                                [questionnaireType]="questionnaireType"
                                                 [parentQuestionsArray]="questionArrayAt(questionnaireIndex)"
                                                 [parentIndex]="questionIndex"
                                                 [rootQuestionsArray]="questionArrayAt(questionnaireIndex)"
@@ -134,7 +174,7 @@
                                 }
 
                                 <!-- Mapping (Likert only) -->
-                                @if (questionnairesArray().at(questionnaireIndex).get('type')?.value === 'likert') {
+                                @if (questionnaireType === 'likert') {
                                     <div class="qs-section" formArrayName="mapping">
                                         <button
                                             mat-flat-button
@@ -145,45 +185,37 @@
                                         </button>
 
                                         @for (mappingGroup of mappingArrayAt(questionnaireIndex).controls; track mappingGroup; let mappingIndex = $index) {
-                                            <div [formGroupName]="mappingIndex">
-                                                <table class="width-100">
-                                                    <tr>
-                                                        <td class="p-0 pr-16px">
-                                                            <mat-form-field appearance="fill" class="width-100">
-                                                                <mat-label><span i18n>Label</span></mat-label>
-                                                                <input matInput type="text" formControlName="label"/>
-                                                                <mat-error>
-                                                                    @if (mappingArrayAt(questionnaireIndex).at(mappingIndex).get('label')?.errors?.['required']
-                                                                    && mappingArrayAt(questionnaireIndex).at(mappingIndex).get('label')?.touched) {
-                                                                        <span i18n>Label is required.</span>
-                                                                    }
-                                                                </mat-error>
-                                                            </mat-form-field>
-                                                        </td>
-                                                        <td class="p-0 pr-16px">
-                                                            <mat-form-field appearance="fill" class="width-100">
-                                                                <mat-label><span i18n>Value</span></mat-label>
-                                                                <input matInput type="text" formControlName="value"/>
-                                                                <mat-error>
-                                                                    @if (mappingArrayAt(questionnaireIndex).at(mappingIndex).get('value')?.errors?.['required']
-                                                                    && mappingArrayAt(questionnaireIndex).at(mappingIndex).get('value')?.touched) {
-                                                                        <span i18n>Value is required.</span>
-                                                                    }
-                                                                </mat-error>
-                                                            </mat-form-field>
-                                                        </td>
-                                                        <td class="p-0 center">
-                                                            <button
-                                                                mat-flat-button
-                                                                color="primary"
-                                                                class="mb-16px"
-                                                                [disabled]="mappingIndex === 0 && mappingArrayAt(questionnaireIndex).length == 1"
-                                                                (click)="removeMapping(questionnaireIndex, mappingIndex)">
-                                                                <span i18n>Remove Mapping</span>
-                                                            </button>
-                                                        </td>
-                                                    </tr>
-                                                </table>
+                                            <div class="qs-mapping" [formGroupName]="mappingIndex">
+                                                <mat-form-field appearance="fill">
+                                                    <mat-label><span i18n>Label</span></mat-label>
+                                                    <input matInput type="text" formControlName="label"/>
+                                                    <mat-error>
+                                                        @if (mappingGroup.get('label')?.hasError('required') && mappingGroup.get('label')?.touched) {
+                                                            <span i18n>Label is required.</span>
+                                                        }
+                                                    </mat-error>
+                                                </mat-form-field>
+                                                <mat-form-field appearance="fill">
+                                                    <mat-label><span i18n>Value</span></mat-label>
+                                                    <input matInput type="text" formControlName="value"/>
+                                                    <mat-error>
+                                                        @if (mappingGroup.get('value')?.hasError('required') && mappingGroup.get('value')?.touched) {
+                                                            <span i18n>Value is required.</span>
+                                                        }
+                                                    </mat-error>
+                                                </mat-form-field>
+                                                <mat-form-field appearance="fill">
+                                                    <mat-label><span i18n>Key</span></mat-label>
+                                                    <input matInput type="text" formControlName="key"/>
+                                                </mat-form-field>
+                                                <mat-slide-toggle color="primary" formControlName="spacing">
+                                                    <span i18n>Extra spacing</span>
+                                                </mat-slide-toggle>
+                                                <button mat-flat-button color="primary"
+                                                        [disabled]="mappingArrayAt(questionnaireIndex).length === 1"
+                                                        (click)="removeMapping(questionnaireIndex, mappingIndex)">
+                                                    <span i18n>Remove Mapping</span>
+                                                </button>
                                             </div>
                                         }
                                     </div>

@@ -20,7 +20,7 @@ export interface QuestionConfig {
     times?: number | string | null;
     target?: string | null;
     dependant?: boolean | null;
-    needed?: string | null;
+    needed?: string | number | null;
     answers?: string[] | null;
     detail?: DetailConfig | null;
     show_detail?: boolean | null;
@@ -38,7 +38,7 @@ export class Question {
     repeat: boolean | null;
     times: number | null;
     dependant: boolean | null;
-    needed: string | null;
+    needed: string | number | null;
     target: string | null;
     nameFull?: string | null;
     required?: boolean;

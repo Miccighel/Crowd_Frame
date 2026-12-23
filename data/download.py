@@ -2204,6 +2204,37 @@ console.rule(f"{step_index} - Building [cyan on white]workers_questionnaire[/cya
 step_index = step_index + 1
 
 
+def saved_elapsed_seconds(serialization):
+    try:
+        elapsed = float(serialization.get('timestamps_elapsed'))
+    except (TypeError, ValueError, OverflowError):
+        elapsed = np.nan
+    if np.isfinite(elapsed):
+        return round(elapsed, 2)
+
+    # Rebuild the total from completed visits when older records omit it.
+    durations = []
+    starts = serialization.get('timestamps_start') or []
+    ends = serialization.get('timestamps_end') or []
+    for start, end in zip(starts, ends):
+        try:
+            duration = float(end) - float(start)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if np.isfinite(duration) and duration >= 0:
+            durations.append(duration)
+    return round(sum(durations), 2) if durations else np.nan
+
+
+def questionnaire_record_order(record):
+    sequence = record['serialization']['info'].get('sequence')
+    try:
+        sequence = int(sequence)
+    except (TypeError, ValueError, OverflowError):
+        sequence = 0
+    return sequence, find_date_string(record['time_submit']) or ''
+
+
 def load_quest_col_names(questionnaires):
     columns = []
 
@@ -2254,75 +2285,129 @@ def load_quest_col_names(questionnaires):
     return columns
 
 
-def parse_answers(row, questionnaire, question, answers):
-    answer_value = None
-    answer_free_text = None
-    question_name_full = None
+def read_questionnaire_export_config(batch_name, filename):
+    path = task_config_dir / batch_name / filename
+    try:
+        return read_json(path)
+    except (OSError, ValueError) as error:
+        console.print(f"Could not read {path}: {error}", style="yellow", markup=False)
+        return {}
 
-    for control_name, answer_current in answers.items():
-        if '_answer' in control_name:
-            question_name_parsed = control_name.replace("_answer", "")
-            if question_name_parsed == question["nameFull"] or question_name_parsed in question['nameFull']:
-                if type(answer_current) == dict:
-                    selected_options = ""
-                    for option, selected in answer_current.items():
-                        if selected:
-                            selected_options = f"{selected_options}{option};"
-                    if len(selected_options) > 0:
-                        selected_options = selected_options[:-1]
-                    answer_value = selected_options
-                elif type(answer_current) == str:
-                    answer_value = answer_current
-                else:
-                    answer_value = answer_current
-        if '_free_text' in control_name:
-            question_name_parsed = control_name.replace("_free_text", "")
-            if question_name_parsed == question["nameFull"]:
-                answer_free_text = answer_current
 
+def load_batch_questionnaires(batch_name):
+    questionnaires = read_questionnaire_export_config(batch_name, filename_questionnaires_config)
+    if not isinstance(questionnaires, list):
+        return {}
+
+    # The file stores questionnaire positions and Likert scales in generator format.
+    return {
+        index: {
+            **questionnaire,
+            'index': index,
+            'position': questionnaire.get('position') or 'start',
+            'allow_back': questionnaire.get('allow_back') or False,
+            'questions': questionnaire.get('questions') or questionnaire.get('children') or [],
+            'mappings': [
+                {**mapping, 'index': mapping_index}
+                for mapping_index, mapping in enumerate(questionnaire.get('mapping') or [])
+            ],
+        }
+        for index, questionnaire in enumerate(questionnaires)
+        if isinstance(questionnaire, dict) and questionnaire.get('type')
+    }
+
+
+def add_questionnaire_columns(dataframe, questionnaires):
+    for column in load_quest_col_names(questionnaires):
+        if column not in dataframe:
+            # Keep integer answers and codes intact when some questions are unanswered.
+            if column in ('question_answer_value', 'question_answer_mapping_value'):
+                dataframe[column] = pd.Series(index=dataframe.index, dtype=object)
+            else:
+                dataframe[column] = np.nan
+
+
+def questionnaire_option_label(options, value):
+    if isinstance(value, bool) or (isinstance(value, float) and not value.is_integer()):
+        return ''
+    try:
+        index = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return ''
+    return options[index] if 0 <= index < len(options) else ''
+
+
+def parse_answers(row, questionnaire, question, answers, conversational=False):
+    question_name = question.get('nameFull') or question['name']
+    answer_key = f"{question_name}_answer"
+    # Older standard questionnaires stored the option index under the question name.
+    legacy_choice = (
+        questionnaire['type'] == 'standard' and question.get('type') is None
+        and bool(question.get('name')) and isinstance(question.get('answers'), list)
+        and len(question['answers']) > 0
+    )
+    if legacy_choice and answer_key not in answers:
+        answer_key = question['name']
+    if conversational and answer_key not in answers:
+        # The chat saves answers under the question's short name.
+        answer_key = f"{question.get('name') or question_name}_answer"
+
+    # Older CRT forms saved the number under the question name.
+    if questionnaire['type'] == 'crt' and answer_key not in answers and question.get('name'):
+        answer_key = question['name']
+
+    free_text_key = f"{question_name}_free_text"
+    # Visible unanswered controls still have a key in the saved form.
+    if answer_key not in answers and free_text_key not in answers:
+        return None
+
+    answer_value = answers.get(answer_key)
+    selection_map = isinstance(answer_value, dict)
+    if selection_map:
+        answer_value = ';'.join(option for option, selected in answer_value.items() if selected)
+    answer_free_text = answers.get(free_text_key)
+
+    options = [str(label) if label is not None else '' for label in (question.get('answers') or [])]
     for attribute, value in question.items():
         if attribute == 'answers':
-            values = []
-            labels = []
-            for index, answer in enumerate(value):
-                values.append(str(index))
-                labels.append(answer)
-            row['question_answers_values'] = ':::'.join(values)
-            row['question_answers_labels'] = ':::'.join(labels)
+            row['question_answers_values'] = ':::'.join(str(index) for index in range(len(options)))
+            row['question_answers_labels'] = ':::'.join(options)
         if type(value) is not list:
             row[f"question_attribute_{attribute}"] = value
 
     row[f"question_answer_value"] = answer_value
     row[f"question_answer_free_text"] = answer_free_text
+    row["question_answer_text"] = None
 
     if questionnaire['type'] == 'standard':
-        if question['type'] == 'mcq':
-            if answer_value is not None:
-                try:
-                    row[f"question_answer_text"] = question['answers'][int(answer_value)]
-                except ValueError:
-                    row[f"question_answer_text"] = ''
-        if question['type'] == 'list':
-            if answer_value is not None:
-                selected_options = answer_value.split(";")
-                selected_options_text = ""
-                for option in selected_options:
-                    try:
-                        option_text = question['answers'][int(option)]
-                        selected_options_text = f"{selected_options_text}{option_text};"
-                    except ValueError:
-                        selected_options_text = ''
-                if len(selected_options_text) > 0:
-                    selected_options_text = selected_options_text[:-1]
-                    row[f"question_answer_text"] = selected_options_text
+        question_type = question.get('type')
+        # A previous chat answer or a dropdown can contain a label that looks like an index.
+        saves_label = not selection_map and (conversational or question_type == 'dropdown')
+        if saves_label and isinstance(answer_value, str) and answer_value in options:
+            row["question_answer_text"] = answer_value
+            return row
+        if (question_type == 'mcq' or legacy_choice) and answer_value is not None:
+            row["question_answer_text"] = questionnaire_option_label(options, answer_value)
+        if question_type == 'list' and answer_value is not None:
+            # Keep each label aligned with its saved index, even if an option is missing.
+            selected = answer_value.split(';') if isinstance(answer_value, str) else [answer_value]
+            labels = [questionnaire_option_label(options, option) for option in selected]
+            row["question_answer_text"] = ';'.join(labels) if any(labels) else ''
 
-    elif questionnaire['type'] == 'likert':
-        for questionnaire_mapping in questionnaire['mappings']:
-            if questionnaire_mapping['value'] == answer_value:
-                row[f"question_answer_mapping_index"] = questionnaire_mapping['index']
-                row[f"question_answer_mapping_key"] = questionnaire_mapping['key'] if "key" in questionnaire_mapping else None
-                row[f"question_answer_mapping_label"] = questionnaire_mapping['label']
-                row[f"question_answer_mapping_value"] = int(questionnaire_mapping['value'])
+    elif questionnaire['type'] == 'likert' and answer_value not in (None, ''):
+        mappings = questionnaire.get('mappings') or []
+        mapping = next((item for item in mappings if item.get('value') == answer_value), None)
+        if mapping is None and isinstance(answer_value, str):
+            # Older radio buttons saved numeric scores as strings.
+            mapping = next((
+                item for item in mappings
+                if type(item.get('value')) in (int, float) and str(item['value']) == answer_value
+            ), None)
+        if mapping is not None:
+            row["question_answer_mapping_index"] = mapping['index']
+            row["question_answer_mapping_key"] = mapping.get('key')
+            row["question_answer_mapping_label"] = mapping['label']
+            row["question_answer_mapping_value"] = mapping['value']
 
     return row
 
@@ -2330,7 +2415,10 @@ def parse_answers(row, questionnaire, question, answers):
 if not df_acl.empty:
 
     df_quest = pd.DataFrame()
-    questionnaires_backup = None
+    batch_questionnaires = {}
+    batch_modalities = {}
+    missing_questionnaires = set()
+    seen_questionnaire_attempts = set()
 
     for index, acl_record in tqdm(df_acl.iterrows(), total=df_acl.shape[0]):
 
@@ -2341,21 +2429,16 @@ if not df_acl.empty:
 
             worker_paid = acl_record['paid']
             task = worker_snapshot['task']
-            checks = worker_snapshot['checks']
-            questionnaires = worker_snapshot['questionnaires']
-            if len(questionnaires) > 0:
-                questionnaires_backup = questionnaires
-            questionnaires_answers = worker_snapshot['questionnaires_answers']
+            questionnaires = worker_snapshot.get('questionnaires') or []
+            # The first row per questionnaire and attempt comes from the latest save.
+            questionnaires_answers = sorted(worker_snapshot['questionnaires_answers'], key=questionnaire_record_order, reverse=True)
+            modality = (task.get('settings') or {}).get('modality')
 
             task_name = task['task_name']
             batch_name = task['batch_name']
             unit_id = task['unit_id']
 
-            column_names = load_quest_col_names(questionnaires)
-
-            for column in column_names:
-                if column not in df_quest:
-                    df_quest[column] = np.nan
+            add_questionnaire_columns(df_quest, questionnaires)
 
             if len(questionnaires_answers) > 0:
 
@@ -2370,52 +2453,57 @@ if not df_acl.empty:
                     row['time_submit'] = questionnaire_data['time_submit']
                     row['time_submit_parsed'] = find_date_string(row['time_submit'])
 
-                    try:
-                        questionnaire = questionnaires[questionnaire_data['serialization']['info']['index']]
-                    except KeyError:
-                        # Branch triggered when the original 'data' payload has been lost
-                        questionnaire = questionnaires_backup[questionnaire_data['serialization']['info']['index']]
-                        questionnaire['questions'] = questionnaire_data['serialization']['questions']
-                    questions = questionnaire_data['serialization']['questions']
-                    current_answers = questionnaire_data['serialization']['answers']
-                    timestamps_start = questionnaire_data['serialization']["timestamps_start"]
-                    timestamps_end = questionnaire_data['serialization']["timestamps_end"]
-                    timestamps_elapsed = questionnaire_data['serialization']["timestamps_elapsed"]
-                    info = questionnaire_data['serialization']["info"]
-                    accesses = questionnaire_data['serialization']["accesses"]
+                    serialization = questionnaire_data['serialization']
+                    info = serialization['info']
+                    questionnaire_index = info['index']
+                    questionnaire_attempt = (worker_id, task_name, batch_name, unit_id, info['try'], questionnaire_index)
+                    if questionnaire_attempt in seen_questionnaire_attempts:
+                        continue
+                    # An older save must not reintroduce answers removed from the latest one.
+                    seen_questionnaire_attempts.add(questionnaire_attempt)
+
+                    conversational = modality == 'conversational'
+                    questionnaire = questionnaires[questionnaire_index] if 0 <= questionnaire_index < len(questionnaires) else None
+                    if not questionnaire:
+                        if batch_name not in batch_questionnaires:
+                            batch_questionnaires[batch_name] = load_batch_questionnaires(batch_name)
+                        questionnaire = batch_questionnaires[batch_name].get(questionnaire_index)
+                        if not questionnaire:
+                            missing_questionnaire = (task_name, batch_name, questionnaire_index)
+                            if missing_questionnaire not in missing_questionnaires:
+                                console.print(
+                                    f"Missing questionnaire configuration for {task_name}/{batch_name} "
+                                    f"(questionnaire {questionnaire_index + 1}). Skipping its saved answers.",
+                                    style="yellow", markup=False,
+                                )
+                                missing_questionnaires.add(missing_questionnaire)
+                            continue
+
+                        add_questionnaire_columns(df_quest, [questionnaire])
+                        if modality is None:
+                            if batch_name not in batch_modalities:
+                                settings = read_questionnaire_export_config(batch_name, filename_task_settings_config)
+                                batch_modalities[batch_name] = settings.get('modality') if isinstance(settings, dict) else None
+                            conversational = batch_modalities[batch_name] == 'conversational'
+
+                    # Older saves kept the questions only in the task configuration.
+                    questions = serialization.get('questions', questionnaire['questions'])
+                    current_answers = serialization.get('answers') or {}
 
                     row['action'] = info['action']
                     row['try_current'] = info['try']
+                    for attribute, value in questionnaire.items():
+                        if type(value) != list:
+                            row[f"questionnaire_{attribute}"] = value
+                    row["questionnaire_time_elapsed"] = saved_elapsed_seconds(serialization)
+                    row["questionnaire_accesses"] = serialization["accesses"]
 
-                    data = df_quest.loc[
-                        (df_quest['worker_id'] == row['worker_id']) &
-                        (df_quest['task_name'] == row['task_name']) &
-                        (df_quest['batch_name'] == row['batch_name']) &
-                        (df_quest['unit_id'] == row['unit_id']) &
-                        (df_quest['try_current'] == row['try_current']) &
-                        (df_quest['questionnaire_index'] == questionnaire_data['serialization']['info']['index'])
-                        ]
-
-                    if data.shape[0] <= 0:
-
-                        for attribute, value in questionnaire.items():
-                            if type(value) != list:
-                                row[f"questionnaire_{attribute}"] = value
-                        try:
-                            row[f"questionnaire_time_elapsed"] = round(timestamps_elapsed, 2)
-                        except TypeError:
-                            delta = (datetime.fromtimestamp(timestamps_end[-1])) - (datetime.fromtimestamp(timestamps_start[0]))
-                            row[f"questionnaire_time_elapsed"] = round(delta.total_seconds(), 2)
-                        row[f"questionnaire_accesses"] = accesses
-
-                        for index_sub, question in enumerate(questions):
-                            if 'dropped' in question:
-                                if not question['dropped']:
-                                    row = parse_answers(row, questionnaire, question, current_answers)
-                                    df_quest = pd.concat([df_quest, pd.DataFrame([row])], ignore_index=True)
-                            else:
-                                row = parse_answers(row, questionnaire, question, current_answers)
-                                df_quest = pd.concat([df_quest, pd.DataFrame([row])], ignore_index=True)
+                    for question in questions:
+                        if question.get('dropped'):
+                            continue
+                        question_row = parse_answers(row.copy(), questionnaire, question, current_answers, conversational=conversational)
+                        if question_row is not None:
+                            df_quest = pd.concat([df_quest, pd.DataFrame([question_row])], ignore_index=True)
 
     if df_quest.shape[0] > 0:
         df_quest.sort_values(by=['worker_id', 'time_submit_parsed'], inplace=True)
@@ -2423,9 +2511,10 @@ if not df_acl.empty:
         df_quest.drop(empty_cols, axis=1, inplace=True)
         df_quest["paid"] = df_quest["paid"].replace({0.0: False, 1.0: True}).astype("boolean")
         df_quest["try_current"] = df_quest["try_current"].astype(int)
-        df_quest["questionnaire_allow_back"] = df_quest["questionnaire_allow_back"].replace({0.0: False, 1.0: True})
-        df_quest["questionnaire_allow_back"] = df_quest["questionnaire_allow_back"].astype(bool)
-        df_quest["question_attribute_required"] = df_quest["question_attribute_required"].astype(bool)
+        for column in ('questionnaire_allow_back', 'question_attribute_required'):
+            if column in df_quest:
+                # Missing values in older rows can make pandas store booleans as 0.0 or 1.0.
+                df_quest[column] = df_quest[column].replace({0.0: False, 1.0: True}).astype('boolean')
         if 'question_attribute_freeText' in df_quest:
             df_quest["question_attribute_freeText"] = df_quest["question_attribute_freeText"].replace({0.0: False, 1.0: True})
             df_quest["question_attribute_freeText"] = df_quest["question_attribute_freeText"].astype(bool)
@@ -2435,6 +2524,7 @@ if not df_acl.empty:
         if 'question_attribute_showDetail' in df_quest:
             df_quest["question_attribute_showDetail"] = df_quest["question_attribute_showDetail"].replace({0.0: False, 1.0: True})
             df_quest["question_attribute_showDetail"] = df_quest["question_attribute_showDetail"].astype(bool)
+    if seen_questionnaire_attempts:
         df_quest.to_csv(df_quest_path, index=False)
         console.print(f"Dataframe shape: {df_quest.shape}")
         console.print(f"Workers questionnaire dataframe serialized at path: [cyan on white]{models_dir / Path(df_quest_path).name}")
@@ -2446,7 +2536,7 @@ if not df_acl.empty:
 console.rule(f"{step_index} - Building [cyan on white]workers_documents[/cyan on white] dataframe")
 step_index = step_index + 1
 
-df_docs = pd.DataFrame()
+df_docs = pd.DataFrame(columns=['batch_name'])
 
 
 def load_elem_col_names(documents):
@@ -2485,7 +2575,7 @@ if not df_acl.empty:
 
         if worker_snapshot is not None:
 
-            task = worker_snapshot['task']
+            batch_name = worker_snapshot['task']['batch_name']
             documents = worker_snapshot['documents']
 
             column_names = load_elem_col_names(documents)
@@ -2498,9 +2588,11 @@ if not df_acl.empty:
 
                 for document in documents:
 
-                    row = df_docs.loc[df_docs['document_id'] == document['id']]
+                    row = df_docs.loc[
+                        (df_docs['batch_name'] == batch_name) & (df_docs['document_id'] == document['id'])
+                    ]
                     unit_ids = [
-                        hit['unit_id'] for hit in hits_by_batch.get(task['batch_name'], [])
+                        hit['unit_id'] for hit in hits_by_batch.get(batch_name, [])
                         if any(element['id'] == document['id'] for element in hit['documents'])
                     ]
                     worker_ids = [worker_id] if acl_record['unit_id'] in unit_ids else []
@@ -2527,6 +2619,7 @@ if not df_acl.empty:
                             else:
                                 row[element_attribute] = element_value
 
+                        row['batch_name'] = batch_name
                         row['unit_ids'] = ':::'.join(unit_ids)
                         row['worker_ids'] = ':::'.join(worker_ids)
 
@@ -2538,10 +2631,8 @@ if not df_acl.empty:
                         saved_worker_ids = row['worker_ids'].iloc[0]
                         all_unit_ids = (saved_unit_ids.split(":::") if saved_unit_ids else []) + unit_ids
                         all_worker_ids = (saved_worker_ids.split(":::") if saved_worker_ids else []) + worker_ids
-                        row['unit_ids'] = ':::'.join(dict.fromkeys(all_unit_ids))
-                        row['worker_ids'] = ':::'.join(all_worker_ids)
-
-                        df_docs.loc[row.index] = row
+                        df_docs.loc[row.index, 'unit_ids'] = ':::'.join(dict.fromkeys(all_unit_ids))
+                        df_docs.loc[row.index, 'worker_ids'] = ':::'.join(all_worker_ids)
 
     if df_docs.shape[0] > 0:
         empty_cols = [col for col in df_docs.columns if df_docs[col].isnull().all()]
@@ -2558,6 +2649,68 @@ console.rule(f"{step_index} - Building [cyan on white]workers_answers[/cyan on w
 step_index = step_index + 1
 
 
+def drop_duplicate_export_rows(df, columns):
+    # Use hashable keys for structured values when comparing rows.
+    value_keys = {
+        column: df[column].map(
+            lambda value: (json.dumps(value, sort_keys=True),) if isinstance(value, (list, dict)) else value
+        )
+        for column in columns
+        if df[column].dtype == object
+    }
+    return df.loc[~df.assign(**value_keys).duplicated()].copy()
+
+
+def find_categorical_mapping(mappings, value, conversational):
+    exact = next((mapping for mapping in mappings if mapping['value'] == value), None)
+    if exact is not None or not conversational or type(value) not in (int, float):
+        return exact
+    if isinstance(value, float) and not np.isfinite(value):
+        return None
+
+    # The chat stores numeric choices even when the configuration uses strings.
+    matches = []
+    for mapping in mappings:
+        configured_value = mapping['value']
+        if not isinstance(configured_value, str):
+            continue
+        try:
+            if float(configured_value) == value:
+                matches.append(mapping)
+        except ValueError:
+            continue
+    return matches[0] if len(matches) == 1 else None
+
+
+def saved_pairwise_selection(answers, subdocuments):
+    subdocument_count = len(subdocuments) if isinstance(subdocuments, list) else None
+    raw_index = answers.get('pairwise_selected_index')
+    try:
+        index = int(raw_index)
+    except (TypeError, ValueError, OverflowError):
+        index = None
+
+    if (index is not None and not isinstance(raw_index, bool)
+            and (isinstance(raw_index, str) or index == raw_index)
+            and index >= 0 and (subdocument_count is None or index < subdocument_count)):
+        return index
+
+    # Older saves stored a flag for each element. The form restores the first selected element.
+    selected = []
+    for key, value in answers.items():
+        match = re.fullmatch(r'element_(\d+)_selected', key)
+        if not match:
+            continue
+        index = int(match[1])
+        if subdocument_count is not None and index >= subdocument_count:
+            continue
+        if isinstance(value, str):
+            value = value.strip().lower() in {'true', '1', 'yes', 'y'}
+        if value == 1:
+            selected.append(index)
+    return min(selected, default=None)
+
+
 def load_data_col_names(dimensions, settings=None):
     columns = []
 
@@ -2569,7 +2722,7 @@ def load_data_col_names(dimensions, settings=None):
         "document_id", "document_index",
         "global_outcome", "global_form_validity", "gold_checks", "time_spent_check",
         # Pairwise flags (global, parsed once)
-        "element_0_selected", "element_1_selected", "pairwise_selected_index",
+        "element_0_selected", "element_1_selected", "pairwise_selected_index", "pairwise_selected_label",
     ]
 
     # --- Dimension columns (all BEFORE any time_* fields) ---
@@ -2621,6 +2774,8 @@ def load_data_col_names(dimensions, settings=None):
         # Optional common fields (kept after value/label blocks)
         if dimension.get("justification"):
             columns.append(f"{name}_justification")
+            if is_pairwise:
+                columns.extend((f"{name}_justification_element_0", f"{name}_justification_element_1"))
             if has_pa:
                 for a in pa_attrs:
                     idx = a["index"]
@@ -2694,6 +2849,7 @@ if not df_acl.empty:
                     if attribute != 'paid' and attribute in column_names:
                         base_row[attribute] = value
 
+                conversational = (settings or {}).get('modality') == 'conversational'
                 for document_data in documents_answers:
                     row = base_row.copy()
                     row['action'] = document_data['serialization']['info']['action']
@@ -2796,27 +2952,23 @@ if not df_acl.empty:
 
                         row["overtime"] = overtime if overtime is not None else np.nan
 
-                    current_attributes = documents[document_data['serialization']['info']['index']].keys()
-                    current_answers = document_data['serialization']['answers']
+                    current_answers = serialization.get('answers') or {}
+                    post_answers = {**current_answers, **(serialization.get('additional_answers') or {})}
 
-                    # ---- Global pairwise flags (once, before the loop) ----
+                    document = documents[serialization['info']['index']]
                     row['element_0_selected'] = current_answers.get('element_0_selected', np.nan)
                     row['element_1_selected'] = current_answers.get('element_1_selected', np.nan)
-                    _raw_sel = current_answers.get('pairwise_selected_index', None)
-                    try:
-                        if _raw_sel is not None and str(_raw_sel) != '':
-                            row['pairwise_selected_index'] = int(_raw_sel)
-                        else:
-                            row['pairwise_selected_index'] = np.nan
-                    except (TypeError, ValueError):
-                        row['pairwise_selected_index'] = np.nan
+                    selected_index = saved_pairwise_selection(current_answers, document.get('subdocuments'))
+                    if selected_index is not None:
+                        row['pairwise_selected_index'] = selected_index
+                        row['pairwise_selected_label'] = ('A', 'B')[selected_index] if selected_index < 2 else str(selected_index + 1)
 
                     # ---- Per-dimension parsing ----
                     for dimension in dimensions:
                         task_type_check = True
                         if 'task_type' in dimension.keys():
                             task_type_check = check_task_type(
-                                documents[document_data['serialization']['info']['index']],
+                                document,
                                 dimension['task_type']
                             )
 
@@ -2873,8 +3025,8 @@ if not df_acl.empty:
                                             if dimension_data['name'] == dimension['name'] and post_assessment_index in dimension_data['indexes']:
                                                 key0p = f"{base_value_key}_post_{post_assessment_index + 1}_element_0"
                                                 key1p = f"{base_value_key}_post_{post_assessment_index + 1}_element_1"
-                                                v0p = current_answers.get(key0p, np.nan)
-                                                v1p = current_answers.get(key1p, np.nan)
+                                                v0p = post_answers.get(key0p, np.nan)
+                                                v1p = post_answers.get(key1p, np.nan)
                                                 if isinstance(v0p, str):
                                                     v0p = re.sub('\n', '', v0p.strip())
                                                 if isinstance(v1p, str):
@@ -2911,14 +3063,12 @@ if not df_acl.empty:
                                         value = re.sub('\n', '', value.strip())
                                 row[f"{dimension['name']}_value"] = value
                                 if dimension["scale"]["type"] == "categorical":
-                                    lbl = np.nan
-                                    for mapping in dimension["scale"]['mapping']:
-                                        if mapping['value'] == value:
-                                            lbl = '-'.join(mapping['label'].lower().split(" "))
-                                            row[f"{dimension['name']}_index"] = mapping['index']
-                                            row[f"{dimension['name']}_description"] = mapping['description'] or np.nan
-                                            break
-                                    row[f"{dimension['name']}_label"] = lbl
+                                    row[f"{dimension['name']}_label"] = np.nan
+                                    mapping = find_categorical_mapping(dimension["scale"]['mapping'], value, conversational)
+                                    if mapping is not None:
+                                        row[f"{dimension['name']}_label"] = '-'.join(mapping['label'].lower().split(" "))
+                                        row[f"{dimension['name']}_index"] = mapping['index']
+                                        row[f"{dimension['name']}_description"] = mapping.get('description') or np.nan
                                 else:
                                     row[f"{dimension['name']}_label"] = np.nan
                                     row[f"{dimension['name']}_index"] = np.nan
@@ -2938,7 +3088,7 @@ if not df_acl.empty:
                                         post_assessment_index = assessment_data['index']
                                         for dimension_data in post_assessment_dimensions:
                                             if dimension_data['name'] == dimension['name'] and post_assessment_index in dimension_data['indexes']:
-                                                value_post = current_answers.get(f"{dimension['name']}_value_post_{post_assessment_index + 1}", np.nan)
+                                                value_post = post_answers.get(f"{dimension['name']}_value_post_{post_assessment_index + 1}", np.nan)
                                                 if isinstance(value_post, str):
                                                     value_post = re.sub('\n', '', value_post.strip())
                                                 row[f"{dimension['name']}_value_post_{post_assessment_index}"] = value_post
@@ -2963,8 +3113,22 @@ if not df_acl.empty:
                             row[f"{dimension['name']}_value_element_1"] = np.nan
                             row[f"{dimension['name']}_label_element_1"] = np.nan
 
-                        # ---- Justification (unchanged) ----
+                        # ---- Justification ----
+                        justification_key = f"{dimension['name']}_justification"
                         if dimension['justification'] and task_type_check:
+                            justification_keys = [justification_key]
+                            if dimension.get('pairwise'):
+                                element_prefix = f"{justification_key}_element_"
+                                justification_keys.extend(
+                                    key for key in current_answers
+                                    if key.startswith(element_prefix) and key[len(element_prefix):].isdigit()
+                                )
+                            for key in justification_keys:
+                                justification = current_answers.get(key, np.nan)
+                                if isinstance(justification, str):
+                                    justification = re.sub('\n', '', justification.strip())
+                                row[key] = justification
+
                             if settings and settings.get('post_assessment'):
                                 post_assessment_data = settings['post_assessment']['attributes']
                                 post_assessment_dimensions = settings['post_assessment']['dimensions']
@@ -2972,20 +3136,12 @@ if not df_acl.empty:
                                     post_assessment_index = assessment_data['index']
                                     for dimension_data in post_assessment_dimensions:
                                         if dimension_data['name'] == dimension['name'] and post_assessment_index in dimension_data['indexes']:
-                                            if post_assessment_index == 0:
-                                                justification = current_answers[f"{dimension['name']}_justification"].strip()
-                                                justification = re.sub('\n', '', justification)
-                                                row[f"{dimension['name']}_justification"] = justification
-                                            justification_post = current_answers[f"{dimension['name']}_justification_post_{post_assessment_index + 1}"].strip()
-                                            justification_post = re.sub('\n', '', justification_post)
-                                            row[f"{dimension['name']}_justification_post_{post_assessment_index}"] = justification_post
-                            else:
-                                justification = current_answers.get(f"{dimension['name']}_justification", np.nan)
-                                if isinstance(justification, str):
-                                    justification = re.sub('\n', '', justification.strip())
-                                row[f"{dimension['name']}_justification"] = justification
+                                            justification_post = post_answers.get(f"{justification_key}_post_{post_assessment_index + 1}", np.nan)
+                                            if isinstance(justification_post, str):
+                                                justification_post = re.sub('\n', '', justification_post.strip())
+                                            row[f"{justification_key}_post_{post_assessment_index}"] = justification_post
                         else:
-                            row[f"{dimension['name']}_justification"] = np.nan
+                            row[justification_key] = np.nan
 
                         # ---- URL (unchanged) ----
                         if dimension['url'] and task_type_check:
@@ -2997,7 +3153,7 @@ if not df_acl.empty:
                                     post_assessment_index = assessment_data['index']
                                     for dimension_data in post_assessment_dimensions:
                                         if dimension_data['name'] == dimension['name'] and post_assessment_index in dimension_data['indexes']:
-                                            row[f"{dimension['name']}_url_post_{post_assessment_index}"] = current_answers.get(f"{dimension['name']}_url_post_{post_assessment_index + 1}", np.nan)
+                                            row[f"{dimension['name']}_url_post_{post_assessment_index}"] = post_answers.get(f"{dimension['name']}_url_post_{post_assessment_index + 1}", np.nan)
                         else:
                             row[f"{dimension['name']}_url"] = np.nan
 
@@ -3008,70 +3164,10 @@ if not df_acl.empty:
                     row['time_start_parsed'] = document_data.get('time_start_parsed', np.nan)
                     row['time_end_parsed'] = document_data.get('time_end_parsed', np.nan)
 
-                    current_attributes = documents[document_data['serialization']['info']['index']].keys()
-                    current_answers = document_data['serialization']['answers']
-                    attributes_allowed = ['id', 'index']
-                    for current_attribute in current_attributes:
-                        attribute_name = current_attribute
-                        current_attribute_value = documents[document_data['serialization']['info']['index']][current_attribute]
-                        if current_attribute in attributes_allowed:
-                            if current_attribute == 'id':
-                                row[f"document_{current_attribute}"] = current_attribute_value
-                            elif current_attribute == 'index':
-                                row[f"document_{attribute_name}"] = int(current_attribute_value)
-                            else:
-                                row[f"{attribute_name}"] = current_attribute_value
-
-                                # --- Pairwise selection columns (only for pairwise modality) ---
-                                if settings is not None and settings.get('modality') == 'pairwise':
-                                    doc_idx = document_data['serialization']['info']['index']
-                                    subdocs = documents[doc_idx].get('subdocuments', []) if isinstance(documents[doc_idx], dict) else []
-                                    subdoc_count = len(subdocs)
-
-                                    # Defaults when not determinable
-                                    row['pairwise_selected_index'] = np.nan
-                                    row['pairwise_selected_label'] = np.nan
-
-                                    # 1) Prefer compact numeric index if present & valid
-                                    raw_selected_index = current_answers.get('pairwise_selected_index', None)
-                                    selected_index: int | None = None
-                                    try:
-                                        if raw_selected_index is not None and str(raw_selected_index) != '':
-                                            candidate = int(raw_selected_index)
-                                            if candidate >= 0 and (subdoc_count == 0 or candidate < subdoc_count):
-                                                selected_index = candidate
-                                    except (TypeError, ValueError):
-                                        selected_index = None
-
-                                    # 2) Fallback: derive from element_<k>_selected flags (keep the first True)
-                                    if selected_index is None:
-                                        # Find all flags like element_0_selected, element_1_selected, ...
-                                        flags: list[tuple[int, bool]] = []
-                                        for key, val in current_answers.items():
-                                            if isinstance(key, str) and key.startswith('element_') and key.endswith('_selected'):
-                                                try:
-                                                    k = int(key[len('element_'): -len('_selected')])
-                                                except ValueError:
-                                                    continue
-                                                # Coerce truthiness in a tolerant way
-                                                is_selected = (
-                                                    (isinstance(val, bool) and val) or
-                                                    (isinstance(val, (int, float)) and int(val) == 1) or
-                                                    (isinstance(val, str) and val.strip().lower() in {'true', '1', 'yes', 'y'})
-                                                )
-                                                flags.append((k, is_selected))
-                                        flags.sort(key=lambda t: t[0])
-                                        first_true = next((k for k, is_sel in flags if is_sel), None)
-                                        if first_true is not None and (subdoc_count == 0 or first_true < subdoc_count):
-                                            selected_index = first_true
-
-                                    # 3) Write columns if we found a valid selection
-                                    if selected_index is not None:
-                                        row['pairwise_selected_index'] = selected_index
-                                        # Friendly label: A, B, C, ... (fallback to "#<n>" if beyond alphabet)
-                                        alphabet = [chr(ord('A') + i) for i in range(26)]
-                                        row['pairwise_selected_label'] = alphabet[selected_index] if selected_index < len(alphabet) else f'#{selected_index}'
-                                # --- end pairwise selection columns ---
+                    if 'id' in document:
+                        row['document_id'] = document['id']
+                    if 'index' in document:
+                        row['document_index'] = int(document['index'])
 
                     row["accesses"] = document_data['serialization']['accesses']
 
@@ -3087,30 +3183,29 @@ if not df_acl.empty:
                         row["time_end"] = round(document_data['serialization']['timestamps_end'][0], 2)
                         row["time_end_parsed"] = find_date_string(datetime.fromtimestamp(float(row["time_end"]), timezone('GMT')).strftime('%c'))
 
-                    if not document_data['serialization']['timestamps_elapsed']:
-                        row["time_elapsed"] = np.nan
-                    else:
-                        row["time_elapsed"] = round(document_data['serialization']['timestamps_elapsed'], 2)
+                    row["time_elapsed"] = saved_elapsed_seconds(serialization)
 
                     if 'time_submit' in row:
                         df_answ = pd.concat([df_answ, pd.DataFrame([row])], ignore_index=True)
 
     if df_answ.shape[0] > 0:
-        df_answ.sort_values(by=['worker_id', 'time_submit_parsed'], inplace=True)
+        df_answ = df_answ.sort_values(by=['worker_id', 'time_submit_parsed'])
         boolean_columns = ["paid", "global_outcome", "global_form_validity", "time_spent_check", "gold_checks"]
         empty_cols = [
             col for col in df_answ.columns
-            if col not in boolean_columns and df_answ[col].apply(lambda x: pd.isna(x) or x == []).all()
+            if col not in boolean_columns and df_answ[col].apply(lambda value: not value if isinstance(value, list) else pd.isna(value)).all()
         ]
         if empty_cols:
             console.print(f"Dropping unused columns: [yellow]{', '.join(empty_cols)}")
-        df_answ.drop(columns=empty_cols, inplace=True)
+        df_answ = df_answ.drop(columns=empty_cols)
         df_answ[boolean_columns] = df_answ[boolean_columns].replace({0.0: False, 1.0: True}).astype("boolean")
         df_answ["try_last"] = df_answ["try_last"].astype(int)
         df_answ["try_current"] = df_answ["try_current"].astype(int)
         df_answ["document_index"] = df_answ["document_index"].astype(int)
+        if 'pairwise_selected_index' in df_answ:
+            df_answ['pairwise_selected_index'] = df_answ['pairwise_selected_index'].astype('Int64')
         df_answ["accesses"] = df_answ["accesses"].astype(int)
-        df_answ.drop_duplicates(inplace=True)
+        df_answ = drop_duplicate_export_rows(df_answ, df_answ.columns)
         df_answ.to_csv(df_data_path, index=False)
         console.print(f"Dataframe shape: {df_answ.shape}")
         console.print(f"Workers data dataframe serialized at path: [cyan on white]{models_dir / Path(df_data_path).name}")
@@ -3305,15 +3400,61 @@ df_dim_sel['try_last'] = df_dim_sel['try_last'].astype(int)
 df_dim_sel['try_current'] = df_dim_sel['try_current'].astype(int)
 
 
-def parse_dimensions_selected(df, worker_id, worker_paid, task, info, documents, dimensions, dimensions_selected, timestamp_start, timestamp_end):
-    previous_timestamp = float(timestamp_start) if timestamp_start is not None else None
+def find_dimension_selection_times(record, timestamp):
+    starts = record.get('timestamps_start') or []
+    ends = record.get('timestamps_end') or []
+    for index in reversed(range(len(starts))):
+        start = starts[index]
+        end = ends[index] if index < len(ends) else None
+        if start is not None and float(start) <= timestamp and (end is None or timestamp <= float(end)):
+            return start, end
+    return None
 
-    for dimension_current in dimensions_selected.get('data', []):
+
+def collect_dimension_selections(documents_answers):
+    document_records = [entry['serialization'] for entry in documents_answers]
+    document_records.sort(key=lambda record: (int(record['info']['try']), int(record['info'].get('sequence', 0))))
+    selections = {}
+    for record in document_records:
+        info = record['info']
+        record_try = int(info['try'])
+        document_index = int(info['index'])
+        for selection in (record.get('dimensions_selected') or {}).get('data', []):
+            key = json.dumps(selection, sort_keys=True)
+            # Old snapshots can repeat a selection in later attempts.
+            saved = selections.setdefault(key, {
+                'selection': selection,
+                'try_current': int(selection.get('try', record_try)),
+                'times': None
+            })
+            if saved['try_current'] != record_try or int(selection['document']) != document_index:
+                continue
+            previous_times = saved['times']
+            if previous_times is not None and previous_times[1] is not None:
+                continue
+            times = find_dimension_selection_times(record, float(selection['timestamp']))
+            if times is not None and (previous_times is None or times[0] == previous_times[0]):
+                saved['times'] = times
+
+    return sorted(selections.values(), key=lambda event: float(event['selection']['timestamp']))
+
+
+def parse_dimensions_selected(df, worker_id, worker_paid, task, documents, dimensions, documents_answers):
+    rows = []
+    previous_timestamps = {}
+
+    for event in collect_dimension_selections(documents_answers):
+        dimension_current = event['selection']
+        document_index = int(dimension_current['document'])
         dimension_data = dimensions[dimension_current['dimension']]
-
+        timestamp_start, timestamp_end = event['times'] or (None, None)
         timestamp_selection = float(dimension_current['timestamp'])
-        time_elapsed = abs(timestamp_selection - previous_timestamp) if previous_timestamp is not None else np.nan
-        previous_timestamp = timestamp_selection
+        time_elapsed = np.nan
+        if timestamp_start is not None:
+            scope = (event['try_current'], document_index, float(timestamp_start))
+            previous_timestamp = previous_timestamps.get(scope, float(timestamp_start))
+            time_elapsed = timestamp_selection - previous_timestamp
+            previous_timestamps[scope] = timestamp_selection
 
         selection_type = np.nan
         selection_value = np.nan
@@ -3326,9 +3467,20 @@ def parse_dimensions_selected(df, worker_id, worker_paid, task, info, documents,
             if dimension_data['scale']:
                 selection_type = dimension_data['scale']['type']
                 if dimension_data['scale']['type'] == 'categorical':
-                    for mapping in dimension_data['scale']['mapping']:
-                        if int(mapping['value']) == int(dimension_current['value']):
-                            selection_label = mapping['label']
+                    choices = dimension_data['scale']['mapping']
+                    if isinstance(selection_value, dict):
+                        selection_label = [
+                            option['label'] for index, option in enumerate(choices)
+                            if selection_value.get(str(index), selection_value.get(index)) is True
+                        ]
+                    elif selection_value not in (None, '', '[object Object]'):
+                        for option in choices:
+                            try:
+                                matches = int(option['value']) == int(selection_value)
+                            except (TypeError, ValueError, OverflowError):
+                                matches = str(option['value']) == str(selection_value)
+                            if matches:
+                                selection_label = option['label']
 
         row = {
             'worker_id': worker_id,
@@ -3337,10 +3489,10 @@ def parse_dimensions_selected(df, worker_id, worker_paid, task, info, documents,
             'batch_name': task['batch_name'],
             'unit_id': task['unit_id'],
             'try_last': task['try_last'],
-            'try_current': info['try'],
-            'document_index': dimension_current['document'],
+            'try_current': event['try_current'],
+            'document_index': document_index,
             'post_assessment': int(dimension_current['post_assessment']) if 'post_assessment' in dimension_current.keys() else np.nan,
-            'document_id': documents[dimension_current['document']]['id'],
+            'document_id': documents[document_index]['id'],
             'dimension_index': dimension_current['dimension'],
             'dimension_name': dimension_data['name'],
             'timestamp_start': timestamp_start,
@@ -3355,9 +3507,9 @@ def parse_dimensions_selected(df, worker_id, worker_paid, task, info, documents,
             'timestamp_end': timestamp_end,
             'timestamp_end_parsed': find_date_string(timestamp_end, seconds=True)
         }
-        df = pd.concat([df, pd.DataFrame([row])], ignore_index=True)
+        rows.append(row)
 
-    return df
+    return pd.concat([df, pd.DataFrame(rows)], ignore_index=True) if rows else df
 
 
 if not df_acl.empty:
@@ -3376,29 +3528,22 @@ if not df_acl.empty:
             documents = worker_snapshot['documents']
             documents_answers = worker_snapshot['documents_answers']
 
-            for document_data in documents_answers:
-                document = document_data['serialization']
-                timestamps_start = document.get('timestamps_start') or []
-                timestamps_end = document.get('timestamps_end') or []
-                timestamp_start = next((value for value in timestamps_start if value is not None), None)
-                timestamp_end = next((value for value in reversed(timestamps_end) if value is not None), None)
-                df_dim_sel = parse_dimensions_selected(
-                    df_dim_sel, worker_id, worker_paid, task, document['info'], documents, dimensions,
-                    document.get('dimensions_selected') or {}, timestamp_start, timestamp_end
-                )
+            df_dim_sel = parse_dimensions_selected(
+                df_dim_sel, worker_id, worker_paid, task, documents, dimensions, documents_answers
+            )
 
-    df_dim_sel.drop_duplicates(inplace=True)
+    df_dim_sel = drop_duplicate_export_rows(df_dim_sel, df_dim_sel.columns)
 
     if df_dim_sel.shape[0] > 0:
         empty_cols = [col for col in df_dim_sel.columns if col != 'paid' and df_dim_sel[col].isnull().all()]
         if len(empty_cols) > 0:
             console.print(f"Dropping unused columns: [yellow]{', '.join(empty_cols)}")
-        df_dim_sel.drop(empty_cols, axis=1, inplace=True)
+        df_dim_sel = df_dim_sel.drop(empty_cols, axis=1)
         df_dim_sel["paid"] = df_dim_sel["paid"].replace({0.0: False, 1.0: True}).astype("boolean")
         df_dim_sel["try_last"] = df_dim_sel["try_last"].astype(int)
         df_dim_sel["try_current"] = df_dim_sel["try_current"].astype(int)
-        df_dim_sel.drop_duplicates(inplace=True)
-        df_dim_sel.sort_values(by=['worker_id', 'selection_timestamp_parsed'], inplace=True)
+        df_dim_sel = drop_duplicate_export_rows(df_dim_sel, df_dim_sel.columns)
+        df_dim_sel = df_dim_sel.sort_values(by=['worker_id', 'selection_timestamp_parsed'])
         df_dim_sel.to_csv(df_dim_path, index=False)
         console.print(f"Dataframe shape: {df_dim_sel.shape}")
         console.print(f"Dimension analysis dataframe serialized at path: [cyan on white]{models_dir / Path(df_dim_path).name}")
@@ -3413,6 +3558,9 @@ step_index = step_index + 1
 df_urls = pd.DataFrame(columns=[
     "worker_id",
     "paid",
+    "task_name",
+    "batch_name",
+    "unit_id",
     "try_last",
     "try_current",
     "document_index",
@@ -3443,12 +3591,36 @@ df_urls['try_current'] = df_urls['try_current'].astype(float)
 
 
 def parse_responses(df, worker_id, worker_paid, task, info, queries, responses_retrieved, responses_selected):
-    for index_current, responses_retrieved_document in enumerate(responses_retrieved):
-        for index_current_sub, response_retrieved in enumerate(responses_retrieved_document["data"]):
+    task_name = task['task_name']
+    batch_name = task['batch_name']
+    unit_id = task['unit_id']
+    conversational = (task.get('settings') or {}).get('modality') == 'conversational'
+    legacy_groups = {}
+    for responses_retrieved_document in responses_retrieved:
+        for response_retrieved in responses_retrieved_document.get("data", []):
+            responses = response_retrieved.get('response')
+            legacy_chat = isinstance(responses, dict) and 'decodedResponses' in responses
+            if legacy_chat:
+                # The old chat writer used the group position in place of the query index.
+                group_key = (response_retrieved['document'], response_retrieved['dimension'], response_retrieved['query'])
+                legacy_groups[group_key] = response_retrieved['timestamp']
+                response_retrieved = {
+                    **response_retrieved,
+                    'estimated_matches': responses.get('estimatedMatches', np.nan),
+                    'results_retrieved': responses.get('resultsRetrieved', np.nan),
+                    'results_to_skip': responses.get('resultsToSkip', np.nan),
+                    'results_amount': responses.get('resultsAmount', np.nan),
+                    'page_index': responses.get('pageIndex', np.nan),
+                    'page_size': responses.get('pageSize', np.nan)
+                }
+                responses = responses['decodedResponses']
 
-            row = {
+            group_row = {
                 "worker_id": worker_id,
                 "paid": worker_paid,
+                "task_name": task_name,
+                "batch_name": batch_name,
+                "unit_id": unit_id,
                 "try_last": task['try_last'],
                 "try_current": info['try'],
                 "document_index": response_retrieved['document'],
@@ -3463,43 +3635,67 @@ def parse_responses(df, worker_id, worker_paid, task, info, queries, responses_r
                 "page_index": response_retrieved['page_index'] if 'page_index' in response_retrieved.keys() else np.nan,
                 "page_size": response_retrieved['page_size'] if 'page_size' in response_retrieved.keys() else np.nan
             }
-            query_text = np.nan
-            query_text_encoded = np.nan
-
-            if type(queries) == list:
-                for query in queries[int(response_retrieved['document'])]["data"]:
-                    if response_retrieved["query"] == query['index']:
-                        query_text = query["text"]
-                        query_text_encoded = query["textEncoded"]
+            if isinstance(queries, list):
+                document_index = int(response_retrieved['document'])
+                document_queries = queries[document_index] if 0 <= document_index < len(queries) else {}
             else:
-                for query in queries["data"]:
-                    if response_retrieved["query"] == query['index']:
-                        query_text = query["text"]
-                        if 'textEncoded' in query.keys():
-                            query_text_encoded = query["textEncoded"]
-            row['query_text'] = query_text
-            row['query_text_encoded'] = query_text_encoded
-            row['query_timestamp'] = response_retrieved['timestamp']
-            row['query_timestamp_parsed'] = find_date_string(datetime.fromtimestamp(float(response_retrieved['timestamp']), timezone('GMT')).strftime('%c'))
-            for response_index, response in enumerate(response_retrieved['response']):
+                document_queries = queries
+            query_data = [
+                query for query in (document_queries or {}).get("data", [])
+                if query.get('document', group_row['document_index']) == group_row['document_index']
+                and query.get('dimension', group_row['dimension_index']) == group_row['dimension_index']
+            ]
+            if legacy_chat:
+                # Only restore the text if one search could have produced this group.
+                candidates = [
+                    query for query in query_data
+                    if float(query['timestamp']) <= float(response_retrieved['timestamp'])
+                ]
+                matching_query = candidates[0] if len(candidates) == 1 else {}
+            else:
+                matching_query = next((query for query in reversed(query_data) if query['index'] == response_retrieved['query']), {})
+            query_text = matching_query.get('text')
+            if isinstance(query_text, dict):
+                group_row['query_text'] = query_text.get('text')
+                group_row['query_text_encoded'] = query_text.get('encoded')
+            else:
+                group_row['query_text'] = query_text
+                group_row['query_text_encoded'] = matching_query.get('textEncoded')
 
-                response_index_full = response_index
-                if 'results_to_skip' in response_retrieved.keys():
-                    response_index_full = response_index_full + response_retrieved['results_to_skip']
+            group_row['query_timestamp'] = response_retrieved['timestamp']
+            group_row['query_timestamp_parsed'] = find_date_string(datetime.fromtimestamp(float(response_retrieved['timestamp']), timezone('GMT')).strftime('%c'))
 
-                row["response_index"] = response_index_full
-                row["response_url"] = response["url"]
-                row["response_name"] = response["name"]
-                row["response_snippet"] = response["snippet"]
-                row["response_visited"] = response["visited"]
+            responses = responses or []
+            offset = pd.to_numeric(group_row['results_to_skip'], errors='coerce')
+            if not np.isfinite(offset):
+                offset = 0
+            elif offset:
+                # The full list includes results from earlier pages.
+                retrieved = pd.to_numeric(group_row['results_retrieved'], errors='coerce')
+                total = pd.to_numeric(group_row['results_amount'], errors='coerce')
+                accumulated = len(responses) == total and len(responses) > retrieved
+                if accumulated or (len(responses) != retrieved and (conversational or legacy_chat)):
+                    offset = 0
 
-                if 'parameters' in response.keys():
-                    for parameter, value in response['parameters'].items():
+            for response_index, response in enumerate(responses, start=int(offset)):
+                row = {
+                    **group_row,
+                    "response_index": response_index,
+                    "response_url": response["url"],
+                    "response_name": response["name"],
+                    "response_snippet": response["snippet"],
+                    "response_visited": response.get("visited"),
+                    "index_selected": -1
+                }
+
+                parameters = response.get('parameters')
+                if parameters:
+                    for parameter, value in parameters.items():
                         col_name = f"param_{parameter}"
 
                         # Ensure base column exists
                         if col_name not in df.columns:
-                            df[col_name] = np.nan
+                            df[col_name] = None
 
                         # Always store raw value
                         row[col_name] = value
@@ -3510,9 +3706,9 @@ def parse_responses(df, worker_id, worker_paid, task, info, queries, responses_r
                         if "date_last_crawled" in parameter:
                             parsed_col_name = f"{col_name}_parsed"
                             if parsed_col_name not in df.columns:
-                                df[parsed_col_name] = np.nan
+                                df[parsed_col_name] = None
 
-                            parsed_date = np.nan
+                            parsed_date = None
 
                             # Only try to parse if non-empty string
                             if isinstance(value, str) and value.strip():
@@ -3554,7 +3750,7 @@ def parse_responses(df, worker_id, worker_paid, task, info, queries, responses_r
                         if parameter == "page_language":
                             norm_col = f"{col_name}_norm"
                             if norm_col not in df.columns:
-                                df[norm_col] = np.nan
+                                df[norm_col] = None
                             if isinstance(value, str) and value.strip():
                                 row[norm_col] = value.split('-')[0].lower()
 
@@ -3562,7 +3758,7 @@ def parse_responses(df, worker_id, worker_paid, task, info, queries, responses_r
                         if parameter == "identifier" and isinstance(value, str) and value.startswith("http"):
                             domain_col = "param_domain"
                             if domain_col not in df.columns:
-                                df[domain_col] = np.nan
+                                df[domain_col] = None
                             try:
                                 parsed = urlparse(value)
                                 if parsed.netloc:
@@ -3571,35 +3767,62 @@ def parse_responses(df, worker_id, worker_paid, task, info, queries, responses_r
                                 # leave as NaN if parsing fails
                                 pass
 
-                row["index_selected"] = -1
                 row_check = df.loc[
                     (df["worker_id"] == row["worker_id"]) &
+                    (df["task_name"] == task_name) &
+                    (df["batch_name"] == batch_name) &
+                    (df["unit_id"] == unit_id) &
                     (df["try_last"] == task['try_last']) &
                     (df["try_current"] == row["try_current"]) &
                     (df["document_index"] == row["document_index"]) &
                     (df["dimension_index"] == row["dimension_index"]) &
                     (df["query_index"] == row["query_index"]) &
                     (df["query_timestamp"] == row["query_timestamp"]) &
-                    (df["response_index"] == response_index_full)
+                    (df["response_index"] == response_index)
                     ]
                 if len(row_check) == 0:
+                    first_result = df.empty
                     df.loc[len(df)] = row
+                    if first_result:
+                        # Keep optional parameters nullable after pandas infers the first row.
+                        for column in df.filter(regex="^param_"):
+                            df[column] = df[column].astype(object)
 
-    for index_current, responses_selected_document in enumerate(responses_selected):
-        for response_index, response_selected in enumerate(responses_selected_document["data"]):
+    for responses_selected_document in responses_selected:
+        for response_index, response_selected in enumerate(responses_selected_document.get("data", [])):
+            query_index = response_selected["query"]
+            if legacy_groups:
+                # Old selections stored the number of groups already received.
+                query_index -= 1
+                group_key = (response_selected["document"], response_selected["dimension"], query_index)
+                if group_key not in legacy_groups:
+                    continue
+
             row = df.loc[
                 (df["worker_id"] == worker_id) &
+                (df["task_name"] == task_name) &
+                (df["batch_name"] == batch_name) &
+                (df["unit_id"] == unit_id) &
                 (df["try_last"] == task['try_last']) &
                 (df["try_current"] == info['try']) &
                 (df["document_index"] == response_selected["document"]) &
                 (df["dimension_index"] == response_selected["dimension"]) &
-                (df["query_index"] == response_selected["query"]) &
+                (df["query_index"] == query_index) &
                 (df["response_url"] == response_selected["response"]['url']) &
                 (df["response_name"] == response_selected["response"]['name']) &
                 (df["response_snippet"] == response_selected["response"]['snippet'])
                 ]
-            if len(row.index.values) > 0:
-                df.at[row.index.values[0], 'index_selected'] = response_index
+            if legacy_groups:
+                row = row.loc[row["query_timestamp"] == legacy_groups[group_key]]
+            else:
+                selection_time = pd.to_numeric(response_selected.get('timestamp'), errors='coerce')
+                if np.isfinite(selection_time):
+                    group_times = pd.to_numeric(row["query_timestamp"], errors='coerce')
+                    latest = group_times[group_times <= selection_time].max()
+                    row = row.loc[group_times == latest]
+
+            if len(row) == 1:
+                df.at[row.index[0], 'index_selected'] = response_index
 
     return df
 
@@ -3624,14 +3847,15 @@ if not df_acl.empty:
             if len(documents_answers) > 0:
 
                 for document_data in documents_answers:
-                    info = document_data['serialization']['info']
-                    queries = document_data['serialization']['queries']
-                    responses_retrieved = [document_data['serialization']['responses_retrieved']]
-                    responses_selected = [document_data['serialization']['responses_selected']]
+                    serialization = document_data['serialization']
+                    info = serialization['info']
+                    queries = serialization.get('queries')
+                    responses_retrieved = [serialization.get('responses_retrieved') or {}]
+                    responses_selected = [serialization.get('responses_selected') or {}]
 
                     df_urls = parse_responses(df_urls, worker_id, worker_paid, task, info, queries, responses_retrieved, responses_selected)
 
-    df_urls.drop_duplicates(inplace=True)
+    df_urls = drop_duplicate_export_rows(df_urls, df_urls.filter(regex="^param_").columns)
 
     unique_urls = pd.unique(df_urls["response_url"].dropna())
     console.print(f"Generating UUIDs for {len(unique_urls)} unique URLs")
@@ -3652,12 +3876,12 @@ if not df_acl.empty:
         empty_cols = [col for col in df_urls.columns if col != 'paid' and df_urls[col].isnull().all()]
         if len(empty_cols) > 0:
             console.print(f"Dropping unused columns: [yellow]{', '.join(empty_cols)}")
-        df_urls.drop(empty_cols, axis=1, inplace=True)
+        df_urls = df_urls.drop(empty_cols, axis=1)
         df_urls["paid"] = df_urls["paid"].replace({0.0: False, 1.0: True}).astype("boolean")
         df_urls["try_last"] = df_urls["try_last"].astype(int)
         df_urls["try_current"] = df_urls["try_current"].astype(int)
-        df_urls.drop_duplicates(inplace=True)
-        df_urls.sort_values(by=['worker_id', 'query_timestamp_parsed'], inplace=True)
+        df_urls = drop_duplicate_export_rows(df_urls, df_urls.filter(regex="^param_").columns)
+        df_urls = df_urls.sort_values(by=['worker_id', 'query_timestamp_parsed'])
         df_urls.to_csv(df_url_path, index=False)
         console.print(f"Dataframe shape: {df_urls.shape}")
         console.print(f"Worker urls dataframe serialized at path: [cyan on white]{models_dir / Path(df_url_path).name}")

@@ -103,11 +103,9 @@
                 [worker]="worker"
                 [documentIndex]="documentIndex"
                 [documentsForm]="documentsForm"
-                [searchEngineForms]="searchEngineForms"
                 [resultsRetrievedForms]="resultsRetrievedForms"
                 (formEmitter)="storeAssessmentForm($event)"
-                [postAssessment]="false"
-                (assessmentFormValidityEmitter)="handleInitialAssessmentFormInteracted($event)">
+                [postAssessment]="false">
             </app-dimension>
 
             <!-- post-assessment repetitions -->
@@ -119,7 +117,8 @@
                         [documentIndex]="documentIndex"
                         [postAssessment]="true"
                         [postAssessmentIndex]="k + 1"
-                        [initialAssessmentFormInteraction]="task.initialAssessmentFormInteraction[documentIndex][k]"
+                        [canContinueAssessment]="canContinueAssessment(k)"
+                        [followingAssessmentAllowed]="task.followingAssessmentAllowed[documentIndex][k]"
                         (followingAssessmentAllowedEmitter)="unlockNextAssessmentRepetition($event)">
                     </app-element-pointwise>
                     <app-dimension
@@ -128,14 +127,11 @@
                         [documentIndex]="documentIndex"
                         [documentsForm]="documentsForm"
                         [documentsFormsAdditional]="documentsFormsAdditional"
-                        [searchEngineForms]="searchEngineForms"
                         [resultsRetrievedForms]="resultsRetrievedForms"
                         (formEmitter)="storeAssessmentForm($event)"
                         [postAssessment]="true"
                         [postAssessmentIndex]="k + 1"
-                        [initialAssessmentFormInteraction]="task.initialAssessmentFormInteraction[documentIndex][k]"
-                        [followingAssessmentAllowed]="task.followingAssessmentAllowed[documentIndex][k]"
-                        (assessmentFormValidityEmitter)="handleInitialAssessmentFormInteracted($event)">
+                        [followingAssessmentAllowed]="task.followingAssessmentAllowed[documentIndex][k]">
                     </app-dimension>
                 }
             }

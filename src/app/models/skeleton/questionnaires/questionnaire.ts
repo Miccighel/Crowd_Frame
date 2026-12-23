@@ -28,6 +28,18 @@ export interface QuestionnaireConfig extends QNodeConfig {
     mapping?: MappingConfig[] | null;
 }
 
+export function parseQuestionnaireNumber(value: unknown): number | undefined {
+    if (typeof value !== 'number' && (typeof value !== 'string' || value.trim() === '')) return undefined;
+
+    const number = Number(value);
+    return Number.isFinite(number) ? number : undefined;
+}
+
+export function matchesNumericQuestionAnswer(value: unknown, needed: unknown): boolean {
+    const expected = parseQuestionnaireNumber(needed);
+    return expected !== undefined && parseQuestionnaireNumber(value) === expected;
+}
+
 export function walkNode(node: QNode, fn: (n: QNode) => void): void {
     fn(node);
     node.questions?.forEach(c => walkNode(c, fn));
@@ -103,7 +115,8 @@ export class Questionnaire {
         this.name_pretty = raw.name_pretty ?? null;
         this.description = raw.description ?? null;
         this.caption = raw.caption ?? null;
-        this.position = raw.position ?? null;
+        /* Older questionnaires without a position came before the documents. */
+        this.position = raw.position || 'start';
         this.allow_back = raw.allow_back ?? false;
         this.type = raw.type;
 
@@ -116,6 +129,16 @@ export class Questionnaire {
         };
         this.treeCut = clone(raw);
         this.treeOriginal = JSON.parse(JSON.stringify(this.treeCut));
+
+        /* Older questionnaires omitted the type of required radio buttons and CRT numbers. */
+        this.treeCut.questions?.forEach((question, i) => {
+            if (this.isLegacyChoice(question)) question.type = 'mcq';
+            else if (this.type === 'crt' && question.type == null) question.type = 'number';
+            else return;
+
+            question.required ??= true;
+            question.index ??= i;
+        });
 
         const nodesToDrop: string[] = [];
 
@@ -162,6 +185,41 @@ export class Questionnaire {
         raw.mapping?.forEach((m, i) => this.mappings.push(new Mapping(i, m)));
     }
 
+    public isLegacyChoice(question: QNode): boolean {
+        return this.type === 'standard' && question.type == null && !!question.name &&
+            Array.isArray(question.answers) && question.answers.length > 0;
+    }
+
+    public updateRepeatBranches(controller: QNode, count: number): QNode[] {
+        if (!Number.isInteger(count) || count < 0 || count > Number(controller.times ?? 100)) return [];
+        const branches = controller.questions?.filter(child => child.target === controller.name) ?? [];
+        if (count > branches.length) {
+            const template = firstNode(this.treeOriginal, node => node.target === controller.name);
+            if (!template) return [];
+            for (let index = branches.length; index < count; index++) {
+                const branch: QNode = JSON.parse(JSON.stringify(template));
+                this.updateIndicesForRepeat(branch, controller.indexFull, controller.nameFull ?? controller.name, index);
+                walkNode(branch, node => {
+                    // I modelli delle ripetizioni annidate restano nell'albero originale.
+                    if (node.repeat) node.questions = [];
+                });
+                this.registerQuestionsFromNode(branch);
+                addChildNode(controller, branch);
+            }
+        }
+
+        const removed = branches.slice(count);
+        for (const branch of removed) {
+            dropNode(controller, branch);
+            walkNode(branch, node => {
+                const question = this.questions.find(q => q.nameFull === node.nameFull);
+                if (question) question.dropped = true;
+                delete this.questionDependencies[node.nameFull ?? node.name];
+            });
+        }
+        return removed;
+    }
+
     /**
      * Recursively update indexFull and nameFull for a QNode subtree.
      * Ensures dot-separated string for indexFull at all times.
@@ -193,12 +251,14 @@ export class Questionnaire {
      * Recursively register all Questions from a (newly cloned) QNode subtree.
      */
     public registerQuestionsFromNode(node: QNode): void {
-        const q = new Question(this.lastQuestionIndex, node);
-        q.indexFull = node.indexFull;
-        q.nameFull = node.nameFull;
-        q.dropped = false;
-        this.lastQuestionIndex++;
-        this.questions.push(q);
+        /* Reuse the original index when a worker adds a removed repetition again. */
+        let question = this.questions.find(q => q.nameFull === node.nameFull);
+        if (!question) {
+            question = new Question(this.lastQuestionIndex++, node);
+            question.indexFull = node.indexFull;
+            this.questions.push(question);
+        }
+        question.dropped = false;
         if (node.questions) node.questions.forEach(child =>
             this.registerQuestionsFromNode(child)
         );

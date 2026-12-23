@@ -3,7 +3,10 @@ import {
   ElementRef,
   EventEmitter,
   Input,
+  OnInit,
+  OnChanges,
   Output,
+  SimpleChanges,
   ViewChild,
   ChangeDetectionStrategy
 } from "@angular/core";
@@ -14,14 +17,23 @@ import {
     changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
-export class ChatInputTextComponent {
+export class ChatInputTextComponent implements OnInit, OnChanges {
     @Output() public send = new EventEmitter();
+    @Input() public inputType = "text";
+    @Input() public numberMax = 100;
+    @Input() public numberStep = "any";
     @Input() public pholder!: string;
+    @Input() public initialValue?: string;
     @Input() public readOnly!: boolean;
     @Input() public canSend: boolean = true;
+    @Input() public sendBlocked = false;
 
     @ViewChild("message", { static: true }) message!: ElementRef;
     @ViewChild("buttons") buttons!: ElementRef;
+
+    ngOnInit() {
+        if (this.initialValue !== undefined) this.message.nativeElement.value = this.initialValue;
+    }
 
     public getMessage() {
         return this.message.nativeElement.value;
@@ -33,17 +45,14 @@ export class ChatInputTextComponent {
 
     onSubmit() {
         const message = this.getMessage();
-        if (message.trim() === "") {
+        if (!this.canSend || this.sendBlocked || message.trim() === "") {
             return;
         }
         this.send.emit({ message });
-        this.clearMessage();
     }
 
-    ngOnChanges() {
-
-        this.message.nativeElement.disabled = this.readOnly;
-        if (this.pholder) {
+    ngOnChanges(changes: SimpleChanges) {
+        if (changes["pholder"] && this.pholder) {
             this.message.nativeElement.value = this.pholder;
             this.message.nativeElement.focus();
         }

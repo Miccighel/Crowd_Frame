@@ -3,6 +3,7 @@ import { Injectable } from "@angular/core";
 import { SectionService } from "./section.service";
 import { S3Service } from "./aws/s3.service";
 import { ConfigService } from "./config.service";
+import type {SearchQueryEvent, SearchResultsEvent} from "../models/search-engine/search-engine-events";
 
 /*
  * This class offers a logging system for the platform. As a Service, the class is instanced as a Singleton in skeleton.component.ts
@@ -403,7 +404,7 @@ export class ActionLogger {
     }
 
     /* ----- SEARCH ENGINE BODY ----- */
-    onQuery(query: string) {
+    onQuery(query: SearchQueryEvent | Event | string) {
         let details = {
             section: this.findSection(),
             query: query
@@ -411,17 +412,17 @@ export class ActionLogger {
         this.log("query", details);
     }
 
-    onVisited(_result: any) {
+    onVisited(_result: unknown) {
         let details = {
             section: this.findSection()
         };
         this.log("linkVisited", details);
     }
 
-    onResult(results: any) {
+    onResult(results: SearchResultsEvent) {
         let urlArray: string[] = [];
-        results["decodedResponses"].forEach((result: any) => {
-            urlArray.push(result["url"]);
+        results.decodedResponses.forEach(result => {
+            urlArray.push(result.url);
         });
         let details = {
             section: this.findSection(),

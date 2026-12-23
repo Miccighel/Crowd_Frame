@@ -125,7 +125,7 @@ export class S3Service {
                 Bucket: cfg.bucket,
                 Key: key,
                 /* Admin configuration must reflect the latest upload. */
-                ResponseCacheControl: cfg.aws_credentials_context === 'admin' ? 'no-cache' : undefined
+                ResponseCacheControl: cfg.aws_credentials_context === 'admin' ? 'private, no-cache' : undefined
             })
         );
 
@@ -148,7 +148,8 @@ export class S3Service {
                 Bucket: cfg.bucket,
                 Key: key,
                 Body: typeof payload === 'string' ? payload : JSON.stringify(payload),
-                ContentType: 'application/json'
+                ContentType: 'application/json',
+                CacheControl: 'private, no-cache'
             }
         });
         return uploader.done();

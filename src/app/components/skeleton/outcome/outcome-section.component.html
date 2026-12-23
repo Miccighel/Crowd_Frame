@@ -239,6 +239,7 @@
                 <button
                     mat-flat-button
                     color="primary"
+                    [disabled]="retryPending"
                     (click)="performReset.emit(true)">
                     <span i18n>Start a new attempt</span>
                 </button>

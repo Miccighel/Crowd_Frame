@@ -46,6 +46,10 @@ export class WorkerParticipationService {
 
     personalLink(): string {
         const url = new URL(window.location.href);
+        /* S3 REST URLs need the object key even if the router shows the batch directory. */
+        if (/\.s3[.-][^.]+\.amazonaws\.com$/i.test(url.hostname) && url.pathname.endsWith('/')) {
+            url.pathname += 'index.html';
+        }
         url.search = '';
         url.hash = 'resume=' + this.code;
         return url.href;

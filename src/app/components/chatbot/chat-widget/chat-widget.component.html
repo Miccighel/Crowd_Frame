@@ -21,9 +21,9 @@
     </div>
 
     <div class="row stepper-container">
-      @for (item of elementsAccesses; track item; let i = $index) {
+      @for (status of visibleElementStatus; track $index; let i = $index) {
         <div class="col justify-content-center d-flex">
-          <div class="dot to-complete" [id]="i">{{ i + 1 }}</div>
+          <div class="dot" [ngClass]="status">{{ i + 1 }}</div>
         </div>
       }
     </div>
@@ -121,6 +121,24 @@
         </div>
       }
 
+      @if (awaitingAnswer && questionnaireListOptions; as options) {
+        <div class="d-flex flex-column align-items-start">
+          @for (option of options; track $index) {
+            <mat-checkbox [checked]="selectedQuestionnaireOptions[$index] ?? false"
+              [disabled]="sendBlocked" (change)="selectedQuestionnaireOptions[$index] = $event.checked">
+              {{ option }}
+            </mat-checkbox>
+          }
+          <button mat-button [disabled]="!canSubmitQuestionnaireList" (click)="submitQuestionnaireList()" type="button">Submit choices</button>
+        </div>
+      }
+
+      @if (canSkipQuestionnaireAnswer) {
+        <div class="d-flex justify-content-end">
+          <chat-input-button class="chat-button w-100 px-1" text="Skip" (send)="skipQuestionnaireAnswer()"></chat-input-button>
+        </div>
+      }
+
       @if (buttonsToShow == enButtonType.Confirm) {
         <div class="d-flex justify-content-end">
           <chat-input-button class="chat-button w-100 px-1" value="Confirm" text="Confirm" (send)="sendMessage($event)"></chat-input-button>
@@ -141,9 +159,11 @@
         }
 
         @if (inputComponentToShow == EnInputType.Number && !showMessageInput) {
-          <chat-input-magnitude class="container"
+          <chat-input-magnitude #magnitudeControl class="container"
             [magnitudeInfo]="magnitudeInfo"
-            (send)="sendMessage($event)"
+            [initialValue]="restoredInput.magnitude"
+            (send)="sendMessage($event) && magnitudeControl.clearMessage()"
+            [sendBlocked]="sendBlocked"
             [readOnly]="readOnly">
           </chat-input-magnitude>
         }
@@ -151,23 +171,29 @@
           inputComponentToShow == EnInputType.Slider &&
           !showMessageInput
           ) {
-          <chat-input-interval class="container" [intervalInfo]="intervalInfo" (send)="sendMessage($event)"
+          <chat-input-interval class="container" [intervalInfo]="intervalInfo" [initialValue]="restoredInput.interval" (send)="sendMessage($event)"
           [readOnly]="readOnly"></chat-input-interval>
         }
 
         @if (inputComponentToShow == EnInputType.Dropdown && !showMessageInput) {
           <chat-input-select class="container"
             [options]="dropdownListOptions"
+            [initialValue]="restoredInput.selected"
             [readOnly]="readOnly"
             (send)="sendMessage($event)"
             >
           </chat-input-select>
         }
 
-        @if (inputComponentToShow == EnInputType.Text || showMessageInput) {
-          <chat-input-text class="container"
-            (send)="sendMessage($event)"
+        @if ((inputComponentToShow == EnInputType.Text || showMessageInput) && !(awaitingAnswer && questionnaireListOptions)) {
+          <chat-input-text #textControl class="container"
+            [inputType]="awaitingAnswer ? (questionnaireInputType ?? 'text') : 'text'"
+            [numberMax]="questionnaireNumberMax"
+            [numberStep]="questionnaireNumberStep"
+            (send)="sendMessage($event) && textControl.clearMessage()"
+            [sendBlocked]="sendBlocked"
             [pholder]="textInputPlaceHolder"
+            [initialValue]="restoredInput.text"
             [readOnly]="readOnly"
             [canSend]="canSend"
             >
@@ -178,14 +204,19 @@
   </div>
 
   <div class="search-engine">
-    <app-search-engine-body
-      [dimension]="this.task.dimensions[dimensionIndex]"
-      [worker]="this.worker"
-      [resetEvent]="resetSearchEngine"
-      [disableEvent]="disableSearchEngine"
-      (selectedRowEmitter)="getUrl($event)"
-      (resultEmitter)="storeSearchEngineRetrievedResponse($event)"
-      (queryEmitter)="storeSearchEngineUserQuery($event)">
-    </app-search-engine-body>
+    @for (scope of [taskIndex + ':' + dimensionIndex]; track scope) {
+      @if (task.documents[taskIndex] && task.dimensions[dimensionIndex]; as dimension) {
+        <app-search-engine-body
+          [documentIndex]="taskIndex"
+          [dimension]="dimension"
+          [worker]="worker"
+          [resetEvent]="resetSearchEngine"
+          [disableEvent]="disableSearchEngine"
+          (selectedRowEmitter)="getUrl($event.response)"
+          (resultEmitter)="storeSearchEngineRetrievedResponse($event)"
+          (queryEmitter)="storeSearchEngineUserQuery($event)">
+        </app-search-engine-body>
+      }
+    }
   </div>
 </div>

@@ -2,7 +2,7 @@
      Re-usable template that renders a batch of dimensions.
      Works for both INITIAL and POST forms via 'assessmentForm' + 'controlSuffix'.
      Notes:
-       - verifyUrlSelection(position) is now doc-aware (checks only dims applicable to CURRENT doc)
+       - verifyUrlSelection(position, assessmentForm, controlSuffix) is now doc-aware (checks only dims applicable to CURRENT doc)
        - Post-step gate is applied ONLY when postAssessment is true
        - Uses helper subdocs(documentIndex) to safely read optional 'subdocuments' (returns [])
      ──────────────────────────────────────────────────────────── -->
@@ -28,12 +28,12 @@
                                 [documentIndex]="documentIndex"
                                 [dimensionIndex]="dimension.index"
                                 [worker]="worker"
-                                [searchEngineForms]="searchEngineForms"
-                                [resultsRetrievedForms]="resultsRetrievedForms"
-                                (formEmitter)="storeSearchEngineUrl($event, dimension.index)">
+                                [assessmentForm]="assessmentForm"
+                                [controlSuffix]="controlSuffix"
+                                [resultsRetrievedForms]="resultsRetrievedForms">
                             </app-search-engine>
 
-                            @if (verifyUrlSelection(position) && (!postAssessment || checkIfDimensionIsEnabledForPostAssessment(dimension.name))) {
+                            @if (verifyUrlSelection(position, assessmentForm, controlSuffix) && (!postAssessment || checkIfDimensionIsEnabledForPostAssessment(dimension.name))) {
 
                                 @if (dimension.scale?.instructions; as ins) {
                                     @if (ins) {
@@ -102,7 +102,7 @@
                                                                         @for (mapping of dimension.scale.mapping; track mapping; let k = $index) {
                                                                             @if (!shouldHideNoAnswer(dimension, mapping)) {
                                                                                 <div>
-                                                                                    <mat-checkbox formControlName="{{ k }}" (change)="handleCheckbox($event, dimension, k)">
+                                                                                    <mat-checkbox formControlName="{{ k }}" (change)="handleCheckbox($event.checked, dimension, k, assessmentForm, controlSuffix)">
                                                                                         {{ mapping.label }}
                                                                                     </mat-checkbox>
                                                                                 </div>
@@ -145,7 +145,7 @@
                                                                     <div formGroupName="{{ dimension.name + '_list' + controlSuffix }}">
                                                                         @for (mapping of dimension.scale.mapping; track mapping; let k = $index) {
                                                                             <div>
-                                                                                <mat-checkbox formControlName="{{ k }}" (change)="handleCheckbox($event, dimension, k)">
+                                                                                <mat-checkbox formControlName="{{ k }}" (change)="handleCheckbox($event.checked, dimension, k, assessmentForm, controlSuffix)">
                                                                                     {{ mapping.label }}
                                                                                 </mat-checkbox>
                                                                             </div>
@@ -180,12 +180,7 @@
                                                                     (change)="task.storeDimensionValue($event, documentIndex, dimension.index, postAssessmentIndex, false)">
                                                             </mat-slider>
 
-                                                            @if (assessmentForm.controls[dimension.name + '_value' + controlSuffix].value == null || assessmentForm.controls[dimension.name + '_value' + controlSuffix].value === '') {
-                                                                <span>Value: 00:00.00</span>
-                                                            }
-                                                            @if (assessmentForm.controls[dimension.name + '_value' + controlSuffix].value != null && assessmentForm.controls[dimension.name + '_value' + controlSuffix].value !== '') {
-                                                                <span>Value: {{ videoTimestampVisualization(assessmentForm.controls[dimension.name + '_value' + controlSuffix].value) }}</span>
-                                                            }
+                                                            <span>Value: {{ videoTimestampVisualization(assessmentForm.controls[dimension.name + '_value' + controlSuffix].value ?? 0) }}</span>
 
                                                             @if (utilsService.hasError(assessmentForm, dimension.name + '_value' + controlSuffix, 'required')
                                                             && shouldShowValidation(assessmentForm, dimension.name + '_value' + controlSuffix)
@@ -311,12 +306,12 @@
                                 [documentIndex]="documentIndex"
                                 [dimensionIndex]="dimension.index"
                                 [worker]="worker"
-                                [searchEngineForms]="searchEngineForms"
-                                [resultsRetrievedForms]="resultsRetrievedForms"
-                                (formEmitter)="storeSearchEngineUrl($event, dimension.index)">
+                                [assessmentForm]="assessmentForm"
+                                [controlSuffix]="controlSuffix"
+                                [resultsRetrievedForms]="resultsRetrievedForms">
                             </app-search-engine>
 
-                            @if (verifyUrlSelection(position) && (!postAssessment || checkIfDimensionIsEnabledForPostAssessment(dimension.name))) {
+                            @if (verifyUrlSelection(position, assessmentForm, controlSuffix) && (!postAssessment || checkIfDimensionIsEnabledForPostAssessment(dimension.name))) {
 
                                 <div class="{{ (dimensions.length === 1) ? 'dimension-matrix dimension-matrix-single' : 'dimension-matrix dimension-matrix-multiple' }}">
 
@@ -478,9 +473,9 @@
                                     [documentIndex]="documentIndex"
                                     [dimensionIndex]="dimension.index"
                                     [worker]="worker"
-                                    [searchEngineForms]="searchEngineForms"
-                                    [resultsRetrievedForms]="resultsRetrievedForms"
-                                    (formEmitter)="storeSearchEngineUrl($event, dimension.index)">
+                                    [assessmentForm]="assessmentForm"
+                                    [controlSuffix]="controlSuffix"
+                                    [resultsRetrievedForms]="resultsRetrievedForms">
                                 </app-search-engine>
 
                                 @if (dimension.scale) {

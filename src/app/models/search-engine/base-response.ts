@@ -1,3 +1,15 @@
+interface SearchResponseParameters extends Record<string, unknown> {
+    identifier?: string;
+    date_last_crawled?: string;
+    display_url?: string;
+    page_language?: string;
+    is_navigational?: boolean;
+    is_family_friendly?: boolean;
+    extra_snippets?: string[];
+    sort_title?: string;
+    resultUUID?: string | null;
+}
+
 /*
  * This class provides an implementation for the base type of response emitted by SearchEngineBodyComponent using a <<resultEmitter>>.
  * It represents the result of the <<decodeResponse>> operation applied to a raw responses returned by one of the search engine services.
@@ -12,7 +24,7 @@ export class BaseResponse {
     visited: boolean;
 
     /* Additional parameters*/
-    parameters: { [key: string]: any } = {};
+    parameters: SearchResponseParameters = {};
 
     constructor(
         url: string,
@@ -26,11 +38,11 @@ export class BaseResponse {
         this.visited = visited;
     }
 
-    public setParameter(parameter: string, value: any) {
+    public setParameter<K extends string>(parameter: K, value: SearchResponseParameters[K]) {
         this.parameters[parameter] = value
     }
 
-    public getParameter(parameter: string) {
+    public getParameter<K extends string>(parameter: K): SearchResponseParameters[K] {
         return this.parameters[parameter]
     }
 

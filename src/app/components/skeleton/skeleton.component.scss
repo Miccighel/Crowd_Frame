@@ -3,6 +3,50 @@ mat-horizontal-stepper mat-card-content, mat-horizontal-stepper mat-card-title {
     margin: 1em auto !important;
 }
 
+.step-navigation-status {
+    position: fixed;
+    right: max(1rem, env(safe-area-inset-right));
+    bottom: max(1rem, env(safe-area-inset-bottom));
+    z-index: 20;
+    pointer-events: none;
+}
+
+.step-navigation-indicator {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.75rem 1rem;
+    border-radius: 2rem;
+    background: var(--mat-sys-surface, white);
+    color: var(--mat-sys-on-surface, #222);
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
+}
+
+.worker-personal-link {
+    display: flex;
+    flex: 1;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.75rem;
+    min-width: 0;
+    white-space: normal;
+    font-size: 0.875rem;
+}
+
+@media (max-width: 900px) {
+    mat-toolbar .worker-personal-link {
+        order: 1;
+        flex-basis: 100%;
+    }
+}
+
+@media (max-width: 1024px) {
+    /* A snackbar can span the bottom edge on narrow screens. */
+    body:has(mat-snack-bar-container) .step-navigation-status {
+        bottom: calc(max(1rem, env(safe-area-inset-bottom)) + 5rem);
+    }
+}
+
 mat-horizontal-stepper mat-card-actions {
     margin: 1% auto 1em auto;
 }

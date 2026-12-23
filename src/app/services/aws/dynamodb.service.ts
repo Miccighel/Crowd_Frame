@@ -271,6 +271,33 @@ export class DynamoDBService {
         );
     }
 
+    /* Refresh an ACL row by its primary key after finding it through an index. */
+    async getCurrentACLRecord(cfg: Cfg, indexed: Record<string, any>) {
+        const {table_acl_name: table} = this.ensureClients(cfg);
+        const {pk, sk} = await this.getAclKeySchema(table);
+        const names: Record<string, string> = {'#pk': pk};
+        const values: Record<string, any> = {':pk': indexed[pk]};
+        let condition = '#pk = :pk';
+        if (sk) {
+            names['#sk'] = sk;
+            values[':sk'] = indexed[sk];
+            condition += ' AND #sk = :sk';
+        }
+        const result = await this.send<QueryCommandOutput>(
+            this.getDoc(),
+            new QueryCommand({
+                TableName: table,
+                ConsistentRead: true,
+                KeyConditionExpression: condition,
+                ExpressionAttributeNames: names,
+                ExpressionAttributeValues: values,
+                Limit: 1
+            }),
+            'Query(ACL by primary key)'
+        );
+        return result.Items?.[0];
+    }
+
     /* ACL by unit id (GSI: unit_id-index) */
     async getACLRecordUnitId(
         cfg: Cfg | any,
@@ -590,7 +617,8 @@ export class DynamoDBService {
         worker: Worker,
         task: Task,
         data: Record<string, any>,
-        sameSeq = false
+        sameSeq = false,
+        sequenceNumber = task.sequenceNumber
     ): Promise<PutCommandOutput> {
         const ncfg = this.ensureClients(cfg);
 
@@ -598,7 +626,7 @@ export class DynamoDBService {
         const ip = (typeof rawIp === 'string' ? rawIp : rawIp?.ip) ?? 'unknown';
 
         const seqBase = `${worker.identifier}-${ip}-${task.unitId}-${task.tryCurrent}`;
-        const sequence = `${seqBase}-${task.sequenceNumber}`;
+        const sequence = `${seqBase}-${sequenceNumber}`;
 
         /* Flatten 'info' fields; avoid clashing with the 'sequence' attribute */
         const infoItem = Object.entries(data['info'] ?? {}).reduce(

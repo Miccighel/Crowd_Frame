@@ -1,8 +1,10 @@
+import type {UntypedFormGroup} from '@angular/forms';
 /* Settings */
 import {TaskSettings} from "./task-settings";
 /* Models */
 import type {Hit, HitDocument} from "./hit";
 import {DataRecord, type SavedDataRecord} from "./data-record";
+import type {SavedDimensionSelection, SavedRetrievedResponses, SavedSearchQuery, SavedSelectedResponse, SavedSeries} from "./data-record";
 import {BaseInstruction} from "./instructions/base-instruction";
 import {EvaluationInstruction} from "./instructions/evaluation-instruction";
 import {Document} from "../../../../data/build/skeleton/document";
@@ -15,6 +17,8 @@ import {NoteLaws} from "./annotators/notes-laws";
 /* Search Engine */
 import {PreRetrievedResultsSettings, SearchEngineSettings} from "../search-engine/search-engine-settings";
 import {PreRetrievedResult} from "../search-engine/pre-retrieved-result";
+import type {BaseResponse} from "../search-engine/base-response";
+import type {SearchQueryEvent, SearchResultsEvent, SearchVisitedResponse} from "../search-engine/search-engine-events";
 
 export class Task {
 
@@ -59,6 +63,8 @@ export class Task {
 
     /* Reference to the current questionnaires */
     questionnaires: Array<Questionnaire>;
+    questionnaireIndexesStart: number[] = [];
+    questionnaireIndexesEnd: number[] = [];
 
     /* Reference to the current dimension */
     currentDimension: number;
@@ -120,11 +126,8 @@ export class Task {
     /* Array of messages, one for each document, which indicate if the goldCheck fail message has to be shown */
     showMessageFailGoldCheck: Array<String>;
 
-    /* Array of boolean flags to understand if there is an interaction with one of the forms. The first position is reserved for the base one,
-     * and the following ones for the additional forms. So, the overall length will be "1 + post-assessment steps amount" */
-    initialAssessmentFormInteraction: Array<Array<boolean>>
-    /* Array of boolean flags indicating whether following assessments are allowed for each post-assessment step */
-    followingAssessmentAllowed: Array<Array<boolean>>
+    /* Flags for the post-assessment phases opened for each document. */
+    followingAssessmentAllowed: boolean[][];
 
     constructor() {
         this.dataRecords = new Array<DataRecord>()
@@ -164,7 +167,7 @@ export class Task {
             }
         } else if (stepIndex < this.questionnaireAmountStart) {
             elementType = "Q";
-            elementIndex = stepIndex;
+            elementIndex = this.questionnaireIndexesStart[stepIndex];
             elementLabel = `Q${elementIndex + 1}`;
         } else if (
             stepIndex >= this.questionnaireAmountStart + this.documentsAmount &&
@@ -172,7 +175,8 @@ export class Task {
             this.questionnaireAmountEnd > 0
         ) {
             elementType = "Q";
-            elementIndex = stepIndex - this.documentsAmount;
+            const offset = stepIndex - this.questionnaireAmountStart - this.documentsAmount;
+            elementIndex = this.questionnaireIndexesEnd[offset];
             elementLabel = `Q${elementIndex + 1}`;
         } else if (
             stepIndex >= this.questionnaireAmountStart + this.documentsAmount &&
@@ -196,6 +200,13 @@ export class Task {
             overallIndex: stepIndex,
             elementLabel: elementLabel
         };
+    }
+
+    public getQuestionnaireStepIndex(questionnaireIndex: number): number {
+        const start = this.questionnaireIndexesStart.indexOf(questionnaireIndex);
+        if (start >= 0) return start;
+        return this.questionnaireAmountStart + this.documentsAmount +
+            this.questionnaireIndexesEnd.indexOf(questionnaireIndex);
     }
 
     public getElementsNumber() {
@@ -396,17 +407,17 @@ export class Task {
         /* The array of questionnaires is initialized */
         this.questionnaires = new Array<Questionnaire>();
         this.questionnaireAmount = rawQuestionnaires.length;
-        this.questionnaireAmountStart = 0;
-        this.questionnaireAmountEnd = 0;
+        this.questionnaireIndexesStart = [];
+        this.questionnaireIndexesEnd = [];
         /* Each questionnaire is parsed using the Questionnaire class */
         for (let index = 0; index < this.questionnaireAmount; index++) {
             let questionnaire = new Questionnaire(index, rawQuestionnaires[index]);
             this.questionnaires.push(questionnaire);
-            if (questionnaire.position == "start" || questionnaire.position == null)
-                this.questionnaireAmountStart = this.questionnaireAmountStart + 1;
-            if (questionnaire.position == "end")
-                this.questionnaireAmountEnd = this.questionnaireAmountEnd + 1;
+            if (questionnaire.position === "end") this.questionnaireIndexesEnd.push(index);
+            else this.questionnaireIndexesStart.push(index);
         }
+        this.questionnaireAmountStart = this.questionnaireIndexesStart.length;
+        this.questionnaireAmountEnd = this.questionnaireIndexesEnd.length;
         this.mostRecentDataRecordsForQuestionnaires = new Array<DataRecord>(this.questionnaireAmount)
         for (let index = 0; index < this.questionnaireAmount; index++)
             this.mostRecentDataRecordsForQuestionnaires[index] = this.retrieveMostRecentDataRecord('questionnaire', index)
@@ -443,34 +454,33 @@ export class Task {
 
         /* Interval scales (min/max per document) */
         if (this.dimensions.some(dimension => dimension.scale instanceof ScaleInterval)) {
-            const intervalDim = this.dimensions.find(d => d.scale instanceof ScaleInterval);
-
             this.dimensionIntervalMinValues = new Array<number>(this.documentsAmount);
             this.dimensionIntervalMaxValues = new Array<number>(this.documentsAmount);
 
-            if (intervalDim?.scale instanceof ScaleInterval) {
-                for (let index = 0; index < this.documentsAmount; index++) {
-                    if (this.settings.attributesMain.some(attribute => attribute.is_video) && this.documents[index]['video_duration']) {
-                        this.dimensionIntervalMaxValues[index] = this.documents[index]['video_duration'];
-                    } else {
-                        this.dimensionIntervalMaxValues[index] = intervalDim.scale.max;
-                    }
-                    this.dimensionIntervalMinValues[index] = intervalDim.scale.min;
-                }
+            for (let index = 0; index < this.documentsAmount; index++) {
+                const document = this.documents[index];
+                const interval = this.dimensions.find(dimension => dimension.scale instanceof ScaleInterval &&
+                    this.checkCurrentTaskType(document, dimension.task_type));
+                if (!(interval?.scale instanceof ScaleInterval)) continue;
+
+                const duration = this.getVideoAttributes(index).length ? document['video_duration'] : null;
+                this.dimensionIntervalMinValues[index] = interval.scale.min;
+                this.dimensionIntervalMaxValues[index] = duration || interval.scale.max;
             }
         }
 
-        /* Initialize pairwise selection flags per document/dimension.
-           Derive pairCount from documentsPairwiseSelection length (no direct doc.subdocuments access). */
+        /* Restore which elements were already rated in each pairwise dimension. */
         for (let i = 0; i < this.documentsAmount; i++) {
             this.dimensionsPairwiseSelection[i] = [];
 
-            const pairCount = Array.isArray(this.documentsPairwiseSelection?.[i])
-                ? this.documentsPairwiseSelection[i].length
-                : 0;
-
+            const pairCount = this.documentsPairwiseSelection?.[i]?.length ?? 0;
+            const answers = this.mostRecentDataRecordsForDocuments?.[i]?.loadAnswers() ?? {};
             for (let j = 0; j < this.dimensionsAmount; j++) {
-                this.dimensionsPairwiseSelection[i][j] = pairCount > 0 ? Array(pairCount).fill(false) : [];
+                const dimension = this.dimensions[j];
+                this.dimensionsPairwiseSelection[i][j] = Array.from({length: pairCount}, (_, elementIndex) => {
+                    const value = answers[`${dimension.name}_value_element_${elementIndex}`];
+                    return !!dimension.pairwise && value != null && value !== "";
+                });
             }
         }
 
@@ -549,45 +559,39 @@ export class Task {
     }
 
     public initializePostAssessment() {
-        this.initialAssessmentFormInteraction = Array(this.documents.length)
-        this.followingAssessmentAllowed = Array(this.documents.length)
-        for (let index = 0; index < this.documents.length; index++) {
-            if (this.settings.post_assessment) {
-                /* The '+1' indicates that the count includes the base assessment form as well. */
-                this.initialAssessmentFormInteraction[index] = Array(this.settings.attributesPost.length + 1).fill(false);
-                this.followingAssessmentAllowed[index] = Array(this.settings.attributesPost.length + 1).fill(false);
-            } else {
-                this.initialAssessmentFormInteraction[index] = Array(0)
-                this.followingAssessmentAllowed[index] = Array(0)
-            }
-        }
+        this.followingAssessmentAllowed = this.documents.map(() => this.settings.attributesPost.map(() => false));
     }
 
     /* #################### GOLD CHECKS #################### */
 
-    public generateGoldConfiguration(goldDocuments, goldDimensions, documentsForm, notes) {
-        let goldConfiguration = [];
+    public generateGoldConfiguration(
+        goldDocuments: Document[],
+        goldDimensions: Dimension[],
+        documentsForm: Array<UntypedFormGroup | undefined>,
+        notes?: Note[][]
+    ) {
+        const goldConfiguration = [];
+        const dimensionsByName = new Map(goldDimensions.map(dimension => [dimension.name, dimension]));
+        const fieldSuffix = /_(value|justification|url|list)(?:_(?:element|post)_\d+)?$/;
 
-        /* For each gold document its attribute, answers and notes are retrieved to build a gold configuration */
-        for (let goldDocument of goldDocuments) {
-            if (goldDocument.index < documentsForm.length) {
-                let currentConfiguration = {};
-                currentConfiguration["document"] = goldDocument;
-                let answers = {};
-                for (let goldDimension of goldDimensions) {
-                    for (let [attribute, value] of Object.entries(
-                        documentsForm[goldDocument.index].value
-                    )) {
-                        let dimensionName = attribute.split("_")[0];
-                        if (dimensionName == goldDimension.name) {
-                            answers[attribute] = goldDimension.scale && goldDimension.scale instanceof ScaleMagnitude ? +String(value).replace(/,/g, "") : value;
-                        }
-                    }
-                }
-                currentConfiguration["answers"] = answers;
-                currentConfiguration["notes"] = notes ? notes[goldDocument.index] : [];
-                goldConfiguration.push(currentConfiguration);
+        for (const document of goldDocuments) {
+            const form = documentsForm[document.index];
+            if (!form) continue;
+
+            const answers: Record<string, unknown> = {};
+            for (const [attribute, value] of Object.entries(form.value)) {
+                const field = fieldSuffix.exec(attribute);
+                if (!field) continue;
+
+                const dimension = dimensionsByName.get(attribute.slice(0, field.index));
+                if (!dimension) continue;
+
+                answers[attribute] = field[1] === 'value' && dimension.scale instanceof ScaleMagnitude
+                    ? +String(value).replace(/,/g, "")
+                    : value;
             }
+
+            goldConfiguration.push({document, answers, notes: notes ? notes[document.index] : []});
         }
 
         return goldConfiguration;
@@ -632,7 +636,7 @@ export class Task {
                     if (timeCheckAmount["questionnaire_position_end"] && !isStart)
                         currentTime = timeCheckAmount["questionnaire_position_end"]
 
-                    let idx = isStart ? i : i - this.documentsAmount
+                    const idx = this.getElementIndex(i).elementIndex
                     let currentName = this.questionnaires[idx]["name"]
                     if (timeCheckAmount["questionnaire_name"] && timeCheckAmount["questionnaire_name"][currentName])
                         currentTime = timeCheckAmount["questionnaire_name"][currentName]
@@ -643,10 +647,10 @@ export class Task {
         return times
     }
 
-    public timeSpentOk(): boolean {
+    public timeSpentOk(skippedSteps?: ReadonlySet<number>): boolean {
         const required = this.getTimesCheckAmount();
         for (let i = 0; i < this.timestampsElapsed.length; i++) {
-            if (this.timestampsElapsed[i] < required[i]) return false;
+            if (!skippedSteps?.has(i) && this.timestampsElapsed[i] < required[i]) return false;
         }
         return true;
     }
@@ -735,7 +739,9 @@ export class Task {
         /* The event triggered by a MatRadioButton is an object with two keys: 'source' and 'value'. The latter contains the selected value. */
         /* The event triggered by a MatInput, on the other hand, is a complex object stored with the 'source' key.
          * This time, the value can be accessed by exploring the 'target' attribute within the 'source' object. */
-        let currentValue = String(Object.keys(eventData).includes('value') ? eventData.value : eventData.target.value)
+        const value = Object.keys(eventData).includes('value') ? eventData.value : eventData.target.value;
+        const currentValue = !justification && value && typeof value === 'object' && !Array.isArray(value)
+            && Object.values(value).every(checked => typeof checked === 'boolean') ? {...value} : String(value);
         /* The current document, dimension and user query are copied from parameters */
         let currentDocument = document;
         let currentDimension = dimension;
@@ -755,6 +761,7 @@ export class Task {
                 dimension: currentDimension,
                 index: selectedValues.length,
                 timestamp: timeInSeconds,
+                try: this.tryCurrent,
                 value: currentValue,
             }
             if (postAssessment)
@@ -762,7 +769,7 @@ export class Task {
             /* If the justification flag is true, the current value represents the justification required for the current dimension. Therefore, the payload is adjusted accordingly */
             if (justification) {
                 delete selectedValue['value']
-                selectedValue['justification'] = currentValue
+                selectedValue['justification'] = String(value)
             }
             selectedValues.push(selectedValue);
             /* The data array within the data structure is updated */
@@ -779,13 +786,14 @@ export class Task {
                 dimension: currentDimension,
                 index: 0,
                 timestamp: timeInSeconds,
+                try: this.tryCurrent,
                 value: currentValue,
             }
             if (postAssessment)
                 selectedValue['post_assessment'] = postAssessment
             if (justification) {
                 delete selectedValue['value']
-                selectedValue['justification'] = currentValue
+                selectedValue['justification'] = String(value)
             }
             this.dimensionsSelectedValues[currentDocument]["data"] = [selectedValue];
             /* The total amount of selected values for the current document is set to 1. */
@@ -809,7 +817,7 @@ export class Task {
      * This information is parsed and stored in the corresponding data structure.
      */
     public storeSearchEngineUserQuery(
-        queryData: Object,
+        queryData: SearchQueryEvent,
         document: Document,
         dimension: Dimension
     ) {
@@ -858,6 +866,20 @@ export class Task {
         }
     }
 
+    private latestSearchQueryIndex(document: Document, dimension: Dimension): number {
+        const queries = this.searchEngineQueries[document.index]?.["data"] ?? [];
+        return Object.values<SavedSearchQuery>(queries)
+            .filter(query => query.document === document.index && query.dimension === dimension.index)
+            .at(-1)?.index ?? -1;
+    }
+
+    private searchResultGroups(document: Document, dimension: Dimension): SavedRetrievedResponses[] {
+        const responses = this.searchEngineRetrievedResponses[document.index]?.["data"] ?? [];
+        return Object.values<SavedRetrievedResponses>(responses).filter(group =>
+            group.document === document.index && group.dimension === dimension.index && Array.isArray(group.response)
+        );
+    }
+
     /*
      * This function intercepts a <resultEmitter> triggered by an instance of the search engine.
      * The parameter is a JSON object which holds an array of <BaseResponse> objects, one for each search result.
@@ -865,12 +887,13 @@ export class Task {
      * These information are parsed and stored in the corresponding data structure.
      */
     public storeSearchEngineRetrievedResponse(
-        retrievedResponseData: Object,
+        retrievedResponseData: SearchResultsEvent,
         document: Document,
         dimension: Dimension
     ) {
         let currentRetrievedResponses = retrievedResponseData['decodedResponses'];
         let timeInSeconds = Date.now() / 1000;
+        const query = retrievedResponseData.queryIndex ?? this.latestSearchQueryIndex(document, dimension);
         /* If some responses for the current document already exists*/
         if (this.searchEngineRetrievedResponses[document.index]["groups"] > 0) {
             /* The new response is pushed into current document data array along with its query document_index */
@@ -880,12 +903,14 @@ export class Task {
             storedResponses.push({
                 document: document.index,
                 dimension: dimension.index,
-                query: this.searchEngineQueries[document.index]["amount"] - 1,
+                query,
                 index: storedResponses.length,
                 timestamp: timeInSeconds,
                 estimated_matches: retrievedResponseData['estimatedMatches'],
                 results_retrieved: retrievedResponseData['resultsRetrieved'],
                 results_to_skip: retrievedResponseData['resultsToSkip'],
+                next_provider_page: retrievedResponseData.nextProviderPage,
+                request_failed: retrievedResponseData.requestFailed,
                 results_amount: retrievedResponseData['resultsAmount'],
                 page_index: retrievedResponseData['pageIndex'],
                 page_size: retrievedResponseData['pageSize'],
@@ -905,12 +930,14 @@ export class Task {
                 {
                     document: document.index,
                     dimension: dimension.index,
-                    query: this.searchEngineQueries[document.index]["amount"] - 1,
+                    query,
                     index: 0,
                     timestamp: timeInSeconds,
                     estimated_matches: retrievedResponseData['estimatedMatches'],
                     results_retrieved: retrievedResponseData['resultsRetrieved'],
                     results_to_skip: retrievedResponseData['resultsToSkip'],
+                    next_provider_page: retrievedResponseData.nextProviderPage,
+                    request_failed: retrievedResponseData.requestFailed,
                     results_amount: retrievedResponseData['resultsAmount'],
                     page_index: retrievedResponseData['pageIndex'],
                     page_size: retrievedResponseData['pageSize'],
@@ -932,12 +959,16 @@ export class Task {
      * These information are parsed and stored in the corresponding data structure.
      */
     public storeSearchEngineSelectedResponse(
-        selectedResponseData: Object,
+        selectedResponseData: BaseResponse,
         document: Document,
-        dimension: Dimension
+        dimension: Dimension,
+        queryIndex?: number
     ) {
         let currentSelectedResponse = selectedResponseData;
         let timeInSeconds = Date.now() / 1000;
+        const originalGroup = this.searchResultGroups(document, dimension)
+            .find(group => group.response.includes(selectedResponseData));
+        const query = queryIndex ?? originalGroup?.query ?? this.latestSearchQueryIndex(document, dimension);
         /* If some responses for the current document already exists*/
         if (this.searchEngineSelectedResponses[document.index]["amount"] > 0) {
             /* The new response is pushed into current document data array along with its query document_index */
@@ -947,7 +978,7 @@ export class Task {
             storedResponses.push({
                 document: document.index,
                 dimension: dimension.index,
-                query: this.searchEngineQueries[document.index]["amount"] - 1,
+                query,
                 index: storedResponses.length,
                 timestamp: timeInSeconds,
                 response: currentSelectedResponse,
@@ -966,8 +997,7 @@ export class Task {
                 {
                     document: document.index,
                     dimension: dimension.index,
-                    query:
-                        this.searchEngineQueries[document.index]["amount"] - 1,
+                    query,
                     index: 0,
                     timestamp: timeInSeconds,
                     response: currentSelectedResponse,
@@ -981,21 +1011,22 @@ export class Task {
 
 
     public storeSearchEngineVisitedResponse(
-        visitedResponseData: Object,
+        visitedResponseData: SearchVisitedResponse,
         document: Document,
         dimension: Dimension
     ) {
-        if (this.searchEngineRetrievedResponses[document.index]["groups"] > 0) {
-            const query = this.searchEngineQueries[document.index]["amount"] - 1;
-            const groupToUpdate = this.searchEngineRetrievedResponses[document.index]["data"].findIndex(group => group.query === query && group.dimension === dimension.index && group.document === document.index)
-            if (groupToUpdate != -1) {
-                const responseToUpdate = this.searchEngineRetrievedResponses[document.index]["data"][groupToUpdate]['response'].findIndex(response => response.url === visitedResponseData['url'] && response.name === visitedResponseData['name'])
-                if (responseToUpdate != -1) {
-                    this.searchEngineRetrievedResponses[document.index]["data"][groupToUpdate]["response"][responseToUpdate]['visited'] = true
+        const groups = this.searchResultGroups(document, dimension);
+        const originalGroup = groups.find(group => group.response.some(response => response === visitedResponseData));
+        const query = originalGroup?.query ?? this.latestSearchQueryIndex(document, dimension);
+
+        for (const group of groups) {
+            if (group.query !== query) continue;
+            for (const response of group.response) {
+                if (response.url === visitedResponseData.url && response.name === visitedResponseData.name) {
+                    response.visited = true;
                 }
             }
         }
-
     }
 
     public retrieveSearchEnginePreRetrievedResults(documentIndex: number) {
@@ -1079,6 +1110,15 @@ export class Task {
         return count;
     }
 
+    public getVideoAttributes(documentIndex: number) {
+        const document = this.documents[documentIndex];
+        return this.settings.attributesMain.filter(attribute => {
+            const source = document?.[attribute.name];
+            return attribute.is_video && typeof source === 'string' && source.trim() !== '' &&
+                this.checkCurrentTaskType(document, attribute.show);
+        });
+    }
+
     public checkCurrentTaskType(document: Document, taskTypesList) {
         // Explicitly hidden
         if (taskTypesList === false) return false;
@@ -1105,6 +1145,34 @@ export class Task {
 
         // Fallback: not visible
         return false;
+    }
+
+    public hasRequiredSearchSources(
+        documentIndex: number,
+        forms: Array<UntypedFormGroup | undefined>,
+        position = 'bottom'
+    ): boolean {
+        const positions = ['top', 'middle', 'bottom'];
+        const lastPosition = positions.indexOf(position);
+        const document = this.documents[documentIndex];
+
+        for (const dimension of this.dimensions) {
+            if (!dimension.url || (typeof dimension.url !== 'boolean' && !dimension.url.enable)) continue;
+            const layout = dimension.style;
+            if (layout?.type !== 'list' && (layout?.type !== 'matrix' || dimension.pairwise)) continue;
+            const dimensionPosition = positions.indexOf(layout.position);
+            if (dimensionPosition < 0 || dimensionPosition > lastPosition) continue;
+            if (!this.checkCurrentTaskType(document, dimension.task_type)) continue;
+
+            const urlKey = `${dimension.name}_url`;
+            const hasSource = forms.some((form, index) => {
+                const key = index > 0 ? `${urlKey}_post_${index}` : urlKey;
+                const url = form?.get(key)?.value;
+                return typeof url === 'string' && url.trim().length > 0;
+            });
+            if (!hasSource) return false;
+        }
+        return true;
     }
 
     /* #################### POST ASSESSMENT #################### */
@@ -1151,27 +1219,20 @@ export class Task {
         return indexes
     }
 
-    public retrieveIndexOfLastPostAssessmentStep() {
-        let highestIndex = 0
-        for (let attributePostAssessment of this.settings.attributesPost) {
-            highestIndex = Math.max(highestIndex, attributePostAssessment.index)
-        }
-        return highestIndex
-    }
-
     public retrieveMostRecentAnswersForPostAssessment(documentIndex: number, postAssessmentIndex: number) {
         let mostRecentDataRecord = this.mostRecentDataRecordsForDocuments[documentIndex]
         let dimensions = this.dimensions;
         let controlSuffix = `_post_${postAssessmentIndex}`
         let postAssessmentAnswers = {}
         if (mostRecentDataRecord) {
-            let answers = mostRecentDataRecord.loadAnswers()
+            let answers = mostRecentDataRecord.loadAnswers(true)
             for (const [answer, value] of Object.entries(answers)) {
                 for (let dimension of dimensions) {
                     if (
                         (answer == `${dimension.name}_justification${controlSuffix}`) ||
                         (answer == `${dimension.name}_value${controlSuffix}`) ||
-                        (answer == `${dimension.name}_list${controlSuffix}`)
+                        (answer == `${dimension.name}_list${controlSuffix}`) ||
+                        (answer == `${dimension.name}_url${controlSuffix}`)
                     ) {
                         postAssessmentAnswers[answer] = value
                     }
@@ -1181,7 +1242,29 @@ export class Task {
         return postAssessmentAnswers
     }
 
+    public validatePostAssessmentForms(forms: UntypedFormGroup[] = []): boolean {
+        const lastIndex = this.settings.attributesPost.length - 1;
+        for (let index = 0; index <= lastIndex; index++) {
+            const form = forms[index];
+            if (form?.valid) continue;
+            if (index < lastIndex && form?.disabled) continue;
+            return false;
+        }
+        return true;
+    }
+
     /* #################### PAYLOADS #################### */
+
+    public collectAdditionalAssessmentAnswers(forms: UntypedFormGroup[] = []): Record<string, unknown> {
+        const answers: Record<string, unknown> = {};
+        for (const form of forms) {
+            if (!form) continue;
+            for (const [name, control] of Object.entries(form.controls)) {
+                answers[name] = control.value;
+            }
+        }
+        return answers;
+    }
 
     public buildTaskInitialPayload(worker) {
         let data = {};
@@ -1292,10 +1375,10 @@ export class Task {
         /* Optional extras (used by Chat widget to attach telemetry) */
         opts?: {
             chatExtras?: {
-                dimensions_selected?: { data: any[]; amount: number };
-                queries?: { data: any[]; amount: number };
-                responses_retrieved?: { data: any[]; amount: number; groups?: number };
-                responses_selected?: { data: any[]; amount: number };
+                dimensions_selected?: SavedSeries<SavedDimensionSelection>;
+                queries?: SavedSeries<SavedSearchQuery>;
+                responses_retrieved?: SavedSeries<SavedRetrievedResponses>;
+                responses_selected?: SavedSeries<SavedSelectedResponse>;
             };
         }
     ): Record<string, any> {
@@ -1352,6 +1435,14 @@ export class Task {
             }
         }
 
+        const documentAnswers = {...answers};
+        const pairwiseSelection = this.documentsPairwiseSelection?.[documentIndex];
+        if (this.settings.modality === "pairwise" && pairwiseSelection?.includes(true)) {
+            pairwiseSelection.forEach((selected, index) => {
+                documentAnswers[`element_${index}_selected`] = selected;
+            });
+        }
+
         /* ---------- Core envelope (stable fields) ---------- */
         const data: Record<string, any> = {
             /* Info block: mirrors ACL/data sequencing and element identity. */
@@ -1365,7 +1456,7 @@ export class Task {
             },
 
             /* Answers at this event. */
-            answers: answers ?? {},                         /* initial assessment answers */
+            answers: documentAnswers,                       /* initial assessment answers */
             additional_answers: additionalAnswers ?? {},    /* post-assessment answers (if any) */
 
             /* Free-form notes collected by annotators (if your flow uses them). */

@@ -11,7 +11,7 @@
     --divider: var(--divider, rgba(0, 0, 0, 0.12));
 }
 
-/* Meta grid for Type / Position / Description / Allow Back */
+/* Questionnaire settings */
 .qs-meta-grid {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -49,18 +49,47 @@
     margin: var(--gap-2) 0;
 }
 
+/* Keep each Likert option together when the fields wrap. */
+.qs-mapping {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+    margin-top: 16px;
+}
+
+.qs-mapping mat-form-field {
+    flex: 1 1 140px;
+    min-width: 0;
+}
+
+.qs-mapping mat-form-field:first-child {
+    flex-grow: 2;
+}
+
+.qs-mapping mat-slide-toggle,
+.qs-mapping button {
+    margin-bottom: 20px;
+}
+
 /* Validation summary */
 .qs-validation {
     display: flex;
     gap: var(--gap-2);
-    align-items: center;
+    align-items: flex-start;
     margin: var(--gap-2) 0 var(--gap-3);
     font-size: 13px;
 }
 
 .qs-validation mat-icon {
+    flex-shrink: 0;
     opacity: 0.7;
     font-size: 20px;
+}
+
+.qs-validation ul {
+    margin: 0;
+    padding-inline-start: var(--gap-3);
 }
 
 /* Add subtle separators between multiple messages on one line */

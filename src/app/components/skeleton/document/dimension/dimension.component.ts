@@ -27,11 +27,6 @@ import {Dimension, ScaleCategorical, ScaleInterval, ScaleMagnitude} from '../../
 import {Worker} from '../../../../models/worker/worker';
 import {DataRecord} from '../../../../models/skeleton/data-record';
 
-export interface AssessmentFormValidity {
-    postAssessmentIndex: number;
-    allValuesNotEmpty: boolean;
-}
-
 @Component({
     selector: 'app-dimension',
     templateUrl: './dimension.component.html',
@@ -51,11 +46,9 @@ export class DimensionComponent implements OnInit, OnChanges {
     @Input() documentIndex: number;
     @Input() documentsForm: Array<UntypedFormGroup>;
     @Input() documentsFormsAdditional: Array<Array<UntypedFormGroup>>;
-    @Input() searchEngineForms: Array<Array<UntypedFormGroup>>;
     @Input() resultsRetrievedForms: Array<Array<Object>>;
     @Input() postAssessment: boolean;
     @Input() postAssessmentIndex: number;
-    @Input() initialAssessmentFormInteraction: boolean;
     @Input() followingAssessmentAllowed: boolean;
 
     /* #################### LOCAL ATTRIBUTES #################### */
@@ -70,8 +63,6 @@ export class DimensionComponent implements OnInit, OnChanges {
 
     /* #################### EMITTERS #################### */
     @Output() formEmitter: EventEmitter<Object>;
-    @Output() assessmentFormValidityEmitter: EventEmitter<AssessmentFormValidity>;
-    @Output() followingAssessmentAllowedEmitter: EventEmitter<boolean>;
 
     constructor(
         changeDetector: ChangeDetectorRef,
@@ -85,8 +76,6 @@ export class DimensionComponent implements OnInit, OnChanges {
         this.formBuilder = formBuilder;
         this.task = this.sectionService.task;
         this.formEmitter = new EventEmitter<Object>();
-        this.assessmentFormValidityEmitter = new EventEmitter<AssessmentFormValidity>();
-        this.followingAssessmentAllowedEmitter = new EventEmitter<boolean>();
     }
 
     /* ---------------------- helpers: disabled state ---------------------- */
@@ -102,8 +91,7 @@ export class DimensionComponent implements OnInit, OnChanges {
      * and interval controls accordingly (no template [disabled] bindings).
      */
     private setupDynamicDisableSubscriptions(form: UntypedFormGroup, suffix: string) {
-        const isVideo = this.task?.settings?.attributesMain?.some(a => a.is_video);
-        if (!isVideo) return;
+        if (!this.task.getVideoAttributes(this.documentIndex).length) return;
 
         const primary = this.getPrimaryCategoricalDimension();
         if (!primary || !(primary.scale instanceof ScaleCategorical)) return;
@@ -143,13 +131,23 @@ export class DimensionComponent implements OnInit, OnChanges {
      */
     public initializeControls(controlSuffix: string) {
         const controlsConfig: any = {};
-        const previousAnswers = this.mostRecentDataRecord?.loadAnswers() ?? {};
+        const previousAnswers = this.mostRecentDataRecord?.loadAnswers(controlSuffix !== '') ?? {};
 
         for (let index_dimension = 0; index_dimension < this.task.dimensions.length; index_dimension++) {
             const dimension: Dimension = this.task.dimensions[index_dimension];
 
             if (!this.task.checkCurrentTaskType(this.task.documents[this.documentIndex], dimension.task_type)) {
                 continue;
+            }
+
+            const urlKey = `${dimension.name}_url`;
+            const urlControlName = urlKey + controlSuffix;
+            const savedUrl = previousAnswers[urlControlName];
+            if (dimension.url && (typeof dimension.url === 'boolean' || dimension.url.enable || savedUrl)) {
+                const previousUrl = controlSuffix ? this.getPreviousSearchEngineUrl(urlKey) : undefined;
+                controlsConfig[urlControlName] = new UntypedFormControl(
+                    savedUrl ?? previousUrl ?? previousAnswers[urlKey] ?? ''
+                );
             }
 
             /* ───────────── NON-PAIRWISE ───────────── */
@@ -162,10 +160,13 @@ export class DimensionComponent implements OnInit, OnChanges {
                     if (dimension.scale.type === 'categorical') {
                         if ((dimension.scale as ScaleCategorical).multipleSelection) {
                             // Checkboxes group + value control
-                            const answers: any = {};
-                            (dimension.scale as ScaleCategorical).mapping.forEach((_v, idx) => answers[idx] = false);
-                            const listGroup = this.formBuilder.group(answers);
-                            controlsConfig[`${dimension.name}_list${controlSuffix}`] = listGroup;
+                            const listKey = `${dimension.name}_list${controlSuffix}`;
+                            const savedChoices = previousAnswers[listKey] ?? answerValue;
+                            const choices = typeof savedChoices === 'object' && savedChoices !== null
+                                ? savedChoices as Record<number, unknown> : {};
+                            const answers: Record<number, boolean> = {};
+                            (dimension.scale as ScaleCategorical).mapping.forEach((_v, idx) => answers[idx] = choices[idx] === true);
+                            controlsConfig[listKey] = this.formBuilder.group(answers);
 
                             controlsConfig[`${dimension.name}_value${controlSuffix}`] =
                                 new UntypedFormControl(
@@ -203,17 +204,8 @@ export class DimensionComponent implements OnInit, OnChanges {
                     controlsConfig[`${dimension.name}_justification${controlSuffix}`] =
                         new UntypedFormControl(
                             answerJustification,
-                            [Validators.required, this.validateJustification.bind(this)]
+                            control => this.validateJustification(control, dimension)
                         );
-                }
-
-                // Optional URL (post steps only)
-                if ((dimension as any).url && controlSuffix !== '') {
-                    const urlPrev = previousAnswers[`${dimension.name}_url${controlSuffix}`]
-                        ?? previousAnswers[`${dimension.name}_url`]
-                        ?? '';
-                    controlsConfig[`${dimension.name}_url${controlSuffix}`] =
-                        new UntypedFormControl(urlPrev);
                 }
 
                 /* ───────────── PAIRWISE ───────────── */
@@ -253,7 +245,7 @@ export class DimensionComponent implements OnInit, OnChanges {
                         controlsConfig[`${dimension.name}_justification_element_${j}`] =
                             new UntypedFormControl(
                                 answerJustification,
-                                [Validators.required, this.validateJustification.bind(this)]
+                                control => this.validateJustification(control, dimension)
                             );
                     }
                 }
@@ -271,13 +263,6 @@ export class DimensionComponent implements OnInit, OnChanges {
             assessForm = this.documentsForm[this.documentIndex];
         } else {
             assessForm = this.formBuilder.group(this.initializeControls(''));
-            assessForm.valueChanges.subscribe(value => {
-                const allValuesNotEmpty = Object.values(value).every(val => val !== '' && val !== null);
-                this.assessmentFormValidityEmitter.emit({
-                    postAssessmentIndex: this.postAssessmentIndex ? this.postAssessmentIndex : 0,
-                    allValuesNotEmpty
-                });
-            });
         }
 
         this.assessmentForm = assessForm!;
@@ -291,97 +276,70 @@ export class DimensionComponent implements OnInit, OnChanges {
             form: this.assessmentForm
         });
 
-        if (this.documentsFormsAdditional?.[this.documentIndex]) {
-            if (this.documentsFormsAdditional[this.documentIndex][this.postAssessmentIndex - 1]) {
-                this.assessmentFormAdditional = this.documentsFormsAdditional[this.documentIndex][this.postAssessmentIndex - 1];
-                this.setupDynamicDisableSubscriptions(this.assessmentFormAdditional, `_post_${this.postAssessmentIndex}`);
-                /* Clear hidden 'No answer' in post form if present */
-                this.clearHiddenNoAnswerSelections(this.assessmentFormAdditional, `_post_${this.postAssessmentIndex}`);
-                this.formEmitter.emit({
-                    index: this.documentIndex,
-                    type: 'post',
-                    postAssessmentIndex: this.postAssessmentIndex,
-                    form: this.assessmentFormAdditional
-                });
-            }
-            this.followingAssessmentAllowed = true;
-            this.followingAssessmentAllowedEmitter.emit(this.followingAssessmentAllowed);
+        if (!this.postAssessment) return;
+
+        const controlSuffix = `_post_${this.postAssessmentIndex}`;
+        const cachedForm = this.documentsFormsAdditional?.[this.documentIndex]?.[this.postAssessmentIndex - 1];
+        const savedAnswers = this.task.retrieveMostRecentAnswersForPostAssessment(this.documentIndex, this.postAssessmentIndex);
+
+        if (cachedForm) {
+            this.assessmentFormAdditional = cachedForm;
+        } else if (Object.keys(savedAnswers).length > 0) {
+            this.assessmentFormAdditional = this.formBuilder.group(this.initializeControls(controlSuffix));
         }
 
-        // Restore past answers → create post form if needed
-        const mostRecentAnswersForPostAssessment =
-            this.task.retrieveMostRecentAnswersForPostAssessment(this.documentIndex, this.postAssessmentIndex);
-        if (Object.keys(mostRecentAnswersForPostAssessment).length > 0) {
-            if (this.assessmentForm) {
-                this.assessmentForm.disable({emitEvent: false});
-                const controlsConfig = this.initializeControls(`_post_${this.postAssessmentIndex}`);
-                this.assessmentFormAdditional = this.formBuilder.group(controlsConfig);
-
-                if (this.postAssessmentIndex <= this.task.retrieveIndexOfLastPostAssessmentStep()) {
-                    this.assessmentFormAdditional.disable({emitEvent: false});
-                }
-
-                this.setupDynamicDisableSubscriptions(this.assessmentFormAdditional, `_post_${this.postAssessmentIndex}`);
-                /* Clear hidden 'No answer' in newly built post form */
-                this.clearHiddenNoAnswerSelections(this.assessmentFormAdditional, `_post_${this.postAssessmentIndex}`);
-
-                this.formEmitter.emit({
-                    index: this.documentIndex,
-                    type: 'post',
-                    postAssessmentIndex: this.postAssessmentIndex,
-                    form: this.assessmentFormAdditional
-                });
-                this.followingAssessmentAllowed = true;
-                this.followingAssessmentAllowedEmitter.emit(this.followingAssessmentAllowed);
-            }
+        if (this.assessmentFormAdditional) {
+            this.setupDynamicDisableSubscriptions(this.assessmentFormAdditional, controlSuffix);
+            this.clearHiddenNoAnswerSelections(this.assessmentFormAdditional, controlSuffix);
+            this.formEmitter.emit({
+                index: this.documentIndex,
+                type: 'post',
+                postAssessmentIndex: this.postAssessmentIndex,
+                form: this.assessmentFormAdditional
+            });
+        } else if (this.followingAssessmentAllowed) {
+            this.createPostAssessmentForm();
         }
     }
 
     ngOnChanges(changes: SimpleChanges) {
         if (changes['followingAssessmentAllowed']?.currentValue) {
-            const controlSuffix = `_post_${this.postAssessmentIndex}`;
-            const controlsConfig = this.initializeControls(controlSuffix);
-
-            if (this.assessmentForm) {
-                this.assessmentForm.disable({emitEvent: false});
-                const currentForm = this.getCurrentAssessmentForm();
-
-                Object.entries(currentForm.controls)?.forEach(([controlName, _control]) => {
-                    const suffixed = controlName.concat(controlSuffix);
-                    if (suffixed in controlsConfig) {
-                        (controlsConfig as any)[suffixed]?.setValue(currentForm?.get(controlName)?.value);
-                    }
-                });
-
-                this.assessmentFormAdditional = this.formBuilder.group(controlsConfig);
-                this.setupDynamicDisableSubscriptions(this.assessmentFormAdditional, controlSuffix);
-                /* Clear hidden 'No answer' in rebuilt post form */
-                this.clearHiddenNoAnswerSelections(this.assessmentFormAdditional, controlSuffix);
-
-                this.assessmentFormValidityEmitter.emit({
-                    postAssessmentIndex: this.postAssessmentIndex ? this.postAssessmentIndex : 0,
-                    allValuesNotEmpty: true
-                });
-
-                this.assessmentFormAdditional.valueChanges.subscribe(value => {
-                    const allValuesNotEmpty = Object.values(value).every(val => val !== '' && val !== null);
-                    this.assessmentFormValidityEmitter.emit({
-                        postAssessmentIndex: this.postAssessmentIndex ? this.postAssessmentIndex : 0,
-                        allValuesNotEmpty
-                    });
-                });
-
-                this.formEmitter.emit({
-                    index: this.documentIndex,
-                    type: 'post',
-                    postAssessmentIndex: this.postAssessmentIndex,
-                    form: this.assessmentFormAdditional
-                });
-            }
+            this.createPostAssessmentForm();
         }
     }
 
-    /* #################### VALIDATION VISIBILITY #################### */
+    private createPostAssessmentForm(): void {
+        if (!this.postAssessment || !this.assessmentForm || this.assessmentFormAdditional) return;
+
+        const controlSuffix = `_post_${this.postAssessmentIndex}`;
+        const controlsConfig: Record<string, AbstractControl> = this.initializeControls(controlSuffix);
+        const previousStep = this.postAssessmentIndex - 1;
+        const previousSuffix = previousStep > 0 ? `_post_${previousStep}` : '';
+        const previousForm = previousStep > 0
+            ? this.documentsFormsAdditional?.[this.documentIndex]?.[previousStep - 1]
+            : this.assessmentForm;
+        const savedAnswers = this.mostRecentDataRecord?.loadAnswers(true) ?? {};
+
+        for (const [controlName, control] of Object.entries(controlsConfig)) {
+            if (!controlName.endsWith(controlSuffix) || Object.hasOwn(savedAnswers, controlName)) continue;
+            const previousName = controlName.slice(0, -controlSuffix.length) + previousSuffix;
+            const previousControl = previousForm?.get(previousName);
+            if (previousControl) control.patchValue(previousControl.value);
+        }
+
+        this.assessmentFormAdditional = this.formBuilder.group(controlsConfig);
+        this.setupDynamicDisableSubscriptions(this.assessmentFormAdditional, controlSuffix);
+        /* Clear hidden 'No answer' in rebuilt post form */
+        this.clearHiddenNoAnswerSelections(this.assessmentFormAdditional, controlSuffix);
+
+        this.formEmitter.emit({
+            index: this.documentIndex,
+            type: 'post',
+            postAssessmentIndex: this.postAssessmentIndex,
+            form: this.assessmentFormAdditional
+        });
+    }
+
     public shouldShowValidation(form: UntypedFormGroup, controlPath: string): boolean {
         const c: AbstractControl | null = form?.get(controlPath) ?? null;
         if (!c) return false;
@@ -396,42 +354,29 @@ export class DimensionComponent implements OnInit, OnChanges {
 
     /* #################### CATEGORICAL DIMENSION CONTROLS FOR VIDEO TASKS #################### */
     public detectCategoricalDimensionOnChange(eventData: { value?: any; target?: any; }) {
-        if (this.task.settings.attributesMain.some(attribute => attribute.is_video) &&
-            this.task.dimensions.some(dimension => dimension.scale.type == 'interval') &&
-            this.task.dimensions.filter(d => d.scale && d.scale.type === 'categorical').length > 1) {
+        if (!this.task.getVideoAttributes(this.documentIndex).length) return;
 
-            const currentValue = String(Object.prototype.hasOwnProperty.call(eventData, 'value') ? (eventData as any).value : (eventData as any).target?.value);
-            const primaryCategoricalDimension = this.getPrimaryCategoricalDimension();
-            const previousValue = this.assessmentForm.controls[primaryCategoricalDimension.name.concat('_value')].value;
+        const primary = this.getPrimaryCategoricalDimension();
+        const secondary = this.getSecondaryCategoricalDimension();
+        const interval = this.getIntervalDimension();
+        if (!(primary?.scale instanceof ScaleCategorical) || !(secondary?.scale instanceof ScaleCategorical) ||
+            !(interval?.scale instanceof ScaleInterval)) return;
 
-            if (primaryCategoricalDimension.scale instanceof ScaleCategorical) {
-                const primaryMap = primaryCategoricalDimension.scale.mapping;
+        const firstPrimary = primary.scale.mapping[0];
+        if (!firstPrimary) return;
+        const previousValue = this.assessmentForm.get(primary.name + '_value')?.value;
+        const currentValue = String(Object.prototype.hasOwnProperty.call(eventData, 'value') ? eventData.value : eventData.target?.value);
+        const timestamp = this.assessmentForm.get(interval.name + '_value');
+        const label = this.assessmentForm.get(secondary.name + '_value');
 
-                if (currentValue == primaryMap[0].value) {
-                    const intervalDimension = this.getIntervalDimension();
-                    const secondaryCategoricalDimension = this.getSecondaryCategoricalDimension();
-
-                    if (intervalDimension?.scale instanceof ScaleInterval) {
-                        this.assessmentForm.controls[intervalDimension.name.concat('_value')].setValue(intervalDimension.scale.min);
-                    }
-                    if (secondaryCategoricalDimension?.scale instanceof ScaleCategorical) {
-                        const firstSec = secondaryCategoricalDimension.scale.mapping[0];
-                        /* Avoid auto-selecting a hidden 'No answer' */
-                        const safeValue = this.isNoAnswerMapping(firstSec) ? '' : firstSec.value;
-                        this.assessmentForm.controls[secondaryCategoricalDimension.name.concat('_value')].setValue(safeValue);
-                    }
-                } else if (previousValue == primaryMap[0].value) {
-                    const intervalDimension = this.getIntervalDimension();
-                    const secondaryCategoricalDimension = this.getSecondaryCategoricalDimension();
-
-                    if (intervalDimension?.scale instanceof ScaleInterval) {
-                        this.assessmentForm.controls[intervalDimension.name.concat('_value')].setValue(null);
-                    }
-                    if (secondaryCategoricalDimension?.scale instanceof ScaleCategorical) {
-                        this.assessmentForm.controls[secondaryCategoricalDimension.name.concat('_value')].setValue('');
-                    }
-                }
-            }
+        if (currentValue == firstPrimary.value) {
+            timestamp?.setValue(interval.scale.min);
+            const firstSecondary = secondary.scale.mapping[0];
+            /* Avoid auto-selecting a hidden 'No answer'. */
+            if (firstSecondary) label?.setValue(this.isNoAnswerMapping(firstSecondary) ? '' : firstSecondary.value);
+        } else if (previousValue == firstPrimary.value) {
+            timestamp?.setValue(null);
+            label?.setValue('');
         }
     }
 
@@ -445,36 +390,36 @@ export class DimensionComponent implements OnInit, OnChanges {
     /* #################### INTERVAL DIMENSION CONTROLS FOR VIDEO TASKS #################### */
 
     public isVideoTimestampInterval(): boolean {
-        return this.task.settings.attributesMain.some(attribute => attribute.is_video) &&
-            this.task.dimensions.some(dimension => dimension.scale.type == 'categorical');
+        return this.task.getVideoAttributes(this.documentIndex).length > 0 &&
+            !!this.getPrimaryCategoricalDimension();
     }
 
     public isVideoTypeLabelCategorical(currentCategoricalDimension: Dimension): boolean {
-        if (currentCategoricalDimension.scale && currentCategoricalDimension.scale instanceof ScaleCategorical) {
-            const primaryCategoricalDimension = this.getPrimaryCategoricalDimension();
-            return this.task.settings.attributesMain.some(attribute => attribute.is_video) &&
-                currentCategoricalDimension.name != primaryCategoricalDimension.name;
-        }
-        return false;
+        return currentCategoricalDimension.scale instanceof ScaleCategorical &&
+            this.isVideoTimestampInterval() &&
+            currentCategoricalDimension !== this.getPrimaryCategoricalDimension();
     }
 
     public videoTimestampVisualization(timestamp: number): string {
-        const time = String(timestamp).split('.');
-        const seconds = time[0]?.padStart(2, '0') ?? '00';
-        const milliseconds = time[1] ? time[1].padEnd(2, '0') : '00';
-        return `00:${seconds}.${milliseconds}`;
+        const totalMilliseconds = Math.round(Number(timestamp) * 1000);
+        if (!Number.isFinite(totalMilliseconds) || totalMilliseconds < 0) return '00:00.000';
+
+        const minutes = Math.floor(totalMilliseconds / 60000);
+        const seconds = Math.floor(totalMilliseconds / 1000) % 60;
+        const milliseconds = totalMilliseconds % 1000;
+        return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}.${String(milliseconds).padStart(3, '0')}`;
     }
 
-    private getPrimaryCategoricalDimension(): Dimension {
-        return this.task.dimensions.find(dimension => dimension.scale && dimension.scale.type === 'categorical')!;
+    private getPrimaryCategoricalDimension(): Dimension | undefined {
+        return this.filterDimensionsAccordingToTaskType(this.task.dimensions).find(dimension => dimension.scale?.type === 'categorical');
     }
 
-    private getSecondaryCategoricalDimension(): Dimension {
-        return this.task.dimensions.filter(dimension => dimension.scale && dimension.scale.type === 'categorical')[1];
+    private getSecondaryCategoricalDimension(): Dimension | undefined {
+        return this.filterDimensionsAccordingToTaskType(this.task.dimensions).filter(dimension => dimension.scale?.type === 'categorical')[1];
     }
 
-    private getIntervalDimension(): Dimension {
-        return this.task.dimensions.find(dimension => dimension.scale && dimension.scale.type === 'interval')!;
+    private getIntervalDimension(): Dimension | undefined {
+        return this.filterDimensionsAccordingToTaskType(this.task.dimensions).find(dimension => dimension.scale?.type === 'interval');
     }
 
     /* =========================
@@ -530,18 +475,6 @@ export class DimensionComponent implements OnInit, OnChanges {
     }
 
     /* #################### POST ASSESSMENT #################### */
-    public getCurrentAssessmentForm() {
-        if (this.postAssessment) {
-            if (this.postAssessmentIndex <= 1) {
-                return this.documentsForm[this.documentIndex];
-            } else {
-                return this.documentsFormsAdditional[this.documentIndex][this.documentsFormsAdditional[this.documentIndex].length - 1];
-            }
-        } else {
-            return this.documentsForm[this.documentIndex];
-        }
-    }
-
     public checkIfDimensionIsEnabledForPostAssessment(name: string) {
         let enabled = true;
         if (!this.postAssessmentIndex && this.task.getFirstPostAssessmentStepInWhichDimensionAppears(name) > 0) {
@@ -586,139 +519,52 @@ export class DimensionComponent implements OnInit, OnChanges {
 
 
     /* #################### JUSTIFICATION #################### */
-    public validateJustification(control: AbstractControl) {
-        let minWords = 0;
-        const words = (control.value || '').split(' ');
-        const cleanedWords: Array<string> = [];
-        for (const word of words) {
-            const trimmedWord = word.trim();
-            if (trimmedWord.length > 0) cleanedWords.push(trimmedWord);
-        }
-        const currentAssessmentForm = this.getCurrentAssessmentForm();
-        if (currentAssessmentForm) {
-            const currentDocument = this.documentIndex;
+    public validateJustification(control: AbstractControl, dimension: Dimension) {
+        const words = String(control.value ?? '').split(/\s+/).filter(Boolean);
+        if (!words.length) return {required: true};
 
-            if ((this.task as any).searchEngineSelectedResponses?.[currentDocument]) {
-                if ((this.task as any).searchEngineSelectedResponses[currentDocument]['amount'] > 0) {
-                    const selectedUrl: any = Object.values((this.task as any).searchEngineSelectedResponses[currentDocument]['data']).pop();
-                    const response = selectedUrl['response'];
-                    for (const word of cleanedWords) {
-                        if (word == response['url']) return {'invalid': 'You cannot use the selected search engine url as part of the justification.'};
-                    }
-                }
-            }
-
-            const allControls = currentAssessmentForm.controls as any;
-            const currentControl = Object.keys(allControls).find((name: string) => control === allControls[name]);
-            if (currentControl) {
-                const currentDimensionName = currentControl.split('_')[0];
-                for (const dimension of this.task.dimensions) {
-                    if (dimension.name == currentDimensionName) {
-                        if ((dimension as any).justification?.min_words) {
-                            minWords = (dimension as any).justification.min_words;
-                        }
-                    }
-                }
-                return cleanedWords.length > minWords ? null : {'longer': 'This is not valid.'};
+        const selectedResponses = this.task.searchEngineSelectedResponses?.[this.documentIndex];
+        if (selectedResponses?.['amount'] > 0) {
+            const selectedUrl = Object.values(selectedResponses['data']).at(-1)?.['response']?.['url'];
+            if (words.includes(selectedUrl)) {
+                return {invalid: 'You cannot use the selected search engine url as part of the justification.'};
             }
         }
-        return null;
+
+        const minWords = dimension.justification?.min_words ?? 0;
+        return words.length < minWords ? {longer: 'This is not valid.'} : null;
     }
 
     /* #################### SEARCH ENGINE INTERACTION #################### */
-    public verifyUrlSelection(position: string) {
-        const positionsToCheck: Array<string> = [];
-        if (position == 'top') positionsToCheck.push('top');
-        if (position == 'middle') positionsToCheck.push('top', 'middle');
-        if (position == 'bottom') positionsToCheck.push('top', 'middle', 'bottom');
+    public verifyUrlSelection(position: string, assessmentForm: UntypedFormGroup, controlSuffix: string) {
+        if (!controlSuffix) return this.task.hasRequiredSearchSources(this.documentIndex, [assessmentForm], position);
 
-        const currentDocument = this.task.documents[this.documentIndex];
-
-        const dimensionsToCheck: Array<Dimension> = [];
-        for (const dimension of this.task.dimensions) {
-            /* Consider only dimensions in scope (layout position) */
-            if ((dimension as any).style && positionsToCheck.includes((dimension as any).style.position)) {
-
-                /* Respect current document task type (main/training) */
-                if (!this.task.checkCurrentTaskType(currentDocument, (dimension as any).task_type)) continue;
-
-                /* URL requirement: url === true OR url.enable === true */
-                const urlConf: any = (dimension as any).url;
-                const requiresUrl =
-                    urlConf === true ||
-                    (urlConf && typeof urlConf === 'object' && urlConf.enable === true);
-
-                if (requiresUrl) {
-                    dimensionsToCheck.push(dimension);
-                }
-            }
-        }
-
-        const currentAssessmentForm = this.getCurrentAssessmentForm();
-        const suffix = (this.postAssessment && this.postAssessmentIndex) ? `_post_${this.postAssessmentIndex}` : '';
-
-        let result = true;
-        for (const dimension of dimensionsToCheck) {
-            const keyBase = `${dimension.name}_url`;
-            const keyStep = `${dimension.name}_url${suffix}`;
-            const ctrl = currentAssessmentForm?.get(keyStep) ?? currentAssessmentForm?.get(keyBase);
-            if (!ctrl || !ctrl.value) result = false;
-        }
-        return result;
+        const previousForms = this.documentsFormsAdditional?.[this.documentIndex]?.slice(0, this.postAssessmentIndex - 1) ?? [];
+        const forms = [this.assessmentForm, ...previousForms];
+        forms[this.postAssessmentIndex] = assessmentForm;
+        return this.task.hasRequiredSearchSources(this.documentIndex, forms, position);
     }
 
-
-    public storeSearchEngineUrl(urlFormGroup: UntypedFormGroup, dimensionIndex: number) {
-        for (const [key, _] of Object.entries(urlFormGroup.controls)) {
-            const currentAssessmentForm = this.getCurrentAssessmentForm();
-            if (!currentAssessmentForm) continue;
-
-            const dimHasUrl = (this.task.dimensions[dimensionIndex] as any).url;
-            if (!dimHasUrl) continue;
-
-            const isPost = !!this.postAssessment && !!this.postAssessmentIndex;
-            const suffixedKey = isPost ? `${key}_post_${this.postAssessmentIndex}` : null;
-
-            const baseCtrl = currentAssessmentForm.get(key);
-            const postCtrl = suffixedKey ? currentAssessmentForm.get(suffixedKey) : null;
-
-            const sourceControl = (urlFormGroup as any).get(key);
-            const sourceValue = sourceControl?.value;
-
-            if (baseCtrl) {
-                baseCtrl.setValue(sourceValue);
-            } else if (postCtrl) {
-                postCtrl.setValue(sourceValue);
-            } else {
-                if (!isPost) {
-                    currentAssessmentForm.addControl(key, sourceControl);
-                } else {
-                    currentAssessmentForm.addControl(suffixedKey!, new UntypedFormControl(sourceValue));
-                }
-            }
-
-            if (!this.searchEngineForms[this.documentIndex]) this.searchEngineForms[this.documentIndex] = [];
-            this.searchEngineForms[this.documentIndex][dimensionIndex] = urlFormGroup;
+    private getPreviousSearchEngineUrl(urlKey: string): string | undefined {
+        const previousForms = this.documentsFormsAdditional?.[this.documentIndex];
+        for (let index = this.postAssessmentIndex - 1; index > 0; index--) {
+            const url = previousForms?.[index - 1]?.get(`${urlKey}_post_${index}`)?.value;
+            if (url) return url;
         }
+        return this.documentsForm[this.documentIndex]?.get(urlKey)?.value;
     }
 
     /* #################### CHECKBOX-BASED CONTROL #################### */
-    public handleCheckbox(data: any, dimension: Dimension, index: number) {
-        let controlValid = false;
-        const currentAssessmentForm = this.getCurrentAssessmentForm();
-        const formGroup = currentAssessmentForm?.get(dimension.name.concat('_list'));
-        const formControl = currentAssessmentForm?.get(dimension.name.concat('_value'));
-        (formGroup as any)?.get(index.toString())?.setValue(data['checked']);
+    public handleCheckbox(checked: boolean, dimension: Dimension, index: number, assessmentForm: UntypedFormGroup, controlSuffix: string) {
+        const formGroup = assessmentForm.get(`${dimension.name}_list${controlSuffix}`);
+        const formControl = assessmentForm.get(`${dimension.name}_value${controlSuffix}`);
+        if (!formGroup || !formControl) return;
 
-        for (const [_key, value] of Object.entries((formGroup as any).value)) {
-            if (value) controlValid = true;
-        }
-
-        if (!controlValid) (formControl as any).setValue('');
-        else (formControl as any).setValue((formGroup as any).value);
-
-        (formControl as any).markAsTouched();
-        this.task.storeDimensionValue(Object({'value': (formControl as any).value}), this.documentIndex, (dimension as any).index, this.postAssessmentIndex, false);
+        formGroup.get(index.toString())?.setValue(checked);
+        const choices = formGroup.value;
+        formControl.setValue(Object.values(choices).some(Boolean) ? choices : '');
+        formControl.markAsTouched();
+        this.task.storeDimensionValue({value: formControl.value}, this.documentIndex, dimension.index, this.postAssessmentIndex, false);
     }
 
     /* #################### PAIRWISE ASSESSMENT #################### */

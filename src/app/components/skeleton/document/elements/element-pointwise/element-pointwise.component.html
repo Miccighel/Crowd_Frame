@@ -1,33 +1,30 @@
 <!-- TEMPLATE: Video rendering block -->
 <ng-template #videoAttributeBlock let-documentIndex="documentIndex">
-    @for (attribute of task.settings.attributesMain; track attribute) {
-        @if (attribute.is_video && task.checkCurrentTaskType(task.documents[documentIndex], attribute.show)) {
-            <!-- Pairwise-like element card (no extra inner classes); videos are never accented -->
-            <div class="element">
-                <!-- YouTube videos -->
-                @if (task.documents[documentIndex][attribute.name]?.includes('youtube.com')) {
-                    <div class="video-container">
-                        <iframe width="560" height="315"
-                                [src]="task.documents[documentIndex][attribute.name] | safe"
-                                title="YouTube video player"
-                                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                                referrerpolicy="strict-origin-when-cross-origin"
-                                allowfullscreen>
-                        </iframe>
-                    </div>
-                }
-                <!-- Direct / local video files -->
-                @if (!task.documents[documentIndex][attribute.name]?.includes('youtube.com')) {
-                    <app-document-video
-                        [src]="task.documents[documentIndex][attribute.name]"
-                        [docIndex]="documentIndex"
-                        [attrName]="attribute.name"
-                        [portrait]="isPortraitVideo[documentIndex + '-' + attribute.name]"
-                        (metadataLoaded)="onVideoMetadataLoadedFromChild($event)">
-                    </app-document-video>
-                }
-            </div>
-        }
+    @for (attribute of task.getVideoAttributes(documentIndex); track attribute) {
+        <!-- Pairwise-like element card (no extra inner classes); videos are never accented -->
+        <div class="element">
+            @let source = task.documents[documentIndex][attribute.name];
+            @let embedUrl = youtubeEmbedUrl(source);
+            @if (embedUrl) {
+                <div class="video-container">
+                    <iframe width="560" height="315"
+                            [src]="embedUrl | safe"
+                            title="YouTube video player"
+                            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                            referrerpolicy="strict-origin-when-cross-origin"
+                            allowfullscreen>
+                    </iframe>
+                </div>
+            } @else if (source) {
+                <app-document-video
+                    [src]="source"
+                    [docIndex]="documentIndex"
+                    [attrName]="attribute.name"
+                    [portrait]="isPortraitVideo[documentIndex + '-' + attribute.name]"
+                    (metadataLoaded)="onVideoMetadataLoadedFromChild($event)">
+                </app-document-video>
+            }
+        </div>
     }
 </ng-template>
 
@@ -128,17 +125,19 @@ task.settings.countdown_behavior === 'hide_attributes') {
     }
 }
 
-<!-- CASE: Post-assessment content (unchanged) -->
-@if (postAssessment && initialAssessmentFormInteraction) {
-    <button mat-stroked-button
-            color="accent"
-            class="button-continue"
-            [disabled]="task.isAssessmentLocked(documentIndex)"
-            (click)="unlockNextRepetition(true)">
-        <span i18n>Continue Your Assessment</span>
-    </button>
+<!-- CASE: Post-assessment content -->
+@if (postAssessment) {
+    @if (canContinueAssessment && !followingAssessmentAllowed) {
+        <button mat-stroked-button
+                color="accent"
+                class="button-continue"
+                [disabled]="task.isAssessmentLocked(documentIndex)"
+                (click)="unlockNextRepetition()">
+            <span i18n>Continue Your Assessment</span>
+        </button>
+    }
 
-    @if (task.settings.modality === 'pointwise' && followingAssessmentAllowed) {
+    @if (task.settings.modality === 'pointwise' && followingAssessmentAllowed && attributeForPostAssessment) {
         <ng-container class="evaluation-instructions">
             <h2>{{ attributeForPostAssessment.text }}</h2>
         </ng-container>

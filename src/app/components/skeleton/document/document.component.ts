@@ -23,10 +23,10 @@ import {UntypedFormGroup} from '@angular/forms';
 import {MatStepper} from '@angular/material/stepper';
 import {MatSnackBar} from '@angular/material/snack-bar';
 import {MatProgressBar} from '@angular/material/progress-bar';
-import {MatDialog} from '@angular/material/dialog';
+import {MatDialog, type MatDialogRef} from '@angular/material/dialog';
 
 /* External Libs */
-import {CountdownComponent, CountdownConfig} from 'ngx-countdown';
+import {CountdownComponent, CountdownConfig, type CountdownEvent} from 'ngx-countdown';
 import {Subscription} from 'rxjs';
 
 /* Services */
@@ -43,7 +43,7 @@ import {Worker} from '../../../models/worker/worker';
 import {GoldChecker} from '../../../../../data/build/skeleton/goldChecker';
 
 /* Components */
-import {DimensionComponent, type AssessmentFormValidity} from './dimension/dimension.component';
+import {DimensionComponent} from './dimension/dimension.component';
 import {AnnotatorOptionsComponent} from './elements/annotator-options/annotator-options.component';
 import {ElementPointwiseComponent, type FollowingAssessmentState} from './elements/element-pointwise/element-pointwise.component';
 import {CountdownDialogComponent} from './countdown-dialog/countdown-dialog.component';
@@ -68,7 +68,6 @@ export class DocumentComponent implements OnInit, AfterViewInit, OnDestroy {
     @Input() navigationPending = false;
     @Input() documentsForm!: UntypedFormGroup[];
     @Input() documentsFormsAdditional!: UntypedFormGroup[][];
-    @Input() searchEngineForms!: UntypedFormGroup[][];
     @Input() resultsRetrievedForms!: Object[][];
 
     /* MatStepper is injected *after* content projection → use a setter */
@@ -106,6 +105,7 @@ export class DocumentComponent implements OnInit, AfterViewInit, OnDestroy {
 
     countdownInterval = 0;
     countdownConfig!: CountdownConfig;
+    private countdownDialog?: MatDialogRef<CountdownDialogComponent>;
 
     /* ------------------------------------------------------
      * NEW: Cache latest pairwise selection form per document
@@ -141,22 +141,11 @@ export class DocumentComponent implements OnInit, AfterViewInit, OnDestroy {
         };
         this.assessmentFormsAdditional = this.documentsFormsAdditional[this.documentIndex];
 
-        /* restore flags for post-assessment */
-        for (const attr of this.task.settings.attributesPost) {
-            const prev = this.task.retrieveMostRecentAnswersForPostAssessment(
-                this.documentIndex,
-                attr.index + 1
-            );
-            if (Object.keys(prev).length) {
-                if (attr.index === 0) {
-                    this.task.initialAssessmentFormInteraction[this.documentIndex][0] = true;
-                    this.task.followingAssessmentAllowed[this.documentIndex][0] = true;
-                }
-                this.task.initialAssessmentFormInteraction[this.documentIndex][attr.index + 1] = true;
-                this.task.followingAssessmentAllowed[this.documentIndex][attr.index + 1] = true;
-            }
+        const openPhases = this.task.followingAssessmentAllowed[this.documentIndex];
+        for (let index = 0; index < openPhases.length; index++) {
+            const saved = this.task.retrieveMostRecentAnswersForPostAssessment(this.documentIndex, index + 1);
+            if (Object.keys(saved).length > 0) openPhases[index] = true;
         }
-
     }
 
     ngAfterViewInit(): void {
@@ -171,51 +160,42 @@ export class DocumentComponent implements OnInit, AfterViewInit, OnDestroy {
 
     ngOnDestroy(): void {
         this.stepperSelection?.unsubscribe();
-        if (this.countdown) {
-            this.countdown.pause();
-        }
+        this.countdownDialog?.close();
+        this.countdown?.pause();
     }
 
     /* #################### STEPPER INITIALISATION #################### */
 
     private hookStepperSelection(): void {
         this.stepperSelection?.unsubscribe();
-        this.stepperSelection = this.stepper?.selectionChange.subscribe(ev => {
-            const el = this.task.getElementIndex(ev.selectedIndex);
-            if (
-                el.elementType === 'S' &&
-                el.elementIndex === this.documentIndex &&
-                this.countdown &&
-                !this.task.countdownsExpired[this.documentIndex] &&
-                !this.task.countdownsStarted[this.documentIndex]
-            ) {
-                this.openCountdownDialog();
-            }
+        this.stepperSelection = this.stepper?.selectionChange.subscribe(event => {
+            this.startOrPromptCountdown(event.selectedIndex);
         });
     }
 
     /* #################### COUNTDOWN HANDLING #################### */
 
-    private startOrPromptCountdown(): void {
-        const current = this.task.getElementIndex(this.worker.getPositionCurrent());
-        if (
-            current.elementType === 'S' &&
-            current.elementIndex === this.documentIndex &&
-            !this.task.countdownsExpired[this.documentIndex] &&
-            this.countdown
-        ) {
-            if (this.task.countdownsStarted[this.documentIndex]) {
-                this.countdown.begin();
-            } else {
-                this.openCountdownDialog();
-            }
+    private isSelectedDocument(position = this.stepper?.selectedIndex ?? this.worker.getPositionCurrent()): boolean {
+        const current = this.task.getElementIndex(position);
+        return current.elementType === 'S' && current.elementIndex === this.documentIndex;
+    }
+
+    public startOrPromptCountdown(position?: number): void {
+        if (this.sectionService.taskCompleted || !this.isSelectedDocument(position)) return;
+        if (this.task.countdownsExpired[this.documentIndex] || !(this.countdown?.i().value > 0)) return;
+
+        if (this.task.countdownsStarted[this.documentIndex]) {
+            this.countdown.resume();
+        } else {
+            this.openCountdownDialog();
         }
     }
 
-    public handleCountdown(event: any): void {
-        /* Persist last seen text for this document (if provided). */
-        if (typeof event?.text === "string") {
+    public handleCountdown(event: CountdownEvent): void {
+        /* Keep the rendered countdown state when the document view is recreated. */
+        if (typeof event.text === 'string') {
             this.task.countdownLastText[this.documentIndex] = event.text;
+            this.task.documentsCountdownTime[this.documentIndex] = Math.max(0, event.left) / 1000;
         }
 
         if (!this.task.countdownsExpired[this.documentIndex] && event.action === 'done') {
@@ -263,13 +243,9 @@ export class DocumentComponent implements OnInit, AfterViewInit, OnDestroy {
         if (this.navigationPending || this.sectionService.stepIndex !== position) return;
         const currentEl = this.task.getElementIndex(position);
 
-        /* Collect additional answers (keep as-is, just flatten to a POJO). */
-        const additionalAnswers: Record<string, any> = {};
-        for (const frm of this.documentsFormsAdditional[currentEl.elementIndex] || []) {
-            Object.keys(frm.controls).forEach(ctrl => {
-                additionalAnswers[ctrl] = frm.get(ctrl)?.value;
-            });
-        }
+        const additionalAnswers = this.task.collectAdditionalAssessmentAnswers(
+            this.documentsFormsAdditional[currentEl.elementIndex]
+        );
 
         /* Base answers for the current document at this moment in time. */
         const baseAnswers = this.documentsForm[currentEl.elementIndex].value;
@@ -308,7 +284,8 @@ export class DocumentComponent implements OnInit, AfterViewInit, OnDestroy {
 
 
     private openCountdownDialog(): void {
-        const ref = this.dialog.open(CountdownDialogComponent, {
+        if (this.countdownDialog) return;
+        this.countdownDialog = this.dialog.open(CountdownDialogComponent, {
             disableClose: true,
             backdropClass: 'countdown-dialog-backdrop',
             width: '450px',
@@ -316,8 +293,9 @@ export class DocumentComponent implements OnInit, AfterViewInit, OnDestroy {
             data: {timeAllowed: this.task.documentsStartCountdownTime[this.documentIndex]},
         });
 
-        ref.afterClosed().subscribe(res => {
-            if (res === 'confirmed') {
+        this.countdownDialog.afterClosed().subscribe(res => {
+            this.countdownDialog = undefined;
+            if (res === 'confirmed' && !this.sectionService.taskCompleted && this.isSelectedDocument()) {
                 /* User explicitly starts the countdown for this document. */
                 this.countdown.begin();
 
@@ -359,24 +337,32 @@ export class DocumentComponent implements OnInit, AfterViewInit, OnDestroy {
             return;
         }
 
-        /* NEW: cache pairwise form (no effect outside pairwise modality) */
-        if (this.isPairwiseForm(form)) {
+        /* Keep the pairwise choice separate from the form for dimension values. */
+        if (type === 'initial' && this.isPairwiseForm(form)) {
             this.documentsPairwiseForm[documentIndex] = form;
+            return;
         }
 
         if (type === 'initial') {
             if (!this.assessmentForm && this.documentIndex === documentIndex) {
                 this.assessmentForm = this.documentsForm[this.documentIndex] || form;
+                if (this.task.followingAssessmentAllowed[this.documentIndex][0] && this.canContinueAssessment(0)) {
+                    this.assessmentForm.disable({emitEvent: false});
+                }
                 this.formEmitter.emit({form: this.assessmentForm, type});
             }
         } else {
             const postAssessmentIndex = Number(data?.postAssessmentIndex);
             if (
-                Number.isFinite(postAssessmentIndex) &&
+                Number.isInteger(postAssessmentIndex) && postAssessmentIndex > 0 &&
                 !this.assessmentFormsAdditional[postAssessmentIndex - 1] &&
                 this.documentIndex === documentIndex
             ) {
                 this.assessmentFormsAdditional[postAssessmentIndex - 1] = form;
+                if (this.task.followingAssessmentAllowed[this.documentIndex][postAssessmentIndex] &&
+                    this.canContinueAssessment(postAssessmentIndex)) {
+                    form.disable({emitEvent: false});
+                }
                 this.formEmitter.emit({
                     form: this.assessmentFormsAdditional[postAssessmentIndex - 1],
                     postAssessmentIndex,
@@ -386,25 +372,41 @@ export class DocumentComponent implements OnInit, AfterViewInit, OnDestroy {
         }
     }
 
-    public handleInitialAssessmentFormInteracted(data: AssessmentFormValidity): void {
-        const idx = data.postAssessmentIndex;
-        if (data.allValuesNotEmpty) {
-            this.task.initialAssessmentFormInteraction[this.documentIndex][idx] = true;
-        }
+    private getAssessmentForm(index: number): UntypedFormGroup | undefined {
+        return index === 0 ? this.assessmentForm : this.assessmentFormsAdditional?.[index - 1];
+    }
+
+    private hasRequiredSearchSources(index = this.task.settings.attributesPost.length): boolean {
+        const postForms = this.assessmentFormsAdditional?.slice(0, index) ?? [];
+        return this.task.hasRequiredSearchSources(this.documentIndex, [this.assessmentForm, ...postForms]);
+    }
+
+    public canContinueAssessment(index: number): boolean {
+        const previousForm = this.getAssessmentForm(index);
+        if (!previousForm || (!previousForm.valid && !previousForm.disabled)) return false;
+        if (!this.hasRequiredSearchSources(index)) return false;
+        if (index > 0 || previousForm.disabled) return true;
+        return Object.entries(previousForm.value).every(([name, value]) =>
+            name.endsWith('_url') || (value !== '' && value !== null)
+        );
     }
 
     public unlockNextAssessmentRepetition(data: FollowingAssessmentState): void {
-        const idx = data.postAssessmentIndex;
-        this.task.followingAssessmentAllowed[this.documentIndex][idx] =
-            data.followingAssessmentAllowed;
-        if (idx > 0) {
-            this.assessmentFormsAdditional[idx - 1].disable();
-        }
+        const index = data.postAssessmentIndex;
+        const openPhases = this.task.followingAssessmentAllowed[this.documentIndex];
+        if (!Number.isInteger(index) || index < 0 || index >= openPhases.length || openPhases[index]) return;
+        if (this.navigationPending || this.sectionService.taskCompleted || this.task.isAssessmentLocked(this.documentIndex)) return;
+        if (!this.canContinueAssessment(index)) return;
+
+        this.getAssessmentForm(index)?.disable({emitEvent: false});
+        openPhases[index] = true;
     }
 
     public checkAssessmentFormValidity(): boolean {
         if (!this.assessmentForm) return false;
-        if (this.task.settings.post_assessment) return true;
+        if (this.task.settings.attributesPost.length > 0) {
+            return this.assessmentForm.valid || this.assessmentForm.disabled;
+        }
 
         const baseValid = this.assessmentForm.valid && this.assessmentForm.status !== 'DISABLED';
 
@@ -418,19 +420,7 @@ export class DocumentComponent implements OnInit, AfterViewInit, OnDestroy {
     }
 
     public checkAdditionalAssessmentFormsValidity(): boolean {
-        if (!this.assessmentFormsAdditional) return true;
-        if (!this.task.settings.post_assessment) return true;
-        if (this.assessmentFormsAdditional.length === 0) return false;
-
-        return this.assessmentFormsAdditional.every((f, i, arr) =>
-            i === arr.length - 1
-                ? f && f.valid && f.status === 'VALID'
-                : f && (f.valid || f.status === 'DISABLED')
-        );
-    }
-
-    public checkFollowingAssessmentAllowed(): boolean {
-        return this.task.followingAssessmentAllowed[this.documentIndex].every(Boolean);
+        return this.task.validatePostAssessmentForms(this.assessmentFormsAdditional);
     }
 
     /* #################### DOCUMENT COMPLETION #################### */
@@ -441,7 +431,7 @@ export class DocumentComponent implements OnInit, AfterViewInit, OnDestroy {
 
     public canGoForward(): boolean {
         return this.checkAssessmentFormValidity() &&
-            !!this.task.searchEngineRetrievedResponses[this.documentIndex] &&
+            this.hasRequiredSearchSources() &&
             this.task.checkAnnotationConsistency(this.documentIndex) &&
             this.checkAdditionalAssessmentFormsValidity();
     }
@@ -450,8 +440,8 @@ export class DocumentComponent implements OnInit, AfterViewInit, OnDestroy {
         const gold = this.document.params['check_gold'];
         if (typeof gold?.message !== 'string' && typeof gold?.jump !== 'string') return true;
 
-        const docsForm = this.documentsForm.slice();
-        docsForm.push(this.assessmentForm);
+        const docsForm = this.documentsForm.slice(0, this.documentIndex + 1);
+        docsForm[this.documentIndex] = this.assessmentForm;
         const configuration = this.task.generateGoldConfiguration(
             this.task.goldDocuments, this.task.goldDimensions, docsForm, this.task.notes
         );

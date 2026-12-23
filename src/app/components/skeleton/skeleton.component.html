@@ -1,9 +1,19 @@
-@if (participation.available) {
-    <div class="instructions-section">
+@let showInstructions = !participationError && this.sectionService.taskAllowed
+    && this.sectionService.instructionsAllowed && !this.sectionService.taskCompleted
+    && this.task.settings.modality !== 'conversational';
+
+<ng-template #personalLink>
+    <div class="worker-personal-link">
         <button mat-button type="button" (click)="copyPersonalLink()">
             <span i18n="@@workerPersonalLinkButton">Copy personal link</span>
         </button>
         <span i18n="@@workerPersonalLinkHint">Keep this link private. Use it to resume the same attempt, even on another device.</span>
+    </div>
+</ng-template>
+
+@if (participation.available && !showInstructions) {
+    <div class="instructions-section">
+        <ng-container [ngTemplateOutlet]="personalLink"></ng-container>
     </div>
 }
 
@@ -26,6 +36,7 @@
         [worker]="this.worker"
         [triesAllowed]="this.task.settings.allowed_tries"
         [tryCurrent]="this.task.tryCurrent"
+        [retryPending]="navigationPending"
         [messages]="this.task.settings.messages"
         [tokenInput]="this.task.tokenInput"
         [tokenOutput]="this.task.tokenOutput"
@@ -73,13 +84,14 @@
 
     <!-- =================== INSTRUCTIONS MODAL ================== -->
 
-    @if (this.sectionService.instructionsAllowed
-    && !this.sectionService.taskCompleted
-    && this.task.settings.modality !== 'conversational') {
+    @if (showInstructions) {
         <app-instructions
             [task]="this.task"
             [worker]="this.worker"
         >
+            @if (participation.available) {
+                <ng-container [ngTemplateOutlet]="personalLink"></ng-container>
+            }
         </app-instructions>
     }
 
@@ -99,9 +111,19 @@
         && this.sectionService.taskInstructionsRead
         && !this.sectionService.taskCompleted; prefetch on viewport) {
 
+            <div class="step-navigation-status" role="status">
+                @if (navigationPending) {
+                    <div class="step-navigation-indicator">
+                        <mat-spinner diameter="20" aria-hidden="true"></mat-spinner>
+                        <span i18n="@@workerSavingProgress">Saving progress</span>
+                    </div>
+                }
+            </div>
+
             <mat-horizontal-stepper
                 [linear]="false"
                 [attr.aria-busy]="navigationPending"
+                animationDuration="150ms"
                 labelPosition="bottom"
                 id="stepper"
                 #stepper
@@ -120,6 +142,7 @@
                             @case ('Q') {
                                 <app-questionnaire
                                     [questionnaireIndex]="el['elementIndex']"
+                                    [isLastStep]="$last"
                                     [questionnairesForm]="this.questionnairesForm"
                                     [navigationPending]="navigationPending"
                                     [attr.inert]="navigationPending ? '' : null"
@@ -132,7 +155,6 @@
                                     [documentIndex]="el['elementIndex']"
                                     [documentsForm]="this.documentsForm"
                                     [documentsFormsAdditional]="this.documentsFormsAdditional"
-                                    [searchEngineForms]="this.searchEngineForms"
                                     [resultsRetrievedForms]="this.resultsRetrievedForms"
                                     [stepper]="this.stepper"
                                     [navigationPending]="navigationPending"

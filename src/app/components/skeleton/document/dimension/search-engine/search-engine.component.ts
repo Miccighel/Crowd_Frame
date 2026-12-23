@@ -1,18 +1,16 @@
 /* Core */
-import {ChangeDetectorRef, Component, EventEmitter, Input, OnInit, Output, ViewChild, ChangeDetectionStrategy} from '@angular/core';
-import {AbstractControl, UntypedFormBuilder, UntypedFormControl, UntypedFormGroup} from '@angular/forms';
+import {Component, Input, OnDestroy, OnInit, ViewChild, ChangeDetectionStrategy} from '@angular/core';
+import {AbstractControl, UntypedFormControl, UntypedFormGroup} from '@angular/forms';
 /* Material Design */
 import {MatStepper} from '@angular/material/stepper';
 /* Services */
 import {SectionService} from '../../../../../services/section.service';
-import {UtilsService} from '../../../../../services/utils.service';
 /* Models */
 import {Task} from '../../../../../models/skeleton/task';
 import {Worker} from '../../../../../models/worker/worker';
 import {Dimension} from '../../../../../models/skeleton/dimension';
+import type {SearchResultsEvent, SearchSelectionEvent, SearchVisitedResponse} from '../../../../../models/search-engine/search-engine-events';
 import {Document} from '../../../../../../../data/build/skeleton/document';
-/* Components */
-import {ConfigService} from '../../../../../services/config.service';
 
 @Component({
     selector: 'app-search-engine',
@@ -21,77 +19,38 @@ import {ConfigService} from '../../../../../services/config.service';
     changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
-export class SearchEngineComponent implements OnInit {
-
-    /* #################### SERVICES & CORE STUFF #################### */
-
-    /* Change detector to manually intercept changes on DOM */
-    changeDetector: ChangeDetectorRef;
-
-    /* Service to detect user's device */
-    sectionService: SectionService;
-    /* Service to provide an environment-based configuration */
-    configService: ConfigService;
-    utilsService: UtilsService;
-    /* Angular Reactive Form builder (see https://angular.io/guide/reactive-forms) */
-    formBuilder: UntypedFormBuilder;
+export class SearchEngineComponent implements OnInit, OnDestroy {
 
     @Input() worker: Worker;
     @Input() documentIndex: number;
     @Input() dimensionIndex: number;
-    @Input() searchEngineForms: Array<Array<UntypedFormGroup>>;
+    @Input() assessmentForm: UntypedFormGroup;
+    @Input() controlSuffix = '';
     @Input() resultsRetrievedForms: Array<Array<Object>>;
 
     /* #################### LOCAL ATTRIBUTES #################### */
 
     task: Task;
     dimension: Dimension;
-    searchEngineForm: UntypedFormGroup;
+    urlControl: UntypedFormControl | null;
     @ViewChild('stepper') stepper: MatStepper;
 
-    /* #################### EMITTERS #################### */
+    private readonly urlValidator = (control: AbstractControl) => this.validateSearchEngineUrl(control);
 
-    @Output() formEmitter: EventEmitter<UntypedFormGroup>;
-    @Output() urlSelectedEmitter: EventEmitter<boolean>;
-
-    constructor(
-        changeDetector: ChangeDetectorRef,
-        sectionService: SectionService,
-        utilsService: UtilsService,
-        configService: ConfigService,
-        formBuilder: UntypedFormBuilder,
-    ) {
-        this.changeDetector = changeDetector;
-        this.sectionService = sectionService;
-        this.utilsService = utilsService;
-        this.configService = configService;
-        this.formBuilder = formBuilder;
-        this.task = this.sectionService.task;
-        this.urlSelectedEmitter = new EventEmitter<boolean>();
-        this.formEmitter = new EventEmitter<UntypedFormGroup>();
+    constructor(sectionService: SectionService) {
+        this.task = sectionService.task;
     }
 
     ngOnInit() {
         this.dimension = this.task.dimensions[this.dimensionIndex];
-        const mostRecentDataRecord = this.task.mostRecentDataRecordsForDocuments[this.documentIndex];
+        this.urlControl = this.assessmentForm.get(`${this.dimension.name}_url${this.controlSuffix}`) as UntypedFormControl | null;
+        this.urlControl?.addValidators(this.urlValidator);
+        this.urlControl?.updateValueAndValidity({emitEvent: false});
+    }
 
-        if (!this.searchEngineForms[this.documentIndex] || !this.searchEngineForms[this.documentIndex][this.dimensionIndex]) {
-            const controlsConfig: Record<string, UntypedFormControl> = {};
-            if ((this.dimension as any).url) {
-                const urlValue = mostRecentDataRecord ? mostRecentDataRecord.loadAnswers()[`${this.dimension.name}_url`] : '';
-                // NOTE: URL is optional (no Validators.required). Keep only semantic validator.
-                controlsConfig[`${this.dimension.name}_url`] =
-                    new UntypedFormControl(urlValue, [this.validateSearchEngineUrl.bind(this)]);
-            }
-            this.searchEngineForm = this.formBuilder.group(controlsConfig);
-            this.searchEngineForm.valueChanges.subscribe(_values => {
-                this.formEmitter.emit(this.searchEngineForm);
-            });
-        } else {
-            this.searchEngineForm = this.searchEngineForms[this.documentIndex][this.dimensionIndex];
-        }
-        // Emit once so the parent can wire/sync base or suffixed controls
-        this.formEmitter.emit(this.searchEngineForm);
+    ngOnDestroy() {
+        this.urlControl?.removeValidators(this.urlValidator);
+        this.urlControl?.updateValueAndValidity({emitEvent: false});
     }
 
     /*
@@ -139,19 +98,17 @@ export class SearchEngineComponent implements OnInit {
         return null;
     }
 
-    public handleSearchEngineRetrievedResponse(retrievedResponseData: any, documentCurrent: Document, dimension: Dimension) {
+    public handleSearchEngineRetrievedResponse(retrievedResponseData: SearchResultsEvent, documentCurrent: Document, dimension: Dimension) {
         this.task.storeSearchEngineRetrievedResponse(retrievedResponseData, documentCurrent, dimension);
-        this.searchEngineForm?.get(dimension.name.concat('_url'))?.enable();
     }
 
-    public handleSearchEngineSelectedResponse(selectedResponseData: any, document: Document, dimension: Dimension) {
-        this.task.storeSearchEngineSelectedResponse(selectedResponseData, document, dimension);
-        this.searchEngineForm?.get(dimension.name.concat('_url'))?.setValue(selectedResponseData['url']);
-        this.urlSelectedEmitter.emit(true);
-        this.formEmitter.emit(this.searchEngineForm);
+    public handleSearchEngineSelectedResponse(selection: SearchSelectionEvent, document: Document, dimension: Dimension) {
+        if (!this.urlControl?.enabled) return;
+        this.task.storeSearchEngineSelectedResponse(selection.response, document, dimension, selection.queryIndex);
+        this.urlControl.setValue(selection.response.url);
     }
 
-    public handleSearchEngineVisitedResponse(visitedResponseDate: any, document: Document, dimension: Dimension) {
-        this.task.storeSearchEngineVisitedResponse(visitedResponseDate, document, dimension);
+    public handleSearchEngineVisitedResponse(visitedResponseData: SearchVisitedResponse, document: Document, dimension: Dimension) {
+        this.task.storeSearchEngineVisitedResponse(visitedResponseData, document, dimension);
     }
 }

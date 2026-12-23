@@ -23,6 +23,7 @@ export class ChatInputIntervalComponent implements OnInit {
     public step = 1;
     public value = 0;
     @Input() public intervalInfo: IntervalDimensionInfo = null;
+    @Input() public initialValue?: number;
     @Input() public readOnly!: boolean;
     @Output() public send = new EventEmitter();
     public inputComponent;
@@ -34,6 +35,7 @@ export class ChatInputIntervalComponent implements OnInit {
             this.step = this.intervalInfo.step;
             this.value = this.intervalInfo.value ?? 0;
         }
+        this.value = this.initialValue ?? this.value;
         this.inputComponent = document.getElementById("inputComponent");
         this.inputComponent.addEventListener("keydown", (event: KeyboardEvent) => {
             if (event.key === "Enter") {

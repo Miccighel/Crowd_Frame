@@ -5,9 +5,9 @@
  *   Render and manage a single questionnaire "question" node with support for:
  *     • base fields (name, type, text, required)
  *     • optional flags (show_detail, free_text)
- *     • answers editor for mcq/list types
+ *     • answers editor for mcq, list and dropdown questions
  *     • branching/repeat metadata (target, dependant, needed, repeat/times)
- *     • nested children for "section" type (recursion)
+ *     • nested questions and repeated sections
  *
  * Notes:
  *   - Uses reactive forms (untyped here for compatibility with existing code).
@@ -37,6 +37,10 @@ import {
 
 type TargetOption = { name: string; label: string };
 
+export function hasAnswerOptions(type: string): boolean {
+    return type === 'mcq' || type === 'list' || type === 'dropdown';
+}
+
 @Component({
     selector: 'app-question-item',
     templateUrl: './question-item.component.html',
@@ -53,9 +57,12 @@ export class QuestionItemComponent implements OnInit, OnChanges {
      *  name, type, text, required, show_detail, free_text,
      *  answers (FormArray of {answer}), repeat, times,
      *  target, dependant, needed,
-     *  questions (FormArray) for section type.
+     *  questions (FormArray) for nested questions.
      */
     @Input() questionGroup!: UntypedFormGroup;
+
+    /** The questionnaire type determines which settings can be edited. */
+    @Input() questionnaireType = 'standard';
 
     /** Parent FormArray that contains this node (for removeThisQuestion). */
     @Input() parentQuestionsArray?: UntypedFormArray;
@@ -138,12 +145,16 @@ export class QuestionItemComponent implements OnInit, OnChanges {
         return this.questionGroup?.get('type')?.value ?? '';
     }
 
-    /** Answers FormArray accessor (for mcq/list). */
+    public usesOwnAnswers(): boolean {
+        return this.questionnaireType === 'standard' && hasAnswerOptions(this.questionType());
+    }
+
+    /** Answers FormArray accessor. */
     public answersArray(): UntypedFormArray {
         return (this.questionGroup.get('answers') as UntypedFormArray) ?? this.fb.array([]);
     }
 
-    /** Children FormArray accessor (for section). */
+    /** Children FormArray accessor. */
     public childQuestionsArray(): UntypedFormArray {
         return (this.questionGroup.get('questions') as UntypedFormArray) ?? this.fb.array([]);
     }
@@ -166,22 +177,23 @@ export class QuestionItemComponent implements OnInit, OnChanges {
 
     /** Add a blank child question (minimal shape to remain compatible). */
     public addChildQuestion(): void {
+        const repeat = this.questionGroup.get('repeat')?.value;
         const child = this.fb.group({
             name: ['', Validators.required],
-            type: ['text', Validators.required],
+            type: [repeat ? 'section' : 'text', Validators.required],
             text: ['', Validators.required],
             required: [false],
             show_detail: [false],
             free_text: [false],
-            // mcq/list
+            // Answer options
             answers: this.fb.array([]),
             // branching/repeat
             repeat: [false],
             times: [null],
-            target: [''],
+            target: [repeat ? this.questionGroup.get('name')?.value : ''],
             dependant: [false],
             needed: [''],
-            // nested children for a section
+            // nested questions
             questions: this.fb.array([]),
         });
         this.childQuestionsArray().push(child);
@@ -206,16 +218,15 @@ export class QuestionItemComponent implements OnInit, OnChanges {
 
     /**
      * Ensure validators reflect the current "type".
-     * - For "mcq" and "list": answers required (at least one).
+     * - For questions with options, each answer needs a label.
      * - For "repeat": times must be >= 1 when repeat is true.
      * - For "dependant": needed and target must be present.
      */
     private applyTypeSpecificValidators(): void {
-        const type = this.questionType();
         const answers = this.answersArray();
 
-        // MCQ / List: ensure at least one row exists and each has required validator
-        if (type === 'mcq' || type === 'list') {
+        // Keep at least one editable row for questions with options.
+        if (this.usesOwnAnswers()) {
             if (answers.length === 0) {
                 answers.push(this.fb.group({answer: ['', Validators.required]}));
             } else {
@@ -266,7 +277,7 @@ export class QuestionItemComponent implements OnInit, OnChanges {
      * The walk is depth-first; a node is considered upstream if its path is
      * lexicographically before this.path OR is a strict ancestor of this.path.
      */
-    private recomputeTargetOptions(): void {
+    public recomputeTargetOptions(): void {
         this.targetOptions = [];
         if (!this.rootQuestionsArray) return;
 
@@ -296,19 +307,14 @@ export class QuestionItemComponent implements OnInit, OnChanges {
             const ctrl = arr.at(i) as UntypedFormGroup;
             const here = [..._trail, i];
 
-            if (this.isBefore(here, currentPath)) {
-                const name = String(ctrl.get('name')?.value ?? '');
-                if (name) {
-                    out.push({name, label: name});
-                }
-            }
+            if (!this.isBefore(here, currentPath)) continue;
+            const name = String(ctrl.get('name')?.value ?? '');
+            if (name && ctrl.get('type')?.value !== 'section') out.push({name, label: name});
 
-            // Recurse into children if this is a section
-            const t = String(ctrl.get('type')?.value ?? '');
-            if (t === 'section') {
-                const kids = ctrl.get('questions') as UntypedFormArray;
-                if (kids) this.walkUpstream(kids, here, currentPath, out);
-            }
+            /* Only descend into a repeated block when editing one of its questions. */
+            if (ctrl.get('repeat')?.value && !here.every((index, level) => currentPath[level] === index)) continue;
+            const kids = ctrl.get('questions') as UntypedFormArray;
+            if (kids) this.walkUpstream(kids, here, currentPath, out);
         }
     }
 

@@ -8,10 +8,13 @@ import {
   Output,
   ViewChild,
   AfterViewInit,
-  ChangeDetectionStrategy
+  ChangeDetectionStrategy,
+  DestroyRef,
+  inject
 } from "@angular/core";
-import {of} from "rxjs";
-import {catchError, map, tap} from "rxjs/operators";
+import {defer, Observable, of} from "rxjs";
+import {takeUntilDestroyed} from "@angular/core/rxjs-interop";
+import {catchError, finalize, map, tap} from "rxjs/operators";
 /* Loading screen module */
 import {NgxUiLoaderService} from "ngx-ui-loader";
 /* Material design modules */
@@ -33,7 +36,8 @@ import {
 } from "../../../../../../models/search-engine/search-engine-settings";
 import {CustomDataSource} from "../../../../../../models/search-engine/custom-data-source";
 import {BaseResponse} from "../../../../../../models/search-engine/base-response";
-import {DataRecord, type SavedSearchQuery} from "../../../../../../models/skeleton/data-record";
+import type {SearchQueryEvent, SearchResultsEvent, SearchSelectionEvent, SearchVisitedResponse} from "../../../../../../models/search-engine/search-engine-events";
+import {DataRecord, type SavedRetrievedResponses, type SavedSearchQuery, type SavedSearchResponse} from "../../../../../../models/skeleton/data-record";
 import {Dimension} from "app/models/skeleton/dimension";
 import {PubmedSearchResponse} from "../../../../../../models/search-engine/pubmed-search-response";
 import {FakeSearchResponse} from "../../../../../../models/search-engine/fake-search-response";
@@ -109,7 +113,9 @@ export class SearchEngineBodyComponent implements OnInit, AfterViewInit {
     @Input() dimension: Dimension;
     @Input() resultsRetrievedForms: Array<Array<Object>>;
     @Input() resetEvent?: EventEmitter<void>;
-    @Input() disableEvent?: EventEmitter<boolean>;
+    @Input() disableEvent?: Observable<boolean>;
+
+    private readonly destroyRef = inject(DestroyRef);
 
     task: Task;
     dimensionIndex: number;
@@ -122,6 +128,7 @@ export class SearchEngineBodyComponent implements OnInit, AfterViewInit {
     searchForm: UntypedFormGroup;
     searchStarted: boolean;
     searchInProgress: boolean;
+    searchFailed = false;
     searchPerformed: boolean;
     query: UntypedFormControl;
     searchButtonEnabled: boolean;
@@ -143,15 +150,18 @@ export class SearchEngineBodyComponent implements OnInit, AfterViewInit {
     resultsAmount = 0;
     searchAmount = 0;
     baseResponses: Array<BaseResponse> = [];
+    private restoredQueryIndex?: number;
+    private nextProviderOffset?: number | null;
+    private readonly restoredResponses = new WeakMap<BaseResponse, {response: SearchVisitedResponse; queryIndex: number}>();
 
     /* Event emitters */
     /* EMITTER: Query inserted by user */
-    @Output() queryEmitter = new EventEmitter<Object>();
+    @Output() queryEmitter = new EventEmitter<SearchQueryEvent>();
     /* EMITTER: Responses retrieved by search engine */
-    @Output() resultEmitter = new EventEmitter<Object>();
+    @Output() resultEmitter = new EventEmitter<SearchResultsEvent>();
     /* EMITTER: Response selected by user */
-    @Output() selectedRowEmitter = new EventEmitter<Object>();
-    @Output() visitedRowEmitter = new EventEmitter<Object>();
+    @Output() selectedRowEmitter = new EventEmitter<SearchSelectionEvent>();
+    @Output() visitedRowEmitter = new EventEmitter<SearchVisitedResponse>();
 
     /* |--------- CONSTRUCTOR IMPLEMENTATION ---------| */
     constructor(
@@ -231,6 +241,61 @@ export class SearchEngineBodyComponent implements OnInit, AfterViewInit {
         }
     }
 
+    private savedPageOffset(group: SavedRetrievedResponses): number | undefined {
+        const skipped = Number(group.results_to_skip);
+        if (!(skipped > 0)) return 0;
+
+        const retrieved = Number(group.results_retrieved);
+        const amount = group.response?.length ?? 0;
+        if (Number.isSafeInteger(skipped) && retrieved > 0 && retrieved === amount) return skipped;
+        if (amount === Number(group.results_amount) && amount > retrieved) return 0;
+        return undefined;
+    }
+
+    private restoreSavedPages(groups: SavedRetrievedResponses[]): SavedSearchResponse[] {
+        const positions = new Map<number, SavedSearchResponse>();
+        for (const group of groups) {
+            const offset = this.savedPageOffset(group);
+            if (offset !== undefined) {
+                group.response?.forEach((response, index) => positions.set(offset + index, response));
+            }
+        }
+
+        /* Restore the contiguous results from the start of the search. */
+        const responses: SavedSearchResponse[] = [];
+        for (let index = 0; positions.has(index); index++) {
+            responses.push(positions.get(index));
+        }
+        return responses;
+    }
+
+    protected get paginationLength(): number {
+        if (this.nextProviderOffset === undefined) return this.estimatedMatches;
+        if (this.nextProviderOffset === null) return this.resultsAmount;
+
+        const pageSize: number = this.resultsRetrievedForms?.[this.documentIndex]?.[this.dimensionIndex]?.["pageSize"] ?? 10;
+        const pages = Math.max(1, Math.ceil(this.resultsAmount / pageSize));
+        return Math.max(this.estimatedMatches, pages * pageSize + 1);
+    }
+
+    private get nextProviderPage(): SearchResultsEvent["nextProviderPage"] {
+        if (this.nextProviderOffset !== undefined) {
+            return {source: String(this.settings.source), offset: this.nextProviderOffset};
+        }
+        return undefined;
+    }
+
+    private storeNextProviderOffset(offset: number | null, previousResultsAmount: number) {
+        this.nextProviderOffset = offset;
+        this.showAvailablePage(previousResultsAmount);
+    }
+
+    private showAvailablePage(previousResultsAmount = this.baseResponses.length) {
+        const lastVisiblePage = Math.max(0, Math.ceil(this.baseResponses.length / this.currentPageSize()) - 1);
+        this.paginator.pageIndex = previousResultsAmount ? Math.min(this.currentPageIndex(), lastVisiblePage) : 0;
+        this.resultsRetrievedForms[this.documentIndex][this.dimensionIndex]["pageIndex"] = this.paginator.pageIndex;
+    }
+
     /** Paginator-safe helpers used inside the dataSource loader */
     private currentPageIndex(): number {
         return this.paginator?.pageIndex ?? 0;
@@ -240,8 +305,13 @@ export class SearchEngineBodyComponent implements OnInit, AfterViewInit {
         return this.paginator?.pageSize ?? 10;
     }
 
+    private visibleResponses(): BaseResponse[] {
+        const pageSize = this.currentPageSize();
+        const start = this.currentPageIndex() * pageSize;
+        return this.baseResponses.slice(start, start + pageSize);
+    }
+
     ngOnInit() {
-        /* When used in chat-widget, dimension might not be explicitly passed */
         this.dimensionIndex = this.dimension.index;
 
         /* Defensive: ensure preRetrievedResults and forms arrays exist at all levels */
@@ -258,23 +328,21 @@ export class SearchEngineBodyComponent implements OnInit, AfterViewInit {
         this.ensureResultsRetrievedFormsReady();
 
         this.settings = this.task.searchEngineSettings;
-        this.previousDataRecord =
-            this.task.mostRecentDataRecordsForDocuments[this.documentIndex];
+        if (this.task.settings.modality !== "conversational") {
+            this.previousDataRecord = this.task.mostRecentDataRecordsForDocuments[this.documentIndex];
+        }
 
         const makeLoader = (
             performFetch: (
                 query: string,
                 resultsToSkip: number,
-                querySentByUser: boolean
-            ) => any
+                queryIndex?: number
+            ) => Observable<unknown>
         ) =>
             new CustomDataSource(
                 (query = this.lastQueryValue, resultsToSkip, querySentByUser = false) => {
                     this.ensureResultsRetrievedFormsReady();
-                    const pageIndex = this.currentPageIndex();
-                    const pageSize = this.currentPageSize();
-                    const resultSliceStart = pageIndex * pageSize;
-                    const resultSliceEnd = resultSliceStart + pageSize;
+                    const resultSliceEnd = (this.currentPageIndex() + 1) * this.currentPageSize();
 
                     const needMore =
                         querySentByUser ||
@@ -282,8 +350,12 @@ export class SearchEngineBodyComponent implements OnInit, AfterViewInit {
                             this.estimatedMatches > this.resultsAmount) ||
                         this.resultsAmount === 0;
 
-                    if (needMore) {
+                    const canFetch = this.nextProviderOffset === undefined ? needMore
+                        : this.nextProviderOffset !== null && resultSliceEnd > this.resultsAmount;
+
+                    if (canFetch && query) {
                         if (querySentByUser) {
+                            this.restoredQueryIndex = undefined;
                             /* EMITTER: The user query is emitted to provide it to an eventual parent component, when the query is sent manually */
                             this.queryEmitter.emit({
                                 text: this.lastQueryValue,
@@ -295,35 +367,24 @@ export class SearchEngineBodyComponent implements OnInit, AfterViewInit {
                                 ]["baseResponses"] = this.baseResponses;
                         }
 
+                        this.searchFailed = false;
                         this.ngxService.startBackgroundLoader("search-loader");
                         this.searchInProgress = true;
 
-                        return performFetch(
-                            query,
-                            resultsToSkip,
-                            querySentByUser
-                        ).pipe(
-                            map(() => {
-                                /* adapter-specific mapping happens in performFetch */
-                                const pageIdx = this.currentPageIndex();
-                                const pageSz = this.currentPageSize();
-                                const sliceStart = pageIdx * pageSz;
-                                const sliceEnd = sliceStart + pageSz;
-
-                                this.searchInProgress = false;
-                                this.ngxService.stopBackgroundLoader("search-loader");
-                                return this.baseResponses.slice(
-                                    sliceStart,
-                                    sliceEnd
-                                );
-                            }),
-                            catchError((_error) => {
-                                this.searchInProgress = false;
-                                this.estimatedMatches = 0;
-                                this.resultsRetrievedForms[this.documentIndex][
-                                    this.dimensionIndex
-                                    ]["estimatedMatches"] = this.estimatedMatches;
+                        const queryIndex = this.restoredQueryIndex;
+                        return defer(() => performFetch(query, resultsToSkip, queryIndex)).pipe(
+                            map(() => this.visibleResponses()),
+                            catchError(() => {
+                                this.searchFailed = true;
+                                if (querySentByUser) {
+                                    this.estimatedMatches = 0;
+                                    this.resultsRetrievedForms[this.documentIndex][this.dimensionIndex]["estimatedMatches"] = 0;
+                                }
+                                this.showAvailablePage();
                                 this.resultEmitter.emit({
+                                    queryIndex,
+                                    nextProviderPage: this.nextProviderPage,
+                                    requestFailed: true,
                                     decodedResponses: [],
                                     estimatedMatches: this.estimatedMatches,
                                     resultsRetrieved: 0,
@@ -332,18 +393,16 @@ export class SearchEngineBodyComponent implements OnInit, AfterViewInit {
                                     pageIndex: this.currentPageIndex(),
                                     pageSize: this.currentPageSize()
                                 });
+                                return of(this.visibleResponses());
+                            }),
+                            takeUntilDestroyed(this.destroyRef),
+                            finalize(() => {
+                                this.searchInProgress = false;
                                 this.ngxService.stopBackgroundLoader("search-loader");
-                                return of([]);
                             })
                         );
-                    } else {
-                        return of(
-                            this.baseResponses.slice(
-                                resultSliceStart,
-                                resultSliceEnd
-                            )
-                        );
                     }
+                    return of(this.visibleResponses());
                 }
             );
 
@@ -351,12 +410,13 @@ export class SearchEngineBodyComponent implements OnInit, AfterViewInit {
             switch (this.settings.source) {
                 case "BraveWebSearch":
                     this.searchAmount = this.braveService.SEARCH_AMOUNT;
-                    this.dataSource = makeLoader((query, resultsToSkip) => {
+                    this.dataSource = makeLoader((query, resultsToSkip, queryIndex) => {
+                        const providerOffset = this.nextProviderOffset ?? resultsToSkip;
                         return this.braveService
                             .performWebSearch(
                                 this.braveApiKey,
                                 encodeURIComponent(query),
-                                resultsToSkip,
+                                providerOffset,
                                 this.searchAmount
                             )
                             .pipe(
@@ -377,16 +437,12 @@ export class SearchEngineBodyComponent implements OnInit, AfterViewInit {
                                     );
                                     this.resultsAmount = this.baseResponses.length;
 
-                                    const moreAvailable =
-                                        this.braveWebSearchResponse.query
-                                            ?.more_results_available ?? false;
+                                    const page = Math.floor(providerOffset / this.searchAmount);
+                                    const moreAvailable = this.braveWebSearchResponse.query?.more_results_available &&
+                                        page < this.braveService.MAX_PAGE_OFFSET;
+                                    this.storeNextProviderOffset(moreAvailable ? (page + 1) * this.searchAmount : null, resultsToSkip);
 
-                                    /*
-                                     * We do not know the exact total number of matches.
-                                     * While Brave says more_results_available, we keep
-                                     * estimatedMatches > resultsAmount so that the
-                                     * existing pagination logic keeps requesting pages.
-                                     */
+                                    /* Estimate one more page while Brave reports more results. */
                                     this.estimatedMatches = moreAvailable
                                         ? this.resultsAmount + this.searchAmount
                                         : this.resultsAmount;
@@ -403,6 +459,8 @@ export class SearchEngineBodyComponent implements OnInit, AfterViewInit {
                                         ]["estimatedMatches"] = this.estimatedMatches;
 
                                     this.resultEmitter.emit({
+                                        queryIndex,
+                                        nextProviderPage: this.nextProviderPage,
                                         decodedResponses: this.baseResponses,
                                         estimatedMatches: this.estimatedMatches,
                                         resultsRetrieved: decodedResponses.length,
@@ -420,13 +478,14 @@ export class SearchEngineBodyComponent implements OnInit, AfterViewInit {
 
                 case "GoogleWebSearch":
                     this.searchAmount = this.googleService.SEARCH_AMOUNT;
-                    this.dataSource = makeLoader((query, resultsToSkip) => {
+                    this.dataSource = makeLoader((query, resultsToSkip, queryIndex) => {
+                        const providerOffset = this.nextProviderOffset ?? resultsToSkip;
                         return this.googleService
                             .performWebSearch(
                                 this.googleApiKey,
                                 this.googleCx,
                                 encodeURIComponent(query),
-                                resultsToSkip,
+                                providerOffset,
                                 this.searchAmount
                             )
                             .pipe(
@@ -446,6 +505,11 @@ export class SearchEngineBodyComponent implements OnInit, AfterViewInit {
                                         decodedResponses
                                     );
                                     this.resultsAmount = this.baseResponses.length;
+
+                                    const nextOffset = (searchResponse.queries?.nextPage?.[0]?.startIndex ?? 0) - 1;
+                                    const moreAvailable = Number.isSafeInteger(nextOffset) && nextOffset > providerOffset &&
+                                        nextOffset < this.googleService.RESULTS_LIMIT - 1;
+                                    this.storeNextProviderOffset(moreAvailable ? nextOffset : null, resultsToSkip);
 
                                     /* Estimated matches from Google totalResults if available */
                                     const totalResultsStr =
@@ -471,6 +535,8 @@ export class SearchEngineBodyComponent implements OnInit, AfterViewInit {
                                         ]["estimatedMatches"] = this.estimatedMatches;
 
                                     this.resultEmitter.emit({
+                                        queryIndex,
+                                        nextProviderPage: this.nextProviderPage,
                                         decodedResponses: this.baseResponses,
                                         estimatedMatches: this.estimatedMatches,
                                         resultsRetrieved: decodedResponses.length,
@@ -488,7 +554,7 @@ export class SearchEngineBodyComponent implements OnInit, AfterViewInit {
 
                 case "PubmedSearch":
                     this.searchAmount = this.pubmedService.SEARCH_AMOUNT;
-                    this.dataSource = makeLoader((query, resultsToSkip) => {
+                    this.dataSource = makeLoader((query, resultsToSkip, queryIndex) => {
                         return this.pubmedService
                             .performWebSearch(
                                 this.pubmedApiKey,
@@ -528,6 +594,7 @@ export class SearchEngineBodyComponent implements OnInit, AfterViewInit {
                                         ]["estimatedMatches"] = this.estimatedMatches;
 
                                     this.resultEmitter.emit({
+                                        queryIndex,
                                         decodedResponses: this.baseResponses,
                                         estimatedMatches: this.estimatedMatches,
                                         resultsRetrieved: decodedResponses.length,
@@ -544,7 +611,7 @@ export class SearchEngineBodyComponent implements OnInit, AfterViewInit {
 
                 case "FakerWebSearch":
                     this.searchAmount = this.fakerService.SEARCH_AMOUNT;
-                    this.dataSource = makeLoader((query, resultsToSkip) => {
+                    this.dataSource = makeLoader((query, resultsToSkip, queryIndex) => {
                         return this.fakerService
                             .performWebSearch(encodeURIComponent(query))
                             .pipe(
@@ -572,6 +639,7 @@ export class SearchEngineBodyComponent implements OnInit, AfterViewInit {
                                         ]["estimatedMatches"] = this.estimatedMatches;
 
                                     this.resultEmitter.emit({
+                                        queryIndex,
                                         decodedResponses: this.baseResponses,
                                         estimatedMatches: this.estimatedMatches,
                                         resultsRetrieved: decodedResponses.length,
@@ -595,59 +663,7 @@ export class SearchEngineBodyComponent implements OnInit, AfterViewInit {
                 encoded: encodeURIComponent(this.lastQueryValue)
             });
             this.searchAmount = this.preRetrievedResults.length;
-            this.dataSource = new CustomDataSource(
-                (_query, _resultsToSkip, _querySentByUser) => {
-                    this.ensureResultsRetrievedFormsReady();
-                    const pageIndex = this.currentPageIndex();
-                    const pageSize = this.currentPageSize();
-                    const resultSliceStart = pageIndex * pageSize;
-                    const resultSliceEnd = resultSliceStart + pageSize;
-
-                    this.resultsAmount = this.preRetrievedResults.length;
-                    this.estimatedMatches = this.preRetrievedResults.length;
-                    this.resultsRetrievedForms[this.documentIndex][
-                        this.dimensionIndex
-                        ]["baseResponses"] = this.baseResponses;
-                    this.resultsRetrievedForms[this.documentIndex][
-                        this.dimensionIndex
-                        ]["resultsAmount"] =
-                        this.preRetrievedResults.length;
-                    this.resultsRetrievedForms[this.documentIndex][
-                        this.dimensionIndex
-                        ]["estimatedMatches"] =
-                        this.preRetrievedResults.length;
-
-                    this.searchInProgress = false;
-                    for (const pre of this.preRetrievedResults) {
-                        const baseResponse = new BaseResponse(
-                            pre.pageUrl,
-                            pre.pageName,
-                            pre.pageSnippet,
-                            false
-                        );
-                        baseResponse.setParameter(
-                            "resultUUID",
-                            pre.resultUUID
-                        );
-                        this.baseResponses.push(baseResponse);
-                    }
-                    this.resultEmitter.emit({
-                        decodedResponses: this.baseResponses,
-                        estimatedMatches: this.estimatedMatches,
-                        resultsRetrieved: this.preRetrievedResults.length,
-                        resultsToSkip: 0,
-                        resultsAmount: this.resultsAmount,
-                        pageIndex,
-                        pageSize
-                    });
-                    return of(
-                        this.baseResponses.slice(
-                            resultSliceStart,
-                            resultSliceEnd
-                        )
-                    );
-                }
-            );
+            this.dataSource = new CustomDataSource(() => of(this.visibleResponses()));
         }
 
         /* Restore or init form controls, always guarded */
@@ -662,52 +678,75 @@ export class SearchEngineBodyComponent implements OnInit, AfterViewInit {
                 this.queryValue = previousQuery.text;
             }
 
-            const prevRetrievedAll =
-                this.previousDataRecord
-                    .loadSearchEngineRetrievedResponses()?.data ?? [];
-            if (prevRetrievedAll.length > 0) {
-                /* prefer matching query index if available, else fallback to last by timestamp for doc+dim */
-                let retrievedForThis = prevRetrievedAll.filter(
-                    r =>
-                        r.document === this.documentIndex &&
-                        r.dimension === this.dimensionIndex &&
-                        (previousQuery ? r.query === previousQuery.index : true)
+            const groups = (this.previousDataRecord.loadSearchEngineRetrievedResponses()?.data ?? []).filter(
+                group => group.document === this.documentIndex &&
+                    group.dimension === this.dimensionIndex &&
+                    (group.response == null || Array.isArray(group.response))
+            );
+            if (groups.length > 0) {
+                const matchingGroups = groups.filter(group => !previousQuery || group.query === previousQuery.index);
+                const retrievedForThis = matchingGroups.length ? matchingGroups : groups;
+                retrievedForThis.sort(
+                    (a, b) => (a.timestamp ?? 0) - (b.timestamp ?? 0)
                 );
-                if (retrievedForThis.length === 0) {
-                    retrievedForThis = prevRetrievedAll.filter(
-                        r =>
-                            r.document === this.documentIndex &&
-                            r.dimension === this.dimensionIndex
-                    );
+                const last =
+                    retrievedForThis[retrievedForThis.length - 1];
+                const storedQueries = this.previousDataRecord.loadSearchEngineQueries()?.data ?? [];
+                const restoredQuery = Object.values(storedQueries).find(query =>
+                    query.index === last.query && query.document === this.documentIndex && query.dimension === this.dimensionIndex
+                );
+                this.restoredQueryIndex = restoredQuery?.index ?? -1;
+                this.lastQueryValue = restoredQuery?.text ?? "";
+                /* Older failed requests saved an empty page with the previous result count. */
+                const recoverCachedResults = Number(last.results_amount) > 0 && !last.response?.length &&
+                    (last.request_failed || Number(last.results_to_skip) > 0);
+                const storedResults = recoverCachedResults
+                    ? retrievedForThis.filter(group => group.query === last.query && group.response?.length).at(-1) ?? last
+                    : last;
+                const savedProviderPage = last.next_provider_page ?? storedResults.next_provider_page;
+                if (savedProviderPage) {
+                    this.nextProviderOffset = savedProviderPage.source === this.settings.source ? savedProviderPage.offset : null;
+                } else if (this.settings.domains_filter?.length &&
+                    (this.settings.source === "BraveWebSearch" || this.settings.source === "GoogleWebSearch")) {
+                    this.nextProviderOffset = null;
                 }
-                if (retrievedForThis.length > 0) {
-                    retrievedForThis.sort(
-                        (a, b) => (a.timestamp ?? 0) - (b.timestamp ?? 0)
+                const savedAsPages = this.savedPageOffset(storedResults) > 0;
+                let savedResponses = storedResults.response ?? [];
+                if (savedAsPages) {
+                    savedResponses = restoredQuery
+                        ? this.restoreSavedPages(retrievedForThis.filter(group => group.query === restoredQuery.index))
+                        : [];
+                }
+                const baseResponses: BaseResponse[] = [];
+                for (const pr of savedResponses) {
+                    const br = new BaseResponse(
+                        pr.url,
+                        pr.name,
+                        pr.snippet,
+                        pr.visited
                     );
-                    const last =
-                        retrievedForThis[retrievedForThis.length - 1];
-                    const baseResponses: BaseResponse[] = [];
-                    for (const pr of last.response ?? []) {
-                        const br = new BaseResponse(
-                            pr.url,
-                            pr.name,
-                            pr.snippet,
-                            pr.visited
-                        );
-                        Object.entries(pr.parameters ?? {}).forEach(
-                            ([name, value]) =>
-                                br.setParameter(name, value)
-                        );
-                        baseResponses.push(br);
-                    }
-                    this.baseResponses = baseResponses;
-                    this.estimatedMatches =
-                        parseInt(String(last.estimated_matches), 10) || 0;
-                    this.resultsAmount =
-                        parseInt(String(last.results_amount), 10) ||
-                        this.baseResponses.length;
-                    pageSize = parseInt(String(last.page_size), 10) || pageSize;
-                    pageIndex = parseInt(String(last.page_index), 10) || pageIndex;
+                    Object.entries(pr.parameters ?? {}).forEach(
+                        ([name, value]) =>
+                            br.setParameter(name, value)
+                    );
+                    this.restoredResponses.set(br, {response: pr, queryIndex: this.restoredQueryIndex});
+                    baseResponses.push(br);
+                }
+                this.baseResponses = baseResponses;
+                this.estimatedMatches =
+                    parseInt(String(storedResults.estimated_matches), 10) || 0;
+                this.resultsAmount =
+                    parseInt(String(last.results_amount), 10) ||
+                    this.baseResponses.length;
+                pageSize = parseInt(String(last.page_size), 10) || pageSize;
+                pageIndex = parseInt(String(last.page_index), 10) || pageIndex;
+                if (savedAsPages || recoverCachedResults) {
+                    this.resultsAmount = baseResponses.length;
+                    this.estimatedMatches = Math.max(this.estimatedMatches, this.resultsAmount);
+                }
+                if (savedAsPages || recoverCachedResults || this.nextProviderOffset === null) {
+                    const lastAvailablePage = Math.max(0, Math.ceil(this.resultsAmount / pageSize) - 1);
+                    pageIndex = Math.min(pageIndex, lastAvailablePage);
                 }
             }
 
@@ -718,18 +757,39 @@ export class SearchEngineBodyComponent implements OnInit, AfterViewInit {
                 prevSelected.sort(
                     (a, b) => (a.timestamp ?? 0) - (b.timestamp ?? 0)
                 );
-                /* match doc/dim; if query missing, ignore it */
+                const queryIndex = this.restoredQueryIndex ?? previousQuery?.index;
                 const candidates = prevSelected.filter(
                     s =>
                         s.document === this.documentIndex &&
                         s.dimension === this.dimensionIndex &&
-                        (previousQuery ? s.query === previousQuery.index : true)
+                        (queryIndex === undefined || s.query === queryIndex)
                 );
                 if (candidates.length > 0) {
                     urlValue =
                         candidates[candidates.length - 1].response.url;
                 }
             }
+        }
+
+        if (this.preRetrievedResults.length > 0) {
+            /* The configuration supplies the list. Saved rows supply the visit flags. */
+            const savedResponses = this.baseResponses;
+            this.baseResponses = this.preRetrievedResults.map((prepared, index) => {
+                const saved = savedResponses[index];
+                const matches = saved?.url === prepared.pageUrl &&
+                    saved?.name === prepared.pageName &&
+                    (saved?.getParameter("resultUUID") ?? null) === (prepared.resultUUID ?? null);
+                const visited = matches ? (saved?.visited ?? false) : false;
+                const result = new BaseResponse(prepared.pageUrl, prepared.pageName, prepared.pageSnippet, visited);
+                result.setParameter("resultUUID", prepared.resultUUID);
+                return result;
+            });
+            this.resultsAmount = this.baseResponses.length;
+            this.estimatedMatches = this.resultsAmount;
+            this.restoredQueryIndex = undefined;
+            this.queryValue = this.preRetrievedResults[0].queryText ?? "";
+            this.lastQueryValue = this.queryValue;
+            pageIndex = Math.min(pageIndex, Math.floor((this.resultsAmount - 1) / pageSize));
         }
 
         this.query = new UntypedFormControl(this.queryValue, [
@@ -765,11 +825,11 @@ export class SearchEngineBodyComponent implements OnInit, AfterViewInit {
             ]["estimatedMatches"] = this.estimatedMatches;
 
         if (this.task.settings.modality == "conversational") {
-            this.resetEvent?.subscribe(() => this.resetSearchEngineState());
+            this.resetEvent?.pipe(takeUntilDestroyed(this.destroyRef))
+                .subscribe(() => this.resetSearchEngineState());
             this.disableSearchEngine(true);
-            this.disableEvent?.subscribe((disable: boolean) =>
-                this.disableSearchEngine(disable)
-            );
+            this.disableEvent?.pipe(takeUntilDestroyed(this.destroyRef))
+                .subscribe(disable => this.disableSearchEngine(disable));
         }
 
         /* Useful properties that can be sent to search APIs for improving the search experience */
@@ -791,38 +851,43 @@ export class SearchEngineBodyComponent implements OnInit, AfterViewInit {
             .pipe(
                 tap(pageEvent => {
                     this.ensureResultsRetrievedFormsReady();
-                    if (
-                        this.lastQueryValue &&
-                        this.estimatedMatches >
-                        pageEvent.pageSize * pageEvent.pageIndex
-                    ) {
+                    const retrieved = this.resultsRetrievedForms[this.documentIndex][this.dimensionIndex];
+                    if (this.searchInProgress) {
+                        this.paginator.pageSize = retrieved["pageSize"];
+                        this.paginator.pageIndex = retrieved["pageIndex"];
+                        return;
+                    }
+
+                    retrieved["pageSize"] = pageEvent.pageSize;
+                    retrieved["pageIndex"] = pageEvent.pageIndex;
+                    const pageStart = pageEvent.pageSize * pageEvent.pageIndex;
+                    if (pageStart < this.resultsAmount || (this.lastQueryValue && pageStart < this.paginationLength)) {
                         this.dataSource.loadData(
                             this.lastQueryValue,
                             this.resultsAmount,
                             false
                         );
-                        this.resultsRetrievedForms[this.documentIndex][
-                            this.dimensionIndex
-                            ]["pageSize"] = pageEvent.pageSize;
-                        this.resultsRetrievedForms[this.documentIndex][
-                            this.dimensionIndex
-                            ]["pageIndex"] = pageEvent.pageIndex;
                     }
+                    if (this.task.settings.modality === "conversational") return;
+
                     const retrievedResponseData = {
+                        queryIndex: this.restoredQueryIndex,
+                        nextProviderPage: this.nextProviderPage,
                         decodedResponses: this.baseResponses,
                         estimatedMatches: this.estimatedMatches,
                         resultsRetrieved: 0,
                         resultsToSkip: 0,
                         resultsAmount: this.resultsAmount,
-                        pageIndex: pageEvent.pageIndex,
-                        pageSize: pageEvent.pageSize
+                        pageIndex: this.currentPageIndex(),
+                        pageSize: this.currentPageSize()
                     };
                     this.task.storeSearchEngineRetrievedResponse(
                         retrievedResponseData,
                         this.task.documents[this.documentIndex],
                         this.dimension
                     );
-                })
+                }),
+                takeUntilDestroyed(this.destroyRef)
             )
             .subscribe();
 
@@ -849,10 +914,15 @@ export class SearchEngineBodyComponent implements OnInit, AfterViewInit {
         }
 
         if (this.preRetrievedResults.length > 0) {
-            this.query?.setValue(
-                this.preRetrievedResults?.at(0).queryText
-            );
-            this.performWebSearch();
+            this.resultEmitter.emit({
+                decodedResponses: this.baseResponses,
+                estimatedMatches: this.estimatedMatches,
+                resultsRetrieved: this.resultsAmount,
+                resultsToSkip: 0,
+                resultsAmount: this.resultsAmount,
+                pageIndex: this.currentPageIndex(),
+                pageSize: this.currentPageSize()
+            });
             this.query.disable();
         }
     }
@@ -865,8 +935,11 @@ export class SearchEngineBodyComponent implements OnInit, AfterViewInit {
      * This function uses the text received as a parameter to perform a request using the chosen service.
      */
     public performWebSearch() {
+        if (this.searchInProgress || this.preRetrievedResults.length > 0) return;
+
         if (this.queryValue && this.queryValue.length > 0) {
             this.lastQueryValue = this.queryValue;
+            this.nextProviderOffset = undefined;
             if (this.paginator) {
                 this.paginator.pageIndex = 0;
             }
@@ -891,11 +964,12 @@ export class SearchEngineBodyComponent implements OnInit, AfterViewInit {
 
     /* EMITTER: The response item clicked by user is emitted to provide it to an eventual parent component */
     public selectBaseResponse(response: BaseResponse) {
-        this.selectedRowEmitter.emit(response);
+        this.selectedRowEmitter.emit({response, queryIndex: this.restoredResponses.get(response)?.queryIndex});
     }
 
     public markAsVisited(response: BaseResponse) {
-        this.visitedRowEmitter.emit(response);
+        response.visited = true;
+        this.visitedRowEmitter.emit(this.restoredResponses.get(response)?.response ?? response);
     }
 
     public checkCookie(identifier: string) {
@@ -917,8 +991,10 @@ export class SearchEngineBodyComponent implements OnInit, AfterViewInit {
     }
 
     private resetSearchEngineState() {
-        this.searchForm.reset();
-        this.estimatedMatches = 0;
+        this.searchForm.reset({query: this.preRetrievedResults[0]?.queryText ?? null});
+        this.searchFailed = false;
+        this.estimatedMatches = this.preRetrievedResults.length;
+        this.nextProviderOffset = undefined;
         this.ensureResultsRetrievedFormsReady();
         this.resultsRetrievedForms[this.documentIndex][
             this.dimensionIndex
@@ -926,8 +1002,8 @@ export class SearchEngineBodyComponent implements OnInit, AfterViewInit {
     }
 
     private disableSearchEngine(disable: boolean) {
-        this.searchInProgress = false;
         disable ? this.searchForm.disable() : this.searchForm.enable();
+        if (this.preRetrievedResults.length > 0) this.query.disable();
     }
 
     protected generatePreRetrievedResultSummaryUrl(resultUUID: string) {

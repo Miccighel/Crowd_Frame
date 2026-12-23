@@ -17,7 +17,7 @@ def find_named(client, operation, result_key, name_key, name, **parameters):
     token = None
     while True:
         page = getattr(client, operation)(**parameters, **({'NextToken': token} if token else {}))
-        matches.extend(item for item in page[result_key] if item[name_key] == name)
+        matches.extend(item for item in page[result_key] if item.get(name_key) == name)
         token = page.get('NextToken')
         if not token:
             break

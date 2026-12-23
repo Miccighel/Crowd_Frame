@@ -14,7 +14,10 @@ mat-toolbar {
     margin: 0 auto;
     background-color: transparent;
     padding-inline: 1%;
-    justify-content: space-between;
+    height: auto;
+    min-height: 64px;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
 
     button {
         text-transform: uppercase;
@@ -24,6 +27,7 @@ mat-toolbar {
         background-color: #ffeb3b;
         padding-inline: 0.5rem;
         margin: 0;
+        margin-inline-start: auto;
     }
 }
 
@@ -63,6 +67,10 @@ mat-toolbar {
 
 /* Responsive */
 @media (max-width: 600px) {
+    mat-toolbar {
+        min-height: 56px;
+    }
+
     [mat-dialog-content] {
         padding: 1.2rem 0.4rem 1rem;
         font-size: 1rem;

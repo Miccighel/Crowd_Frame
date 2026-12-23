@@ -4,11 +4,14 @@ import {
     EventEmitter,
     Component,
     ElementRef,
+    HostListener,
     Input,
+    OnDestroy,
     OnInit,
     ViewChild,
     ViewEncapsulation,
 } from "@angular/core";
+import {FormControl, Validators} from "@angular/forms";
 import {fadeIn} from "../animations";
 import {NgxUiLoaderService} from "ngx-ui-loader";
 import {S3Service} from "../../../services/aws/s3.service";
@@ -17,6 +20,10 @@ import {SectionService, StatusCodes} from "../../../services/section.service";
 import {ConfigService} from "../../../services/config.service";
 /* Models */
 import {Task} from "../../../models/skeleton/task";
+import {buildChatQuestions, type ChatQuestion, type QuestionnaireAnswer} from "./chat-questionnaire";
+import type {SavedDimensionSelection, SavedRetrievedResponses, SavedSearchQuery, SavedSelectedResponse} from "../../../models/skeleton/data-record";
+import type {BaseResponse} from "../../../models/search-engine/base-response";
+import type {SearchQueryEvent, SearchResultsEvent} from "../../../models/search-engine/search-engine-events";
 import {
     AnswerModel,
     CategoricalInfo,
@@ -37,6 +44,56 @@ import {ChatCommentModalComponent} from "../chat-modals/chat-comment-modal/chat-
 import {ChatInstructionModalComponent} from "../chat-modals/chat-instruction-modal/chat-instruction-modal.component";
 import {Worker} from "../../../models/worker/worker";
 
+import {ChatInputTextComponent} from "../chat-inputs/chat-input-text/chat-input-text.component";
+import {ChatInputMagnitudeComponent} from "../chat-inputs/chat-input-magnitude/chat-input-magnitude.component";
+import {ChatInputIntervalComponent} from "../chat-inputs/chat-input-interval/chat-input-interval.component";
+import {ChatInputSelectComponent} from "../chat-inputs/chat-input-select/chat-input-select.component";
+import {ChatUrlInputComponent} from "../chat-inputs/chat-input-url/chat-input-url.component";
+
+const draftFields = [
+    "conversationInitialized", "finishedExampleActivity", "conversationState", "userName",
+    "currentQuestionnaire", "currentQuestion", "questionnairePosition", "taskIndex", "dimensionIndex", "action",
+    "questionnaireAnswers", "structuredQuestionnaireAnswers", "selectedQuestionnaireOptions",
+    "answers", "messages", "toReplace", "elementStatus",
+    "fixedMessage", "statementAuthor", "statementDate", "statementProvided", "reviewAnswersShown",
+    "pickReview", "dimensionReviewPrinted", "statementJump", "waitForUrl", "awaitingAnswer",
+    "readOnly", "canSend", "ignoreMsg", "showMessageInput", "inputComponentToShow", "buttonsToShow",
+    "hasDoubleInput", "questionType", "categoricalInfo", "magnitudeInfo", "intervalInfo",
+    "dropdownListOptions", "buttonOptions", "guid", "minValue", "maxValue", "textInputPlaceHolder",
+    "timestampsStart", "timestampsEnd", "timestampsElapsed", "accessesAmount",
+    "dimensionSelected", "query", "queryRetrieved", "querySelectedUrls",
+    "countdownTimeStartContainer", "countdownLeftTimeContainer", "countdownDeadline", "showCountdown",
+] as const;
+
+type ChatStep = "firstQuestion" | "instructions" | "firstDocument" | "answerInput" |
+    "exampleChoice" | "confirmChoice" | "jumpChoice" | "chooseDimension";
+type ChatUpdate = {due: number} & ({step: ChatStep} | {text: string; isOnlyText: boolean});
+
+interface ChatInputDraft {
+    text?: string;
+    url?: string;
+    magnitude?: string;
+    interval?: number;
+    selected?: string;
+}
+
+interface PendingChatAnswer {
+    index: number;
+    sequence: number;
+    action: string;
+}
+
+interface ChatDraft {
+    state: Partial<Record<typeof draftFields[number], unknown>> & {
+        repeatedQuestionnaireAnswers?: Record<number, Record<string, QuestionnaireAnswer>>;
+    };
+    input: ChatInputDraft;
+    updates: ChatUpdate[];
+    pendingAnswer: PendingChatAnswer | null;
+    countdownsExpired: boolean[];
+    searchDisabled: boolean;
+}
+
 // Main
 @Component({
     selector: "chat-widget",
@@ -47,15 +104,28 @@ import {Worker} from "../../../models/worker/worker";
     changeDetection: ChangeDetectionStrategy.OnPush,
     standalone: false
 })
-export class ChatWidgetComponent implements OnInit {
+export class ChatWidgetComponent implements OnInit, OnDestroy {
     @ViewChild("chatbody") chatbody!: ElementRef;
     @ViewChild("typing", {static: true}) typing!: ElementRef;
     @ViewChild("inputBox", {static: true}) inputBox!: ElementRef;
     @ViewChild("progressBar", {static: true}) progressBar!: ElementRef;
 
+    @ViewChild(ChatInputTextComponent) private textInput?: ChatInputTextComponent;
+    @ViewChild(ChatInputMagnitudeComponent) private magnitudeInput?: ChatInputMagnitudeComponent;
+    @ViewChild(ChatInputIntervalComponent) private intervalInput?: ChatInputIntervalComponent;
+    @ViewChild(ChatInputSelectComponent) private selectInput?: ChatInputSelectComponent;
+    @ViewChild(ChatUrlInputComponent) private urlInput?: ChatUrlInputComponent;
+
+    private chatUpdates = new Map<ChatUpdate, ReturnType<typeof setTimeout>>();
+    private pendingAnswer: PendingChatAnswer | null = null;
+    private draftKey: string;
+    private draftEnded = false;
+    restoredInput: ChatInputDraft = {};
+    elementStatus: Array<"to-complete" | "in-progress" | "completed">;
+
     // Search engine events
     resetSearchEngine: EventEmitter<void> = new EventEmitter<void>();
-    disableSearchEngine: EventEmitter<boolean> = new EventEmitter<boolean>();
+    disableSearchEngine = new BehaviorSubject<boolean>(true);
     readUrlValue: EventEmitter<void> = new EventEmitter<void>();
 
     @Input() public worker: Worker;
@@ -72,6 +142,22 @@ export class ChatWidgetComponent implements OnInit {
     dimensionIndex: number; // Tiene il conto della dimensione attuale
     currentQuestion: number;
     currentQuestionnaire: number;
+    private questionnairePosition: "start" | "end" = "start";
+
+    private get phaseQuestionnaireIndexes(): number[] {
+        return this.questionnaireIndexes(this.questionnairePosition);
+    }
+
+    private questionnaireIndexes(position: "start" | "end"): number[] {
+        const indexes = position === "start" ? this.task.questionnaireIndexesStart : this.task.questionnaireIndexesEnd;
+        return indexes.filter(index => this.chatQuestions[index].length > 0);
+    }
+
+    private skippedQuestionnaireSteps = new Set<number>();
+
+    get visibleElementStatus() {
+        return this.elementStatus?.filter((_, index) => !this.skippedQuestionnaireSteps.has(index)) ?? [];
+    }
     goldLow: number;
     goldHigh: number;
 
@@ -83,13 +169,10 @@ export class ChatWidgetComponent implements OnInit {
     /* Array of accesses counters, one for each element (questionnaire + documents) */
     elementsAccesses: Array<number>;
 
-    dimensionSelected: {}[];
-    queryTotal: {}[];
-    responsesRetrievedTotal: {}[];
-    responsesSelectedTotal: {}[];
-    query: {}[];
-    queryRetrieved: {}[];
-    querySelectedUrls: {}[];
+    dimensionSelected: SavedDimensionSelection[];
+    query: SavedSearchQuery[];
+    queryRetrieved: SavedRetrievedResponses[];
+    querySelectedUrls: SavedSelectedResponse[];
 
     // Flag
     ignoreMsg: boolean; // True: ignora i messaggi in input
@@ -103,7 +186,6 @@ export class ChatWidgetComponent implements OnInit {
     action: string;
     readOnly = true;
     canSend = true;
-    queryIndex: number[];
     sendData = false;
     conversationState: ConversationState;
 
@@ -113,6 +195,9 @@ export class ChatWidgetComponent implements OnInit {
     statementDate: string;
     answers: AnswerModel[][] = []; //
     questionnaireAnswers: any[] = [];
+    private structuredQuestionnaireAnswers: Record<number, Record<string, QuestionnaireAnswer>> = {};
+    private chatQuestions: ChatQuestion[][] = [];
+    public selectedQuestionnaireOptions: Record<number, boolean> = {};
     queue: number;
     textInputPlaceHolder: string;
     urlInputValue: string;
@@ -131,6 +216,7 @@ export class ChatWidgetComponent implements OnInit {
     private timerIsOverSubject = new BehaviorSubject<boolean>(false);
     // Interval per la gestione del countdown
     private activeInterval: any;
+    private countdownDeadline: number | null = null;
     public showCountdown = false; //Interval per la gestione del countdown
     private countdownLeftTimeContainer = [];
     private countdownTimeStartContainer = [];
@@ -312,14 +398,31 @@ export class ChatWidgetComponent implements OnInit {
         this.task.initializeTimestamps();
 
         this.accessesAmount = this.task.elementsAccesses;
+        this.elementStatus = Array(this.accessesAmount.length).fill("to-complete");
         this.timestampsStart = this.task.timestampsStart;
         this.timestampsEnd = this.task.timestampsEnd;
         this.timestampsElapsed = this.task.timestampsElapsed;
+        for (let documentIndex = 0; documentIndex < documents.length; documentIndex++) {
+            const record = this.task.mostRecentDataRecordsForDocuments[documentIndex];
+            if (record?.tryCurrent !== this.task.tryCurrent) {
+                this.resetElementTimestamps(this.task.questionnaireAmountStart + documentIndex);
+            }
+        }
 
-        this.queryIndex = Array(documents.length).fill(0);
         this.questionnaireAnswers = Array(
             ChatHelper.getTotalElements(questionnaires, "questions")
         ).fill("");
+        this.structuredQuestionnaireAnswers = {};
+        this.chatQuestions = questionnaires.map((questionnaire, index) => {
+            if (questionnaire.type === "standard" && questionnaire.questions.some(question =>
+                question.repeat || question.dependant || question.freeText ||
+                question.type === "section" || !!question.nameFull && question.nameFull !== question.name)) {
+                this.structuredQuestionnaireAnswers[index] = {};
+            }
+            return buildChatQuestions(questionnaire, this.structuredQuestionnaireAnswers[index]);
+        });
+        this.skippedQuestionnaireSteps = new Set(this.chatQuestions.flatMap((questions, index) =>
+            questions.length ? [] : [this.task.getQuestionnaireStepIndex(index)]));
         this.answers = Array.from({length: documents.length}, () =>
             Array.from({length: dimensions.length}, () => ({
                 dimensionValue: null,
@@ -328,6 +431,11 @@ export class ChatWidgetComponent implements OnInit {
 
     }
 
+    private resetElementTimestamps(index: number) {
+        this.timestampsStart[index] = [];
+        this.timestampsEnd[index] = [];
+        this.timestampsElapsed[index] = 0;
+    }
 
     ngOnInit() {
         const random = Math.floor(Math.random() * 9);
@@ -356,9 +464,6 @@ export class ChatWidgetComponent implements OnInit {
         this.queryRetrieved = [];
         this.querySelectedUrls = [];
         this.dimensionSelected = [];
-        this.queryTotal = [];
-        this.responsesSelectedTotal = [];
-        this.responsesRetrievedTotal = [];
         this.action = "Next";
 
         // Countdown
@@ -406,13 +511,228 @@ export class ChatWidgetComponent implements OnInit {
         /* General info about worker */
         data["worker"] = this.worker;
         this.task.sequenceNumber += 1;
-        this.initializeConversation();
+        this.openChatDraft();
+        if (!this.restoreChatDraft()) this.initializeConversation();
+    }
+
+    private openChatDraft() {
+        const {taskName, batchName} = this.configService.environment;
+        const version = this.task.questionnaireAmountEnd ? "v2" : "v1";
+        this.draftKey = "crowd-frame:chat:" + version + ":" + JSON.stringify([
+            taskName, batchName, this.worker.identifier, this.task.unitId,
+            this.worker.getParameter("time_arrival"), this.task.tryCurrent,
+            this.task.hit.documents.map(document => document.id),
+            this.task.questionnaires.map((questionnaire, index) => this.structuredQuestionnaireAnswers[index]
+                ? questionnaire.treeOriginal : questionnaire.questions.map(question => question.name)),
+            this.task.dimensions.map(dimension => dimension.name),
+            ...(this.task.questionnaireAmountEnd ? [this.task.questionnaireIndexesEnd] : []),
+            ...(this.skippedQuestionnaireSteps.size ? [[...this.skippedQuestionnaireSteps]] : []),
+        ]);
+    }
+
+    @HostListener("document:visibilitychange")
+    saveChatWhenHidden() {
+        if (document.visibilityState === "hidden") this.saveChatDraft();
+    }
+
+    @HostListener("window:pagehide")
+    saveChatDraft() {
+        if (!this.draftKey || this.draftEnded || this.action === "Finish") return;
+        const draft: ChatDraft = {
+            state: Object.fromEntries(draftFields.map(field => [field, this[field]])),
+            input: {
+                text: this.textInput?.getMessage(),
+                url: this.urlInput?.urlValue ?? this.urlInputValue,
+                magnitude: this.magnitudeInput?.getMessage(),
+                interval: this.intervalInput?.value,
+                selected: this.selectInput?.selected?.value,
+            },
+            updates: [...this.chatUpdates.keys()],
+            pendingAnswer: this.pendingAnswer,
+            countdownsExpired: this.task.countdownsExpired,
+            searchDisabled: this.disableSearchEngine.value,
+        };
+        try {
+            sessionStorage.setItem(this.draftKey, JSON.stringify(draft));
+        } catch {
+            // La chat rimane utilizzabile anche se il browser blocca lo storage.
+        }
+    }
+
+    private restoreChatDraft(): boolean {
+        let draft: ChatDraft;
+        try {
+            draft = JSON.parse(sessionStorage.getItem(this.draftKey));
+        } catch {
+            return false;
+        }
+        if (!draft?.input || !Array.isArray(draft.state?.messages) || !Array.isArray(draft.updates)) return false;
+
+        for (const field of draftFields) {
+            if (Object.hasOwn(draft.state, field)) Object.assign(this, {[field]: draft.state[field]});
+        }
+        if (!Object.hasOwn(draft.state, "structuredQuestionnaireAnswers") && draft.state.repeatedQuestionnaireAnswers) {
+            this.structuredQuestionnaireAnswers = draft.state.repeatedQuestionnaireAnswers;
+        }
+        for (const index of Object.keys(this.structuredQuestionnaireAnswers).map(Number)) {
+            this.refreshStructuredQuestions(index);
+        }
+        this.task.timestampsStart = this.timestampsStart;
+        this.task.timestampsEnd = this.timestampsEnd;
+        this.task.timestampsElapsed = this.timestampsElapsed;
+        this.task.elementsAccesses = this.accessesAmount;
+        this.task.countdownsExpired = draft.countdownsExpired;
+        if (this.userName) this.initializeChatbotExpressions();
+        this.restoredInput = draft.input;
+        this.urlInputValue = draft.input.url ?? "";
+        this.disableSearchEngine.next(draft.searchDisabled);
+
+        if (this.showCountdown && this.countdownDeadline !== null) {
+            this.setCountdown(0, this.countdownDeadline);
+        }
+        this.pendingAnswer = draft.pendingAnswer;
+        if (this.pendingAnswer) {
+            const {elementType, elementIndex} = this.task.getElementIndex(this.pendingAnswer.index);
+            if (elementType === "Q") {
+                void this.uploadQuestionnaireData(elementIndex, this.pendingAnswer);
+            } else if (elementType === "S") {
+                void this.uploadDocumentData(elementIndex, this.pendingAnswer);
+            }
+        }
+        for (const update of draft.updates.sort((a, b) => a.due - b.due)) {
+            this.scheduleChatUpdate(update);
+        }
+        return true;
+    }
+
+    private clearChatDraft() {
+        try {
+            sessionStorage.removeItem(this.draftKey);
+        } catch {
+            // Lo storage potrebbe non essere disponibile.
+        }
+    }
+
+    ngOnDestroy() {
+        this.saveChatDraft();
+        clearInterval(this.activeInterval);
+        for (const timer of this.chatUpdates.values()) clearTimeout(timer);
+        this.chatUpdates.clear();
+    }
+
+    get sendBlocked(): boolean {
+        return !!this.pendingAnswer || this.draftEnded || this.action === "Finish" ||
+            (this.conversationInitialized && this.ignoreMsg);
+    }
+
+    private get currentStandardQuestion(): ChatQuestion | undefined {
+        if (this.conversationState !== ConversationState.Questionnaire &&
+            this.conversationState !== ConversationState.QuestionnaireReview) return undefined;
+        if (this.task.questionnaires[this.currentQuestionnaire]?.type !== "standard") return undefined;
+        return this.chatQuestions[this.currentQuestionnaire][this.currentQuestion];
+    }
+
+    get questionnaireInputType(): string | undefined {
+        const item = this.currentStandardQuestion;
+        if (item?.freeText) return "text";
+        const type = item?.question.type;
+        if (type === "text" || type === "email" || type === "number") return type;
+        return undefined;
+    }
+
+    get questionnaireNumberMax(): number {
+        const question = this.currentStandardQuestion?.question;
+        return question?.repeat ? Math.min(question.times ?? 100, 100) : 100;
+    }
+
+    get questionnaireNumberStep(): string {
+        return this.currentStandardQuestion?.question.repeat ? "1" : "any";
+    }
+
+    get questionnaireListOptions(): string[] | undefined {
+        const item = this.currentStandardQuestion;
+        return !item?.freeText && item?.question.type === "list" ? item.question.answers : undefined;
+    }
+
+    get canSubmitQuestionnaireList(): boolean {
+        return !this.sendBlocked && (!this.currentStandardQuestion?.question.required ||
+            Object.values(this.selectedQuestionnaireOptions).some(Boolean));
+    }
+
+    public submitQuestionnaireList() {
+        this.sendMessage({message: this.selectedQuestionnaireOptions});
+    }
+
+    get canSkipQuestionnaireAnswer(): boolean {
+        const item = this.currentStandardQuestion;
+        return !!item && this.awaitingAnswer && !this.sendBlocked &&
+            (item.freeText || !item.question.required && (!!this.questionnaireInputType ||
+                !!this.questionnaireListOptions || !!this.structuredQuestionnaireAnswers[this.currentQuestionnaire]));
+    }
+
+    public skipQuestionnaireAnswer() {
+        if (this.canSkipQuestionnaireAnswer && this.sendMessage({message: ""})) this.textInput?.clearMessage();
+    }
+
+    private parseOpenAnswer(message: unknown): string | number | null {
+        if (typeof message !== "string" || !message.trim()) return null;
+
+        const type = this.questionnaireInputType;
+        if (type === "number") {
+            const value = Number(message);
+            const max = this.questionnaireNumberMax;
+            if (this.questionnaireNumberStep === "1" && !Number.isInteger(value)) {
+                this.typingAnimation("Please enter a whole number.");
+            } else if (Number.isFinite(value) && value >= 0 && value <= max) {
+                return value;
+            } else {
+                this.typingAnimation("Please enter a number between 0 and " + max + ".");
+            }
+            return null;
+        }
+        if (type === "email" && new FormControl(message, Validators.email).invalid) {
+            this.typingAnimation("Please enter a valid email address.");
+            return null;
+        }
+        return message;
+    }
+
+    private refreshStructuredQuestions(index: number) {
+        const answers = this.structuredQuestionnaireAnswers[index];
+        const questions = buildChatQuestions(this.task.questionnaires[index], answers);
+        const fields = new Set(questions.map(item => item.field));
+        for (const key of Object.keys(answers)) {
+            if (!fields.has(key)) delete answers[key];
+        }
+        this.chatQuestions[index] = questions;
     }
 
     // Core
-    public sendMessage({message}) {
+    public sendMessage({message}): boolean {
+        if (message == null || this.sendBlocked) return false;
+        const item = this.awaitingAnswer && this.currentStandardQuestion;
+        const open = item && this.questionnaireInputType;
+        const list = item && this.questionnaireListOptions;
+        if (item && message === "") {
+            if (!this.canSkipQuestionnaireAnswer) return false;
+        } else if (open) {
+            message = this.parseOpenAnswer(message);
+            if (message == null) return false;
+        } else if (list) {
+            if (message !== this.selectedQuestionnaireOptions) return false;
+            const selected = Object.fromEntries(list.flatMap((_, index) =>
+                message[index] ? [[index, true]] : []));
+            if (!Object.keys(selected).length && !this.canSkipQuestionnaireAnswer) return false;
+            message = Object.keys(selected).length ? selected : "";
+        }
+        const decision = String(message.label ?? message).trim().toLowerCase();
+        if (this.conversationState === ConversationState.End && !this.statementJump && decision === "no" ||
+            this.conversationState === ConversationState.QuestionnaireReview && this.questionnairePosition === "end" &&
+            this.reviewAnswersShown && !this.pickReview && decision === "confirm") {
+            this.saveChatDraft();
+        }
+        this.restoredInput = {};
         if (this.conversationInitialized) {
-            if (this.ignoreMsg) return;
             if (this.hasDoubleInput) {
                 this.emitGetUrlValue();
             }
@@ -425,12 +745,13 @@ export class ChatWidgetComponent implements OnInit {
                     true
                 );
             } else {
-                this.addMessageClient(this.client, message, "sent");
+                const text = open || list || item && message === "" ? this.formatQuestionnaireAnswer(item, message) : message;
+                this.addMessageClient(this.client, text, "sent");
             }
             switch (this.conversationState) {
                 case ConversationState.End:
-                    this.endP(message);
-                    return;
+                    void this.endP(message).catch(() => this.showSaveError());
+                    return true;
                 case ConversationState.Questionnaire:
                     const isFinished = this.questionnaireP(message);
                     if (isFinished) this.reviewP(message);
@@ -469,32 +790,32 @@ export class ChatWidgetComponent implements OnInit {
                         this.userName = "!NONAME";
                     }
                     this.initializeConversation();
-                    return;
+                    return true;
                 }
                 this.typingAnimation(this.messagesForUser[8]);
-                return;
             }
         }
+        return true;
+    }
+
+    private validateCrtAnswer(message: unknown): boolean {
+        const hasValue = typeof message === "number" || (typeof message === "string" && message.trim() !== "");
+        if (hasValue && ChatHelper.validMsg(message, 0, 100)) return true;
+
+        this.typingAnimation("Please enter a whole number between 0 and 100.");
+        return false;
     }
 
     // Fase dei questionari
-    private questionnaireP(message): boolean {
+    private questionnaireP(message?: QuestionnaireAnswer): boolean {
         const {questionnaires} = this.task;
         // È in attesa di una risposta?
         if (this.awaitingAnswer) {
-            if (
-                this.inputComponentToShow == InputType.Number &&
-                !ChatHelper.validMsg(message, 1, 100)
-            ) {
-                this.typingAnimation(
-                    "Please type a integer number between 1 and 100"
-                );
+            const questionType = this.getQuestionnaireType(this.currentQuestionnaire);
+            if (questionType == QuestionType.CRT && !this.validateCrtAnswer(message)) {
                 return false;
             } else {
                 this.textInputPlaceHolder = null;
-                const questionType = this.getQuestionnaireType(
-                    this.currentQuestionnaire
-                );
                 let replacement =
                     this.printQuestion(
                         this.currentQuestion,
@@ -504,13 +825,14 @@ export class ChatWidgetComponent implements OnInit {
                     case QuestionType.Likert:
                         message = this.getLikertMapping(
                             this.currentQuestionnaire,
-                            message,
+                            message as string | number,
                             "value"
                         );
                         replacement += this.generateQuestionnaireOptions(true);
                         this.replaceMessage(replacement);
                         break;
                     case QuestionType.Standard:
+                        if (this.questionnaireInputType || this.questionnaireListOptions) break;
                         replacement += this.generateQuestionnaireOptions(false);
                         this.replaceMessage(replacement);
                         break;
@@ -518,56 +840,38 @@ export class ChatWidgetComponent implements OnInit {
                         // Nessuna operazione
                         break;
                 }
-                this.questionnaireAnswers[
-                    this.getGlobalQuestionIndex(
-                        this.currentQuestionnaire,
-                        this.currentQuestion
-                    )
-                    ] = message;
+                this.storeQuestionnaireAnswer(message);
                 this.inputComponentToShow = InputType.Text;
                 this.canSend = true;
                 this.currentQuestion++;
                 this.awaitingAnswer = false;
                 if (
                     this.currentQuestion >=
-                    questionnaires[this.currentQuestionnaire].questions.length
+                    this.chatQuestions[this.currentQuestionnaire].length
                 ) {
-                    this.timestampsEnd[this.currentQuestionnaire].push(
-                        ChatHelper.getTimeStampInSeconds()
-                    );
-
-                    // Calcolo tempo trascorso tra il completamento di due questionari
-                    this.timestampsElapsed[this.currentQuestionnaire] =
-                        this.timestampsEnd[this.currentQuestionnaire][0] -
-                        this.timestampsStart[this.currentQuestionnaire][0];
+                    const stepIndex = this.task.getQuestionnaireStepIndex(this.currentQuestionnaire);
+                    this.storeElementTimestamps(stepIndex);
                     this.uploadQuestionnaireData(this.currentQuestionnaire);
                     this.currentQuestion = 0;
-                    const dotEl = document.getElementById(
-                        this.currentQuestionnaire.toString()
-                    );
-                    if (dotEl) dotEl.className = "dot completed";
-                    this.currentQuestionnaire++;
+                    this.elementStatus[stepIndex] = "completed";
 
-                    if (this.currentQuestionnaire >= questionnaires.length) {
+                    const indexes = this.phaseQuestionnaireIndexes;
+                    const next = indexes[indexes.indexOf(this.currentQuestionnaire) + 1];
+                    if (next === undefined) {
                         this.readOnly = true;
-                        this.conversationState =
-                            ConversationState.QuestionnaireReview;
-                    } else {
-                        this.randomMessage();
-                        this.timestampsStart[this.currentQuestionnaire].push(
-                            ChatHelper.getTimeStampInSeconds()
-                        );
+                        this.conversationState = ConversationState.QuestionnaireReview;
+                        return true;
                     }
+                    this.currentQuestionnaire = next;
+                    this.randomMessage();
                 } else {
                     this.randomMessage();
                 }
             }
-            if (this.checkIfQuestionnaireIsFinished()) return true;
         }
-        const dotEl = document.getElementById(
-            this.currentQuestionnaire.toString()
-        );
-        if (dotEl) dotEl.className = "dot in-progress";
+        const stepIndex = this.task.getQuestionnaireStepIndex(this.currentQuestionnaire);
+        this.startElementVisit(stepIndex);
+        this.elementStatus[stepIndex] = "in-progress";
         // Non è in attesa, quindi genera la domanda successiva
         this.showMessageInput = true;
         this.ignoreMsg = false
@@ -580,11 +884,6 @@ export class ChatWidgetComponent implements OnInit {
             );
 
         } else if (questionnaires[this.currentQuestionnaire].type == "likert") {
-            this.typingAnimation(
-                questionnaires[this.currentQuestionnaire].questions[
-                    this.currentQuestion
-                    ].text
-            );
             this.createQuestionnaireAnswers(
                 this.printQuestion(
                     this.currentQuestion,
@@ -596,15 +895,10 @@ export class ChatWidgetComponent implements OnInit {
         } else if (questionnaires[this.currentQuestionnaire].type == "crt") {
             this.readOnly = false;
             this.typingAnimation(
-                questionnaires[this.currentQuestionnaire].questions[
-                    this.currentQuestion
-                    ].text
+                this.printQuestion(this.currentQuestion, this.currentQuestionnaire)
             );
             this.inputComponentToShow = InputType.Number;
-            setTimeout(() => {
-                this.showMessageInput = false;
-                this.changeDetector.detectChanges();
-            }, 1600);
+            this.scheduleChatStep("answerInput", 1600);
         }
         this.awaitingAnswer = true;
         return false;
@@ -617,11 +911,7 @@ export class ChatWidgetComponent implements OnInit {
             const instruction = this.getInstructions();
             this.typingAnimation(instruction);
             this.typingAnimation(this.messagesForUser[7]);
-            setTimeout(() => {
-                this.ignoreMsg = false;
-                this.buttonsToShow = ButtonsType.YesNo;
-                this.changeDetector.detectChanges();
-            }, 1600);
+            this.scheduleChatStep("exampleChoice", 1600);
             return;
         } else {
             // Se non ho generato il messaggio di prova
@@ -635,11 +925,7 @@ export class ChatWidgetComponent implements OnInit {
                     this.typingAnimation(this.messagesForUser[11]);
                     this.inputComponentToShow = InputType.Text;
                     this.canSend = true;
-                    setTimeout(() => {
-                        this.conversationState = ConversationState.Task;
-                        this.action = "Next";
-                        this.taskP("startTask");
-                    }, 1600);
+                    this.scheduleChatStep("firstDocument", 1600);
                     return;
                 } else {
                     this.ignoreMsg = false;
@@ -670,23 +956,19 @@ export class ChatWidgetComponent implements OnInit {
                 this.dropdownListOptions = [];
                 this.inputComponentToShow = InputType.Text;
                 this.canSend = true;
-                setTimeout(() => {
-                    this.conversationState = ConversationState.Task;
-                    this.action = "Next";
-                    this.taskP("startTask");
-                }, 3000);
+                this.scheduleChatStep("firstDocument", 3000);
             }
         }
     }
 
     // Fase di task
     private taskP(message) {
+        const startingTask = message === "startTask";
         const {settings, dimensions} = this.task;
         let dimension = dimensions[this.dimensionIndex];
         let isValid = true;
-        if (
-            this.inputComponentToShow == InputType.Dropdown ||
-            this.inputComponentToShow == InputType.Button
+        if (!startingTask &&
+            (this.inputComponentToShow == InputType.Dropdown || this.inputComponentToShow == InputType.Button)
         ) {
             message = this.getCategoricalMapping(
                 message,
@@ -695,7 +977,7 @@ export class ChatWidgetComponent implements OnInit {
             );
         }
         // È l'ultima dimensione dello statement?
-        if (
+        if (!startingTask &&
             this.dimensionIndex == this.task.dimensionsAmount - 1 &&
             this.getAnswerValidity(this.dimensionIndex, message, this.urlValue)
         ) {
@@ -708,9 +990,6 @@ export class ChatWidgetComponent implements OnInit {
                 );
                 this.showCountdown = false;
             }
-            // Salvo il tempo di fine
-            this.timestampsEnd[this.task.questionnaires.length + this.taskIndex][0] =
-                ChatHelper.getTimeStampInSeconds();
             this.checkInputAnswer(message, this.taskIndex, this.dimensionIndex);
 
             if (dimension.scale && dimension.scale.type == "categorical") {
@@ -739,11 +1018,7 @@ export class ChatWidgetComponent implements OnInit {
             this.reviewP(message);
             return;
         } else {
-            isValid = this.checkInputAnswer(
-                message,
-                this.taskIndex,
-                this.dimensionIndex
-            );
+            isValid = !startingTask && this.checkInputAnswer(message, this.taskIndex, this.dimensionIndex);
             if (isValid) {
                 if (dimension.scale && dimension.scale.type == "categorical") {
                     let out = "";
@@ -780,14 +1055,9 @@ export class ChatWidgetComponent implements OnInit {
             if (!!settings.countdownTime && this.dimensionIndex == 0) {
                 this.setCountdown(settings.countdownTime);
             }
-            if (isValid || message == "startTask") {
+            if (isValid || startingTask) {
                 this.printDimension(this.taskIndex, this.dimensionIndex);
-                setTimeout(() => {
-                    if (this.inputComponentToShow !== InputType.Button) {
-                        this.showMessageInput = false;
-                    }
-                    this.changeDetector.detectChanges();
-                }, 1600);
+                this.scheduleChatStep("answerInput", 1600);
 
                 this.selectDimensionToGenerate(this.dimensionIndex);
             }
@@ -799,7 +1069,7 @@ export class ChatWidgetComponent implements OnInit {
 
     // Fase di review
     private reviewP(message) {
-        const {questionnaires, dimensions} = this.task;
+        const {dimensions} = this.task;
         if (
             !this.dimensionReviewPrinted &&
             this.inputComponentToShow == InputType.Dropdown
@@ -815,19 +1085,7 @@ export class ChatWidgetComponent implements OnInit {
                         this.currentQuestionnaire
                     );
                     this.textInputPlaceHolder = null;
-                    if (questionType == QuestionType.CRT) {
-                        if (!ChatHelper.validMsg(message, 1, 100)) {
-                            this.typingAnimation(
-                                "Please type a integer number between 1 and 100"
-                            );
-                            return;
-                        }
-                    }
-                    const globalIndex = this.getGlobalQuestionIndex(
-                        this.currentQuestionnaire,
-                        this.currentQuestion
-                    );
-
+                    if (questionType == QuestionType.CRT && !this.validateCrtAnswer(message)) return;
                     let replacement =
                         this.printQuestion(
                             this.currentQuestion,
@@ -840,6 +1098,7 @@ export class ChatWidgetComponent implements OnInit {
                             this.replaceMessage(replacement);
                             break;
                         case QuestionType.Standard:
+                            if (this.questionnaireInputType || this.questionnaireListOptions) break;
                             replacement +=
                                 this.generateQuestionnaireOptions(false);
                             this.replaceMessage(replacement);
@@ -849,44 +1108,45 @@ export class ChatWidgetComponent implements OnInit {
                             break;
                     }
                     if (questionType == QuestionType.Likert) {
-                        this.questionnaireAnswers[globalIndex] = questionnaires[
-                            this.currentQuestionnaire
-                            ].mappings.find((el) => el.label == message).value;
-                    } else {
-                        this.questionnaireAnswers[globalIndex] = message;
+                        message = this.getLikertMapping(this.currentQuestionnaire, message, "value");
+                    }
+                    this.storeQuestionnaireAnswer(message);
+                    const answers = this.structuredQuestionnaireAnswers[this.currentQuestionnaire];
+                    if (answers) {
+                        const next = this.chatQuestions[this.currentQuestionnaire].findIndex(item =>
+                            !Object.hasOwn(answers, item.field));
+                        if (next >= 0) {
+                            this.currentQuestion = next;
+                            this.createQuestionnaireAnswers(this.printQuestion(next, this.currentQuestionnaire));
+                            return;
+                        }
                     }
 
-                    const dotEl = document.getElementById(
-                        this.currentQuestionnaire.toString()
-                    );
-                    if (dotEl) dotEl.className = "dot completed";
+                    const stepIndex = this.task.getQuestionnaireStepIndex(this.currentQuestionnaire);
+                    this.elementStatus[stepIndex] = "completed";
                     this.reviewAnswersShown = false;
                     this.pickReview = false;
                     this.awaitingAnswer = false;
 
-                    this.timestampsEnd[this.currentQuestionnaire][0] =
-                        ChatHelper.getTimeStampInSeconds();
-                    this.timestampsElapsed[this.currentQuestionnaire] =
-                        this.timestampsEnd[this.currentQuestionnaire][0] -
-                        this.timestampsStart[this.currentQuestionnaire][0];
+                    this.storeElementTimestamps(stepIndex);
                     this.uploadQuestionnaireData(this.currentQuestionnaire);
                 } else {
                     // Revisione della domanda
-                    const globalQuestionIndex = +message;
-                    // Viene calcolato il questionario di appartenenza della domanda e l'indice relativo alla domanda
-                    this.currentQuestionnaire =
-                        this.getQuestionnaireIndexByQuestionGlobalIndex(
-                            globalQuestionIndex
-                        );
-                    this.currentQuestion =
-                        this.getLocalQuestionIndexByGlobalIndex(
-                            globalQuestionIndex
-                        );
+                    let index = Number(message) - 1;
+                    if (!Number.isInteger(index) || index < 0) return;
+                    const questionnaireIndex = this.phaseQuestionnaireIndexes.find(current => {
+                        const length = this.chatQuestions[current].length;
+                        if (index < length) return true;
+                        index -= length;
+                        return false;
+                    });
+                    if (questionnaireIndex === undefined) return;
+                    this.currentQuestionnaire = questionnaireIndex;
+                    this.currentQuestion = index;
 
-                    const dotEl2 = document.getElementById(
-                        this.currentQuestionnaire.toString()
-                    );
-                    if (dotEl2) dotEl2.className = "dot in-progress";
+                    const stepIndex = this.task.getQuestionnaireStepIndex(questionnaireIndex);
+                    this.startElementVisit(stepIndex);
+                    this.elementStatus[stepIndex] = "in-progress";
                     this.awaitingAnswer = true;
                     this.inputComponentToShow = InputType.Text;
                     this.canSend = true;
@@ -916,11 +1176,8 @@ export class ChatWidgetComponent implements OnInit {
 
                             return;
                         case QuestionType.CRT:
-                            this.printQuestion(
-                                this.currentQuestion,
-                                this.currentQuestionnaire
-                            );
                             this.inputComponentToShow = InputType.Number;
+                            this.changeDetector.markForCheck();
                             return;
                         default:
                             this.buttonsToShow = ButtonsType.None;
@@ -935,15 +1192,16 @@ export class ChatWidgetComponent implements OnInit {
                 this.typingAnimation("Do you confirm your answers?");
                 this.readOnly = false;
                 this.reviewAnswersShown = true;
-                setTimeout(() => {
-                    this.buttonsToShow = ButtonsType.Confirm;
-                    this.changeDetector.detectChanges();
-                }, 2400);
+                this.scheduleChatStep("confirmChoice", 2400);
 
                 return;
             }
             // Confermo le risposte del questionario
             if (message.trim().toLowerCase() === "confirm") {
+                if (this.questionnairePosition === "end") {
+                    void this.finishTask().catch(() => this.showSaveError());
+                    return;
+                }
                 this.inputComponentToShow = InputType.Text;
                 this.canSend = true;
                 this.buttonsToShow = ButtonsType.None;
@@ -965,8 +1223,6 @@ export class ChatWidgetComponent implements OnInit {
                 this.typingAnimation("Which one would you like to modify?");
                 this.generateRevisionData();
                 this.pickReview = true;
-                this.timestampsStart[this.currentQuestionnaire][0] =
-                    ChatHelper.getTimeStampInSeconds();
                 return;
             } else {
                 // La risposta fornita non è valida, si rimane in attesa
@@ -1075,10 +1331,7 @@ export class ChatWidgetComponent implements OnInit {
             this.typingAnimation(this.createDocumentRecap(this.taskIndex));
             this.typingAnimation("Do you confirm your answers?");
 
-            setTimeout(() => {
-                this.buttonsToShow = ButtonsType.Confirm;
-                this.changeDetector.detectChanges();
-            }, 2400);
+            this.scheduleChatStep("confirmChoice", 2400);
             this.reviewAnswersShown = true;
             return;
         } // Conferma le risposte dell'assignment
@@ -1088,19 +1341,12 @@ export class ChatWidgetComponent implements OnInit {
             this.buttonsToShow = ButtonsType.None;
 
             const currentElementIndex =
-                this.task.questionnaires.length + this.taskIndex;
-            this.timestampsEnd[currentElementIndex][0] =
-                ChatHelper.getTimeStampInSeconds();
-            this.timestampsElapsed[currentElementIndex] =
-                this.timestampsEnd[currentElementIndex][0] -
-                this.timestampsStart[currentElementIndex][0];
+                this.task.questionnaireAmountStart + this.taskIndex;
+            this.storeElementTimestamps(currentElementIndex);
             this.uploadDocumentData(this.taskIndex);
 
             // Il documento viene contrassegnato come completato
-            const el = document.getElementById(
-                (this.task.questionnaires.length + this.taskIndex).toString()
-            );
-            if (el) el.className = "dot completed";
+            this.elementStatus[currentElementIndex] = "completed";
             // Se era l'ultimo statement, passo alla fase finale
             if (
                 this.task.hit.documents.length - 1 <= this.taskIndex ||
@@ -1115,11 +1361,7 @@ export class ChatWidgetComponent implements OnInit {
                     "OK! Would you like to jump to a specific statement?"
                 );
 
-                setTimeout(() => {
-                    this.buttonsToShow = ButtonsType.YesNo;
-                    this.readOnly = false;
-                    this.changeDetector.detectChanges();
-                }, 2400);
+                this.scheduleChatStep("jumpChoice", 2400);
 
                 return;
             } else {
@@ -1138,11 +1380,7 @@ export class ChatWidgetComponent implements OnInit {
             this.buttonsToShow = ButtonsType.None;
             this.typingAnimation("Which dimension would you like to change?");
             this.cleanUserInput();
-            setTimeout(() => {
-                this.generateRevisionData();
-                this.readOnly = false;
-                this.changeDetector.detectChanges();
-            }, 2400);
+            this.scheduleChatStep("chooseDimension", 2400);
 
             this.pickReview = true;
             this.dimensionReviewPrinted = false;
@@ -1188,16 +1426,54 @@ export class ChatWidgetComponent implements OnInit {
             return;
         }
 
-        if (msg !== "no") {
-            /* Any answer different from yes/no is ignored at this point. */
-            return;
+        if (msg !== "no") return;
+
+        if (this.questionnaireIndexes("end").length) {
+            this.startFinalQuestionnaires();
+        } else {
+            await this.finishTask();
+        }
+    }
+
+    private startFinalQuestionnaires() {
+        this.questionnairePosition = "end";
+        this.conversationState = ConversationState.Questionnaire;
+        this.currentQuestionnaire = this.phaseQuestionnaireIndexes[0];
+        this.currentQuestion = 0;
+        this.action = "Next";
+        this.buttonsToShow = ButtonsType.None;
+        this.hasDoubleInput = false;
+        this.awaitingAnswer = false;
+        this.reviewAnswersShown = false;
+        this.pickReview = false;
+        this.dimensionReviewPrinted = false;
+
+        for (const index of this.phaseQuestionnaireIndexes) {
+            const stepIndex = this.task.getQuestionnaireStepIndex(index);
+            this.resetElementTimestamps(stepIndex);
+            if (this.structuredQuestionnaireAnswers[index]) {
+                this.structuredQuestionnaireAnswers[index] = {};
+                this.refreshStructuredQuestions(index);
+            } else {
+                const start = this.getQuestionnaireStartIndex(index);
+                this.questionnaireAnswers.fill("", start, start + this.chatQuestions[index].length);
+            }
         }
 
-        /* =========
-           FINISH FLOW
-           ========= */
+        this.typingAnimation("A few final questions before you finish.");
+        this.scheduleChatStep("firstQuestion", 1600);
+    }
+
+    private showSaveError() {
+        this.readOnly = true;
+        this.typingAnimation("Your progress could not be saved. Reload the page to continue from your last saved step.");
+        this.changeDetector.markForCheck();
+    }
+
+    private async finishTask() {
 
         /* Switch to finish action and advance sequence for the final records. */
+        this.ignoreMsg = true;
         this.inputComponentToShow = InputType.Text;
         this.buttonsToShow = ButtonsType.None;
         this.action = "Finish";
@@ -1205,7 +1481,7 @@ export class ChatWidgetComponent implements OnInit {
 
         /* Rebuild gold/time checks and compute global outcome. */
         this.taskQualityCheck();
-        const timeSpentCheck = this.task.timeSpentOk();
+        const timeSpentCheck = this.task.timeSpentOk(this.skippedQuestionnaireSteps);
         const qualityCheckData = {
             globalOutcome: null as boolean | null,
             globalFormValidity: true,
@@ -1246,6 +1522,9 @@ export class ChatWidgetComponent implements OnInit {
                 StatusCodes.TASK_SUCCESSFUL
             );
 
+            this.clearChatDraft();
+            this.draftEnded = true;
+
             /* Final success UX. */
             this.readOnly = true;
             this.typingAnimation(`Oh! That was it! Thank you for completing the task! &#x1F609;`);
@@ -1281,23 +1560,25 @@ export class ChatWidgetComponent implements OnInit {
            FAILURE BRANCH
            ------------- */
 
-        /* Increment try counters and decide next status. */
-        this.task.tryCurrent += 1;
-        const triesLeft = this.task.settings.allowed_tries - this.task.tryCurrent;
-
-        this.worker.setParameter("try_left", String(triesLeft));
-        this.worker.setParameter("try_current", String(this.task.tryCurrent));
-        this.worker.setParameter("paid", String(false));
-
+        const attempt = Number(this.task.tryCurrent);
+        const triesLeft = Math.max(0, this.task.settings.allowed_tries - attempt);
         const hasTries = triesLeft > 0;
-        this.worker.setParameter("in_progress", String(hasTries));
-
-        /* Typed status write using StatusCodes enum. */
-        const status = hasTries ? StatusCodes.TASK_FAILED_WITH_TRIES : StatusCodes.TASK_FAILED_NO_TRIES;
-        await this.dynamoDBService.updateWorkerAcl(this.configService.environment, this.worker, status);
+        const nextAttempt = hasTries ? attempt + 1 : attempt;
+        const status = hasTries ? StatusCodes.TASK_HIT_ASSIGNED : StatusCodes.TASK_FAILED_NO_TRIES;
+        const nextWorker = Object.assign(new Worker({}), this.worker, {paramsFetched: {...this.worker.paramsFetched}});
+        await this.dynamoDBService.updateWorkerAcl(this.configService.environment, nextWorker, status, {
+            try_left: String(triesLeft),
+            try_current: String(nextAttempt),
+            paid: String(false),
+            in_progress: String(hasTries)
+        });
+        this.clearChatDraft();
+        this.worker.paramsFetched = nextWorker.paramsFetched;
+        this.task.tryCurrent = nextAttempt;
 
         /* If no tries left, stop here and inform the worker. */
         if (!hasTries) {
+            this.draftEnded = true;
             this.typingAnimation("Sorry, you are not eligible for completing this task. Please close this page.");
             this.ignoreMsg = true;
             return;
@@ -1307,11 +1588,17 @@ export class ChatWidgetComponent implements OnInit {
         this.typingAnimation("Failure! Let's try again");
         this.conversationState = ConversationState.Task;
 
-        /* Reset the “dot” UI state for all documents. */
+        /* Start the document visits again for the new attempt. */
         for (let i = 0; i < this.task.documents.length; i++) {
-            const el = document.getElementById((this.task.questionnaires.length + i).toString());
-            if (el) el.className = "dot to-complete";
+            const index = this.task.questionnaireAmountStart + i;
+            this.elementStatus[index] = "to-complete";
+            this.resetElementTimestamps(index);
         }
+
+        for (const index of this.task.questionnaireIndexesEnd) {
+            this.elementStatus[this.task.getQuestionnaireStepIndex(index)] = "to-complete";
+        }
+        this.questionnairePosition = "start";
 
         /* Reset chat I/O state. */
         this.cleanUserInput();
@@ -1330,7 +1617,10 @@ export class ChatWidgetComponent implements OnInit {
         this.statementProvided = false;
 
         /* Re-enter the Task flow. */
-        this.taskP({value: "startTask"});
+        this.action = "Next";
+        this.openChatDraft();
+        this.taskP("startTask");
+        this.saveChatDraft();
     }
 
     private initializeConversation() {
@@ -1346,17 +1636,11 @@ export class ChatWidgetComponent implements OnInit {
         }
         if (this.conversationInitialized) {
             // Check della presenza di questionari nel task
-            if (this.questionnaireAnswers.length > 0) {
+            if (this.phaseQuestionnaireIndexes.length > 0) {
+                this.currentQuestionnaire = this.phaseQuestionnaireIndexes[0];
                 this.ignoreMsg = true;
                 this.typingAnimation("First, a few questions about yourself!");
-                setTimeout(() => {
-                    /* The task is now started and the worker is looking at the first questionnaire, so the first start timestamp is saved */
-                    this.timestampsStart[this.currentQuestionnaire].push(
-                        ChatHelper.getTimeStampInSeconds()
-                    );
-
-                    this.questionnaireP("0");
-                }, 3000);
+                this.scheduleChatStep("firstQuestion", 3000);
             } else {
                 this.skipQuestionnairePhase();
             }
@@ -1373,18 +1657,7 @@ export class ChatWidgetComponent implements OnInit {
         this.inputComponentToShow = InputType.Text;
         this.canSend = true;
         this.conversationState = ConversationState.TaskInstructions;
-        setTimeout(() => {
-            this.instructionP();
-        }, 2000);
-    }
-
-    // Controlla se il questionario è finito e avvia la fase di revisione del questionario
-    private checkIfQuestionnaireIsFinished() {
-        let isFinished = false;
-        if (this.currentQuestionnaire >= this.task.questionnaires.length) {
-            isFinished = true;
-        }
-        return isFinished;
+        this.scheduleChatStep("instructions", 2000);
     }
 
     private checkInputAnswer(message, taskIndex, dimensionIndex) {
@@ -1479,35 +1752,24 @@ export class ChatWidgetComponent implements OnInit {
     }
 
     // Configurazione del countdown
-    private setCountdown(countdownTime: number) {
-        const {settings} = this.task;
-        // salvare il valore corrente dell'observable
-        this.countdownValueSubject.next(countdownTime);
-        this.timerIsOverSubject.next(false);
-
-        this.progress = countdownTime / 100;
-        const progressBarEl = this.progressBar.nativeElement;
-        progressBarEl.style.width = this.progress.toString() + "%";
+    private setCountdown(countdownTime: number, deadline = Date.now() + countdownTime * 1000) {
+        clearInterval(this.activeInterval);
+        const documentIndex = this.taskIndex;
+        const duration = this.task.settings.countdownTime;
+        const progressBar = this.progressBar.nativeElement;
+        this.countdownDeadline = deadline;
         this.showCountdown = true;
 
-        this.activeInterval = setInterval(() => {
-            countdownTime--;
-            this.countdownValueSubject.next(countdownTime);
-
-            if (countdownTime <= 0) {
-                progressBarEl.style.width = "100%";
-                this.timerIsOverSubject.next(true);
-                this.storeCountdownData(this.taskIndex, 0, 0);
-                clearInterval(this.activeInterval);
-            } else {
-                progressBarEl.display = "block";
-                this.progress =
-                    100 - (countdownTime * 100) / settings.countdownTime;
-                if (this.progress > 0 && this.progress < 100) {
-                    progressBarEl.style.width = this.progress.toString() + "%";
-                }
-            }
-        }, 1000);
+        const update = () => {
+            const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+            this.countdownValueSubject.next(left);
+            this.timerIsOverSubject.next(left === 0);
+            this.progress = Math.max(0, 100 - left * 100 / duration);
+            progressBar.style.width = this.progress + "%";
+            if (left === 0) this.storeCountdownData(documentIndex, 0, 0);
+        };
+        update();
+        if (this.countdownValueSubject.value > 0) this.activeInterval = setInterval(update, 1000);
     }
 
     private getQuestionnaireType(questionnaireIndex) {
@@ -1530,16 +1792,13 @@ export class ChatWidgetComponent implements OnInit {
         return questionType;
     }
 
-    private getLikertMapping(index, input, returnValue: "label" | "value") {
-        if (returnValue == "label") {
-            return this.task.questionnaires[index].mappings.find(
-                (el) => el.value == input
-            ).label;
-        } else {
-            return this.task.questionnaires[index].mappings.find(
-                (el) => el.label == input
-            ).value;
-        }
+    private getLikertMapping(index: number, input: string | number, returnValue: "label" | "value") {
+        const mappings = this.task.questionnaires[index].mappings;
+        const key = returnValue === "label" ? "value" : "label";
+        /* Nelle vecchie configurazioni lo stesso punteggio può essere un numero o una stringa. */
+        const mapping = mappings.find(item => item[key] === input)
+            ?? mappings.find(item => String(item[key]) === String(input));
+        return mapping[returnValue];
     }
 
     private replaceMessage(contentForReplacement: string) {
@@ -1572,11 +1831,11 @@ export class ChatWidgetComponent implements OnInit {
     }
 
     private emitDisableSearchEngine() {
-        this.disableSearchEngine.emit(true);
+        this.disableSearchEngine.next(true);
     }
 
     private emitEnableSearchEngine() {
-        this.disableSearchEngine.emit(false);
+        this.disableSearchEngine.next(false);
     }
 
     private cleanUserInput() {
@@ -1590,47 +1849,61 @@ export class ChatWidgetComponent implements OnInit {
     }
 
     // Salvataggio delle row selezionate
-    public getUrl(row) {
+    public getUrl(row: BaseResponse) {
         if (this.hasDoubleInput) {
             this.urlInputValue = row.url;
             this.emitGetUrlValue();
         } else {
             this.textInputPlaceHolder = row.url;
         }
-        const q = {};
-        q["document"] = this.taskIndex;
-        q["dimension"] = this.dimensionIndex;
-        q["query"] = this.queryRetrieved.length;
-        q["index"] = this.responsesRetrievedTotal.length;
-        q["timestamp"] = ChatHelper.getTimeStampInSeconds();
-        q["response"] = row;
-        this.querySelectedUrls.push(q);
-        return;
+        const group = this.queryRetrieved.filter(event =>
+            event.document === this.taskIndex &&
+            event.dimension === this.dimensionIndex &&
+            event.response?.includes(row)
+        ).at(-1);
+        this.querySelectedUrls.push({
+            document: this.taskIndex,
+            dimension: this.dimensionIndex,
+            query: group?.query ?? -1,
+            index: this.querySelectedUrls.filter(event => event.document === this.taskIndex).length,
+            timestamp: Date.now() / 1000,
+            response: row
+        });
     }
 
-    public storeSearchEngineRetrievedResponse(resp) {
-        const q = {};
-        q["document"] = this.taskIndex;
-        q["dimension"] = this.dimensionIndex;
-        q["query"] = this.queryRetrieved.length;
-        q["index"] = this.responsesRetrievedTotal.length;
-        q["timestamp"] = ChatHelper.getTimeStampInSeconds();
-        q["response"] = resp;
-
-        this.queryRetrieved.push(q);
+    public storeSearchEngineRetrievedResponse(resp: SearchResultsEvent) {
+        const query = this.query.filter(event =>
+            event.document === this.taskIndex && event.dimension === this.dimensionIndex
+        ).at(-1);
+        this.queryRetrieved.push({
+            document: this.taskIndex,
+            dimension: this.dimensionIndex,
+            query: query?.index ?? -1,
+            index: this.queryRetrieved.filter(event => event.document === this.taskIndex).length,
+            timestamp: Date.now() / 1000,
+            estimated_matches: resp.estimatedMatches,
+            results_retrieved: resp.resultsRetrieved,
+            results_to_skip: resp.resultsToSkip,
+            next_provider_page: resp.nextProviderPage,
+            request_failed: resp.requestFailed,
+            results_amount: resp.resultsAmount,
+            page_index: resp.pageIndex,
+            page_size: resp.pageSize,
+            response: resp.decodedResponses.slice()
+        });
     }
 
-    public storeSearchEngineUserQuery(text) {
+    public storeSearchEngineUserQuery(query: SearchQueryEvent) {
         this.textInputPlaceHolder = null;
         this.readOnly = false;
-        const q = {};
-        q["document"] = this.taskIndex;
-        q["dimension"] = this.dimensionIndex;
-        q["index"] = this.responsesRetrievedTotal.length;
-        q["timestamp"] = ChatHelper.getTimeStampInSeconds();
-        q["text"] = text;
-        this.query.push(q);
-        this.queryIndex[this.taskIndex] += 1;
+        this.query.push({
+            document: this.taskIndex,
+            dimension: this.dimensionIndex,
+            index: this.query.filter(event => event.document === this.taskIndex).length,
+            timestamp: Date.now() / 1000,
+            text: query.text,
+            textEncoded: query.encoded
+        });
     }
 
     /* -- Metodi per la gestione di INPUT & OUTPUT -- */
@@ -1656,7 +1929,7 @@ export class ChatWidgetComponent implements OnInit {
             from,
             text,
             type,
-            date: new Date().getTime(),
+            date: Math.max(Date.now(), (this.messages[0]?.date ?? 0) + 1),
             isOnlyText: true,
         });
         this.changeDetector.detectChanges();
@@ -1671,7 +1944,7 @@ export class ChatWidgetComponent implements OnInit {
         isOnlyText: boolean = true
     ) {
         // unshift aggiunge elementi all'inizio del vettore
-        const timeStamp = new Date().getTime();
+        const timeStamp = Math.max(Date.now(), (this.messages[0]?.date ?? 0) + 1);
         const message = {
             from,
             text,
@@ -1692,23 +1965,70 @@ export class ChatWidgetComponent implements OnInit {
         this.scrollToBottom();
     }
 
+    // Gli aggiornamenti in attesa vengono ripresi anche dopo un ricaricamento.
+    private scheduleChatUpdate(update: ChatUpdate) {
+        if ("text" in update) {
+            this.queue += 1;
+            this.typing.nativeElement.style.display = "block";
+        }
+        const timer = setTimeout(() => {
+            this.chatUpdates.delete(update);
+            if ("text" in update) {
+                this.addMessage(this.operator, update.text, "received", update.isOnlyText);
+            } else {
+                this.applyChatStep(update.step);
+                this.changeDetector.detectChanges();
+            }
+        }, Math.max(0, update.due - Date.now()));
+        this.chatUpdates.set(update, timer);
+    }
+
+    private scheduleChatStep(step: ChatStep, delay: number) {
+        this.scheduleChatUpdate({step, due: Date.now() + delay});
+    }
+
+    private applyChatStep(step: ChatStep) {
+        switch (step) {
+            case "firstQuestion":
+                this.questionnaireP();
+                break;
+            case "instructions":
+                this.instructionP();
+                break;
+            case "firstDocument":
+                this.conversationState = ConversationState.Task;
+                this.action = "Next";
+                this.taskP("startTask");
+                break;
+            case "answerInput":
+                if (this.inputComponentToShow !== InputType.Button) this.showMessageInput = false;
+                break;
+            case "exampleChoice":
+                this.ignoreMsg = false;
+                this.buttonsToShow = ButtonsType.YesNo;
+                break;
+            case "confirmChoice":
+                this.buttonsToShow = ButtonsType.Confirm;
+                break;
+            case "jumpChoice":
+                this.buttonsToShow = ButtonsType.YesNo;
+                this.readOnly = false;
+                break;
+            case "chooseDimension":
+                this.generateRevisionData();
+                this.readOnly = false;
+                break;
+        }
+    }
+
     // Stampa il messaggio inviato dal bot dopo un delay
     public typingAnimation(message: string, isOnlyText: boolean = true) {
         if (message) {
-            this.typing.nativeElement.style.display = "block"; // Mostro l'animazione di scrittura
-            this.queue += 1;
-            this.ignoreMsg = true; // Ignoro i messaggi in arrivo mentre scrivo
-            const typingTime =
-                this.simulateTypingTime(message) * this.queue < 800
-                    ? 800
-                    : this.simulateTypingTime(message) * this.queue;
-            setTimeout(() => {
-                this.addMessage(this.operator, message, "received", isOnlyText);
-                this.changeDetector.detectChanges();
-                this.scrollToBottom();
-            }, this.queue * typingTime); // modifica speed
+            this.ignoreMsg = true;
+            const queue = this.queue + 1;
+            const delay = queue * Math.max(800, this.simulateTypingTime(message) * queue);
+            this.scheduleChatUpdate({text: message, isOnlyText, due: Date.now() + delay});
         }
-
     }
 
     // Fa scrollare la chat infondo
@@ -1767,12 +2087,20 @@ export class ChatWidgetComponent implements OnInit {
 
     // Stampa della domanda nella chat
     private printQuestion(questionIndex: number, questionnaireIndex: number) {
-        this.accessesAmount[questionIndex] += 1;
-        const q =
-            this.task.questionnaires[questionnaireIndex].questions[
-                questionIndex
-                ].text;
-        return q;
+        const item = this.chatQuestions[questionnaireIndex][questionIndex];
+        let text = item.text;
+        if (this.structuredQuestionnaireAnswers[questionnaireIndex]) {
+            text = item.question.indexFull + ". " + text;
+            if (item.heading) text = item.heading + "<br>" + text;
+        }
+
+        if (questionIndex !== 0 || this.conversationState !== ConversationState.Questionnaire) return text;
+
+        const {description, caption} = this.task.questionnaires[questionnaireIndex];
+        const intro = [description, caption]
+            .filter(value => typeof value === "string" && value.trim())
+            .map(value => this.escapeChatText(String(value)).replace(/\r\n?|\n/g, "<br>"));
+        return [...intro, text].join("<br><br>");
     }
 
     private printExampleStatement() {
@@ -1796,13 +2124,9 @@ export class ChatWidgetComponent implements OnInit {
     // Stampa lo statement corrente e lo fissa nella chat
     private printStatement() {
         const selectedDocument = this.task.documents[this.taskIndex];
-        const index = this.task.questionnaires.length + this.taskIndex;
-        this.accessesAmount[index] += 1;
-
-        const dotElement = document.getElementById(index.toString());
-        if (dotElement) {
-            dotElement.className = "dot in-progress";
-        }
+        const index = this.task.questionnaireAmountStart + this.taskIndex;
+        this.startElementVisit(index);
+        this.elementStatus[index] = "in-progress";
 
         const statementText = selectedDocument["statement_text"];
         const speakerName = selectedDocument["speaker_name"];
@@ -1826,6 +2150,28 @@ export class ChatWidgetComponent implements OnInit {
             }
             this.fixedMessage = statementText;
         }
+    }
+
+    private startElementVisit(index: number) {
+        const starts = this.timestampsStart[index];
+        if (starts.length <= this.timestampsEnd[index].length) {
+            this.timestampsStart[index] = [...starts, ChatHelper.getTimeStampInSeconds()];
+            this.accessesAmount[index] = (this.accessesAmount[index] ?? 0) + 1;
+        }
+    }
+
+    // Somma il tempo delle visite allo stesso elemento.
+    private storeElementTimestamps(index: number) {
+        const now = ChatHelper.getTimeStampInSeconds();
+        if (this.timestampsStart[index].length === 0) this.timestampsStart[index] = [now];
+        const starts = this.timestampsStart[index];
+        const ends = [...this.timestampsEnd[index]];
+        ends[starts.length - 1] = now;
+        this.timestampsEnd[index] = ends;
+        this.timestampsElapsed[index] = starts.reduce((total, start, visit) => {
+            const end = ends[visit];
+            return Number.isFinite(start) && Number.isFinite(end) ? total + Math.max(0, end - start) : total;
+        }, 0);
     }
 
     // Stampa la dimensione corrente
@@ -1961,6 +2307,31 @@ export class ChatWidgetComponent implements OnInit {
         text: string | undefined,
         isLikert: boolean = false
     ) {
+        this.selectedQuestionnaireOptions = {};
+        const list = this.questionnaireListOptions;
+        if (list && this.conversationState === ConversationState.QuestionnaireReview) {
+            const index = this.currentQuestionnaire;
+            const answers = this.structuredQuestionnaireAnswers[index];
+            const saved = answers
+                ? answers[this.currentStandardQuestion.field]
+                : this.questionnaireAnswers[this.getGlobalQuestionIndex(index, this.currentQuestion)];
+
+            if (saved && typeof saved === "object") {
+                this.selectedQuestionnaireOptions = {...saved};
+            } else if (typeof saved === "string" && saved !== "") {
+                // In precedenza la chat salvava una sola etichetta.
+                const selected = list.indexOf(saved);
+                if (selected >= 0) this.selectedQuestionnaireOptions[selected] = true;
+            }
+        }
+
+        if (this.questionnaireInputType || list) {
+            this.readOnly = false;
+            this.canSend = true;
+            this.typingAnimation(text);
+            return;
+        }
+
         this.guid = ChatHelper.getUid();
         if (isLikert) {
             const options =
@@ -1970,9 +2341,7 @@ export class ChatWidgetComponent implements OnInit {
                 value: answer.value,
             }));
         } else {
-            this.buttonOptions = this.task.questionnaires[
-                this.currentQuestionnaire
-                ].questions[this.currentQuestion].answers.map((answer) => ({
+            this.buttonOptions = this.currentStandardQuestion.question.answers.map((answer) => ({
                 label: answer,
                 value: answer,
             }));
@@ -1980,7 +2349,6 @@ export class ChatWidgetComponent implements OnInit {
         this.typingAnimation(text, false);
         this.readOnly = true;
         this.canSend = false;
-        return "";
     }
 
     private generateQuestionnaireOptions(isLikert: boolean = false): string {
@@ -1992,10 +2360,7 @@ export class ChatWidgetComponent implements OnInit {
                 .map((option, i) => `${i + 1}. ${option.label}<br>`)
                 .join("");
         } else {
-            const option =
-                this.task.questionnaires[this.currentQuestionnaire].questions[
-                    this.currentQuestion
-                    ].answers;
+            const option = this.currentStandardQuestion.question.answers;
             recap = option
                 .map((answer, i) => `${i + 1}. ${answer}<br>`)
                 .join("");
@@ -2003,36 +2368,42 @@ export class ChatWidgetComponent implements OnInit {
         return recap;
     }
 
+    // Il messaggio e il riepilogo usano HTML. La risposta salvata resta invariata.
+    private formatQuestionnaireAnswer(item: ChatQuestion, answer: QuestionnaireAnswer): string {
+        if (answer === "") return "<i>Skipped</i>";
+        const text = typeof answer === "object"
+            ? item.question.answers.filter((_, index) => answer[index]).join(", ")
+            : String(answer);
+        return this.escapeChatText(text);
+    }
+
+    private escapeChatText(text: string): string {
+        return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+    }
+
     // Creazione testo di riepilogo del questionario
     private createQuestionnaireRecap() {
         let recap = "";
         let globalQuestionIndex = 1;
-        this.task.questionnaires.forEach((item) => {
-            for (let i = 0; i < item.questions.length; i++) {
-                const questionType = this.getQuestionnaireType(item.index);
-                recap +=
-                    globalQuestionIndex +
-                    ".&nbsp;" +
-                    item.questions[i].text +
-                    "<br><b>";
+        for (const questionnaireIndex of this.phaseQuestionnaireIndexes) {
+            const answers = this.structuredQuestionnaireAnswers[questionnaireIndex];
+            for (const [index, entry] of this.chatQuestions[questionnaireIndex].entries()) {
+                const questionType = this.getQuestionnaireType(questionnaireIndex);
+                recap += globalQuestionIndex + ".&nbsp;" + entry.text + "<br><b>";
+                const answer = answers ? answers[entry.field] : this.questionnaireAnswers[this.getQuestionnaireStartIndex(questionnaireIndex) + index];
                 switch (questionType) {
                     case QuestionType.Standard:
-                        recap += this.questionnaireAnswers[i] + "</b>";
+                        if (answers || ["text", "email", "number", "list"].includes(entry.question.type)) {
+                            recap += this.formatQuestionnaireAnswer(entry, answer) + "</b>";
+                        } else {
+                            recap += answer + "</b>";
+                        }
                         break;
                     case QuestionType.CRT:
-                        recap +=
-                            this.questionnaireAnswers[globalQuestionIndex - 1] +
-                            "</b>";
+                        recap += answer + "</b>";
                         break;
                     case QuestionType.Likert:
-                        recap +=
-                            this.getLikertMapping(
-                                item.index,
-                                this.questionnaireAnswers[
-                                globalQuestionIndex - 1
-                                    ],
-                                "label"
-                            ) + "</b>";
+                        recap += this.getLikertMapping(questionnaireIndex, answer, "label") + "</b>";
                         break;
                     default:
                         // Nessuna operazione
@@ -2041,7 +2412,7 @@ export class ChatWidgetComponent implements OnInit {
                 recap += "<br>";
                 globalQuestionIndex++;
             }
-        });
+        }
 
         return recap;
     }
@@ -2095,9 +2466,6 @@ export class ChatWidgetComponent implements OnInit {
         }
 
         this.statementProvided = true;
-        const timestampIndex = this.task.questionnaires.length + this.taskIndex;
-        this.timestampsStart[timestampIndex][0] =
-            ChatHelper.getTimeStampInSeconds();
         this.changeDetector.detectChanges();
     }
 
@@ -2114,8 +2482,8 @@ export class ChatWidgetComponent implements OnInit {
         if (this.conversationState === ConversationState.QuestionnaireReview) {
             let index = 1;
             // Revisione domande dei questionari
-            for (const questionnaire of this.task.questionnaires) {
-                for (const question of questionnaire.questions) {
+            for (const questionnaireIndex of this.phaseQuestionnaireIndexes) {
+                for (const question of this.chatQuestions[questionnaireIndex]) {
                     this.dropdownListOptions.push({
                         label: `${index}. ${question.text}`,
                         value: index.toString(),
@@ -2325,14 +2693,15 @@ export class ChatWidgetComponent implements OnInit {
         value: string,
         url: string
     ) {
-        const dimSel = {};
-        dimSel["document"] = taskIndex;
-        dimSel["dimension"] = dimensionIndex;
-        dimSel["index"] = this.dimensionSelected.length;
-        dimSel["timestamp"] = ChatHelper.getTimeStampInSeconds();
-        dimSel["value"] = value ?? null;
-        dimSel["url"] = url ?? null;
-        this.dimensionSelected.push(dimSel);
+        this.dimensionSelected.push({
+            document: taskIndex,
+            dimension: dimensionIndex,
+            index: this.dimensionSelected.length,
+            timestamp: ChatHelper.getTimeStampInSeconds(),
+            try: this.task.tryCurrent,
+            value: value ?? null,
+            url: url ?? null
+        });
     }
 
     private getGlobalQuestionIndex(
@@ -2349,31 +2718,10 @@ export class ChatWidgetComponent implements OnInit {
         return globalQuestionIndex;
     }
 
-    private getLocalQuestionIndexByGlobalIndex(globalIndex): number {
-        let index = 0;
-        while (globalIndex > this.task.questionnaires[index].questions.length) {
-            globalIndex -= this.task.questionnaires[index].questions.length;
-            if (globalIndex > 0) index++;
-        }
-        if (globalIndex > 0) {
-            globalIndex--;
-        }
-
-        return globalIndex;
-    }
-
-    private getQuestionnaireIndexByQuestionGlobalIndex(globalIndex): number {
-        let index = 0;
-        while (globalIndex > this.task.questionnaires[index].questions.length) {
-            globalIndex -= this.task.questionnaires[index].questions.length;
-            if (globalIndex > 0) index++;
-        }
-        return index;
-    }
-
     private resetCountdown() {
         this.showCountdown = false;
         clearInterval(this.activeInterval);
+        this.countdownDeadline = null;
     }
 
     // Salvataggio informazione relativa alla scadenza del countdown
@@ -2386,36 +2734,80 @@ export class ChatWidgetComponent implements OnInit {
         this.countdownLeftTimeContainer[documentIndex] =
             leftTime <= 0 ? 0 : leftTime;
         this.task.countdownsExpired[documentIndex] = leftTime <= 0;
+        if (leftTime > 0) this.countdownDeadline = null;
         clearInterval(this.activeInterval);
     }
 
     /* -- MODELLAZIONE E INVIO DATI AL SERVIZIO DI STORAGE -- */
 
+    private async saveAnswerRecord(
+        index: number,
+        payload: Record<string, any>,
+        interrupted?: PendingChatAnswer
+    ): Promise<boolean> {
+        const {unitId, tryCurrent, dataRecords} = this.task;
+        const write = interrupted ?? {index, sequence: this.task.sequenceNumber, action: this.action};
+        this.pendingAnswer = write;
+        try {
+            // Dopo un reload il record potrebbe essere già arrivato a DynamoDB.
+            const alreadySaved = interrupted && dataRecords.some(record =>
+                record.unitId === unitId && record.tryCurrent === tryCurrent &&
+                record.sequenceNumber === write.sequence && record.element === payload["info"].element &&
+                record.index === payload["info"].index
+            );
+            if (!alreadySaved) {
+                payload["info"].sequence = write.sequence;
+                await this.dynamoDBService.insertDataRecord(
+                    this.configService.environment, this.worker, this.task, payload, false, write.sequence
+                );
+                this.task.sequenceNumber += 1;
+            }
+            this.pendingAnswer = null;
+            this.changeDetector.markForCheck();
+            return true;
+        } catch {
+            this.typingAnimation("Your progress could not be saved. Reload the page to continue from your last saved step.");
+            return false;
+        }
+    }
+
     // Invio dei dati relativi al questionario
-    private async uploadQuestionnaireData(questionnaireIdx: number) {
+    private async uploadQuestionnaireData(questionnaireIdx: number, interrupted?: PendingChatAnswer) {
         const answers = this.buildQuestionnaireAnswersData(questionnaireIdx);
 
-        // Task-style meta
-        const meta = this.task.getElementIndex(questionnaireIdx);
+        const stepIndex = this.task.getQuestionnaireStepIndex(questionnaireIdx);
+        const meta = this.task.getElementIndex(stepIndex);
 
         const questionnairePayload = this.task.buildTaskQuestionnairePayload(
             meta,
             answers,
-            this.action
+            interrupted?.action ?? this.action
         );
 
-        await this.dynamoDBService.insertDataRecord(
-            this.configService.environment,
-            this.worker,
-            this.task,
-            questionnairePayload
-        );
-        this.task.sequenceNumber += 1;
+        if (this.structuredQuestionnaireAnswers[questionnaireIdx]) {
+            questionnairePayload["questions"] = this.chatQuestions[questionnaireIdx]
+                .filter(item => !item.freeText).map(item => item.question);
+        }
+        await this.saveAnswerRecord(stepIndex, questionnairePayload, interrupted);
     }
 
 
+    private storeQuestionnaireAnswer(answer: QuestionnaireAnswer) {
+        const index = this.currentQuestionnaire;
+        const answers = this.structuredQuestionnaireAnswers[index];
+        if (answers) {
+            answers[this.chatQuestions[index][this.currentQuestion].field] = answer;
+            this.refreshStructuredQuestions(index);
+        } else {
+            this.questionnaireAnswers[this.getGlobalQuestionIndex(index, this.currentQuestion)] = answer;
+        }
+    }
+
     // Modellazione delle risposte del questionario
     private buildQuestionnaireAnswersData(questionnaireIndex: number) {
+        const structured = this.structuredQuestionnaireAnswers[questionnaireIndex];
+        if (structured) return {...structured};
+
         const addOn = "_answer";
         const questionnaireData = {};
         let startIndex = this.getQuestionnaireStartIndex(questionnaireIndex);
@@ -2442,20 +2834,25 @@ export class ChatWidgetComponent implements OnInit {
         return startIndex;
     }
 
-    private async uploadDocumentData(docIndex: number) {
+    private async uploadDocumentData(docIndex: number, interrupted?: PendingChatAnswer) {
         const answers = this.buildAnswerDataFormat(docIndex);
 
         // Build the element meta the same way Skeleton does
-        const overallIndex = this.task.questionnaires.length + docIndex;
+        const overallIndex = this.task.questionnaireAmountStart + docIndex;
         const meta = this.task.getElementIndex(overallIndex);
 
-        // Preserve your chat telemetry
-        const responsesAmount = this.queryRetrieved.reduce<number>((sum, g: any) => sum + (g?.response?.length ?? 0), 0);
+        const dimensionsSelected = this.dimensionSelected.filter(event =>
+            event.document === docIndex && event.try === this.task.tryCurrent
+        );
+        const queries = this.query.filter(event => event.document === docIndex);
+        const retrieved = this.queryRetrieved.filter(event => event.document === docIndex);
+        const selected = this.querySelectedUrls.filter(event => event.document === docIndex);
+        const responsesAmount = retrieved.reduce((sum, group) => sum + (group.response?.length ?? 0), 0);
         const chatExtras = {
-            dimensions_selected: {data: this.dimensionSelected, amount: this.dimensionSelected.length},
-            queries: {data: this.query, amount: this.query.length},
-            responses_retrieved: {data: this.queryRetrieved, amount: responsesAmount, groups: this.queryRetrieved.length},
-            responses_selected: {data: this.querySelectedUrls, amount: this.querySelectedUrls.length},
+            dimensions_selected: {data: dimensionsSelected, amount: dimensionsSelected.length},
+            queries: {data: queries, amount: queries.length},
+            responses_retrieved: {data: retrieved, amount: responsesAmount, groups: retrieved.length},
+            responses_selected: {data: selected, amount: selected.length},
         };
 
         // If you want to record the live countdown in this payload
@@ -2468,21 +2865,14 @@ export class ChatWidgetComponent implements OnInit {
             answers,
             /* additionalAnswers */ {},
             countdown,
-            this.action,
+            interrupted?.action ?? this.action,
             {chatExtras}
         );
 
-        await this.dynamoDBService.insertDataRecord(
-            this.configService.environment,
-            this.worker,
-            this.task,
-            documentPayload
-        );
-
-        this.task.sequenceNumber += 1;
-        this.query = [];
-        this.queryRetrieved = [];
-        this.querySelectedUrls = [];
+        if (!await this.saveAnswerRecord(overallIndex, documentPayload, interrupted)) return;
+        this.query = this.query.filter(event => !queries.includes(event));
+        this.queryRetrieved = this.queryRetrieved.filter(event => !retrieved.includes(event));
+        this.querySelectedUrls = this.querySelectedUrls.filter(event => !selected.includes(event));
     }
 
 
@@ -2492,9 +2882,12 @@ export class ChatWidgetComponent implements OnInit {
         const answers = {};
         const addOn = "_value";
         for (let i = 0; i < dimensions.length; i++) {
-            const {scale, name, url} = dimensions[i];
+            const {scale, name, url, justification} = dimensions[i];
             if (scale !== null) {
                 answers[name + addOn] =
+                    this.answers[docIndex][i].dimensionValue;
+            } else if (justification && !url) {
+                answers[name + "_justification"] =
                     this.answers[docIndex][i].dimensionValue;
             }
             if (url) {
@@ -2505,6 +2898,7 @@ export class ChatWidgetComponent implements OnInit {
     }
 
     private taskQualityCheck(): void {
+        this.goldConfiguration = [];
         for (const goldDocument of this.task.goldDocuments) {
             const currentConfiguration = {};
             currentConfiguration["document"] = goldDocument;

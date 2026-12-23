@@ -24,11 +24,14 @@ export class ChatInputMagnitudeComponent implements OnInit {
     public value = 0;
     public min = 0;
     @Input() public magnitudeInfo: MagnitudeDimensionInfo = null;
+    @Input() public initialValue?: string;
     @ViewChild("message", { static: true }) message!: ElementRef;
     @Output() public send = new EventEmitter();
     @Input() public readOnly!: boolean;
+    @Input() public sendBlocked = false;
 
     ngOnInit() {
+        if (this.initialValue !== undefined) this.message.nativeElement.value = this.initialValue;
         if (!!this.magnitudeInfo) {
             this.lowerBound = this.magnitudeInfo.lowerBound;
             this.min = this.magnitudeInfo.min;
@@ -45,10 +48,9 @@ export class ChatInputMagnitudeComponent implements OnInit {
 
     onSubmit() {
         const message = this.getMessage();
-        if (message.trim() === "") {
+        if (this.readOnly || this.sendBlocked || message.trim() === "") {
             return;
         }
         this.send.emit({ message });
-        this.clearMessage();
     }
 }

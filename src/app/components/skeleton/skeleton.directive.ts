@@ -2,6 +2,7 @@
 import {AfterViewInit, Directive, ElementRef, HostListener} from "@angular/core";
 /* Services */
 import {ActionLogger} from "../../services/action-logger.service";
+import type {SearchQueryEvent, SearchResultsEvent, SearchVisitedResponse} from "../../models/search-engine/search-engine-events";
 /* Other */
 import {fromEvent} from "rxjs";
 import {buffer, concatMap, debounceTime, filter, map, tap, throttleTime, take} from "rxjs/operators";
@@ -390,19 +391,19 @@ export class SearchEngineBodyDirective {
     }
 
     @HostListener('queryEmitter', ['$event'])
-    onQuery(query) {
+    onQuery(query: SearchQueryEvent | Event) {
         if (this.actionLogger.isActive && this.actionLogger.opt['search-engine-body']['query'])
             this.actionLogger.onQuery(query)
     }
 
     @HostListener('resultEmitter', ['$event'])
-    onResults(results) {
-        if (this.actionLogger.isActive && this.actionLogger.opt['search-engine-body']['result'])
+    onResults(results: SearchResultsEvent | Event) {
+        if (this.actionLogger.isActive && this.actionLogger.opt['search-engine-body']['result'] && 'decodedResponses' in results)
             this.actionLogger.onResult(results)
     }
 
     @HostListener('visitedRowEmitter', ['$event'])
-    onVisited(result) {
+    onVisited(result: SearchVisitedResponse | Event) {
         if (this.actionLogger.isActive && this.actionLogger.opt['search-engine-body']['general'])
             this.actionLogger.onVisited(result)
     }

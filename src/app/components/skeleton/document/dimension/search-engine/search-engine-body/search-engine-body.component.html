@@ -22,6 +22,9 @@
             }
         </button>
     </div>
+    @if (searchFailed) {
+        <p role="status" i18n="@@searchRequestFailed">Could not load search results. Try again.</p>
+    }
     @if (this.preRetrievedResults.length <= 0) {
         <mat-table [dataSource]="dataSource" class="search-data-source">
             <mat-radio-group formControlName="urls">
@@ -54,10 +57,10 @@
                     <mat-header-cell *matHeaderCellDef i18n>{{ estimatedMatches | number }} matches found</mat-header-cell>
                     <mat-cell *matCellDef="let baseResponse; let i = index">
                         <p>
-                            @if (this.preRetrievedResultsSettings.displayModality == DisplayModality.Link) {
+                            @if (this.preRetrievedResultsSettings?.displayModality == DisplayModality.Link) {
                                 <a target="_blank" rel="noopener noreferrer" href="{{ decodeURI(baseResponse.url) }}" (click)="markAsVisited(baseResponse)">{{ baseResponse.name }}</a>
                             }
-                            @if (this.preRetrievedResultsSettings.displayModality == DisplayModality.Summary) {
+                            @if (this.preRetrievedResultsSettings?.displayModality == DisplayModality.Summary) {
                                 <a target="_blank" rel="noopener noreferrer" href="{{this.generatePreRetrievedResultSummaryUrl(baseResponse.getParameter('resultUUID'))}}"
                                    (click)="markAsVisited(baseResponse)">{{ baseResponse.name }}</a>
                             }
@@ -78,5 +81,5 @@
             <mat-row *matRowDef="let row; columns: displayedColumns"></mat-row>
         </mat-table>
     }
-    <mat-paginator [length]="estimatedMatches" [pageSize]="10" [pageSizeOptions]="[3, 5, 10]"></mat-paginator>
+    <mat-paginator [length]="paginationLength" [pageSize]="10" [pageSizeOptions]="[3, 5, 10]" [disabled]="searchInProgress"></mat-paginator>
 </mat-card>

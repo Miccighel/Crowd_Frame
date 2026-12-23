@@ -2,11 +2,11 @@
      - dimension.url is boolean true, OR
      - dimension.url is an object whose 'enable' is not false (missing = enabled)
 -->
-@if (dimension?.['url'] && (typeof dimension?.['url'] === 'boolean'
+@if (urlControl && dimension?.['url'] && (typeof dimension?.['url'] === 'boolean'
     ? dimension?.['url']
     : (dimension?.['url']?.['enable'] !== false))) {
 
-    <div class="search-engine">
+    <div class="search-engine" [attr.inert]="urlControl.disabled ? '' : null">
 
         @if (dimension.url?.instructions; as ins) {
             <app-instruction-list
@@ -14,38 +14,36 @@
             </app-instruction-list>
         }
 
-        <form [formGroup]="searchEngineForm">
-            <!-- Dimension search engine interface markup -->
+        <!-- Dimension search engine interface markup -->
+        <div>
             <div>
-                <div>
-                    <app-search-engine-body
-                        id="app-search-engine-body-{{documentIndex}}-{{dimensionIndex}}"
-                        (resultEmitter)="handleSearchEngineRetrievedResponse($event, task.documents[documentIndex], dimension)"
-                        (queryEmitter)="task.storeSearchEngineUserQuery($event, task.documents[documentIndex], dimension)"
-                        (selectedRowEmitter)="handleSearchEngineSelectedResponse($event, task.documents[documentIndex], dimension)"
-                        (visitedRowEmitter)="handleSearchEngineVisitedResponse($event, task.documents[documentIndex], dimension)"
-                        [worker]="worker"
-                        [resultsRetrievedForms]="resultsRetrievedForms"
-                        [dimension]="dimension"
-                        [documentIndex]="documentIndex">
-                    </app-search-engine-body>
+                <app-search-engine-body
+                    id="app-search-engine-body-{{documentIndex}}-{{dimensionIndex}}"
+                    (resultEmitter)="handleSearchEngineRetrievedResponse($event, task.documents[documentIndex], dimension)"
+                    (queryEmitter)="task.storeSearchEngineUserQuery($event, task.documents[documentIndex], dimension)"
+                    (selectedRowEmitter)="handleSearchEngineSelectedResponse($event, task.documents[documentIndex], dimension)"
+                    (visitedRowEmitter)="handleSearchEngineVisitedResponse($event, task.documents[documentIndex], dimension)"
+                    [worker]="worker"
+                    [resultsRetrievedForms]="resultsRetrievedForms"
+                    [dimension]="dimension"
+                    [documentIndex]="documentIndex">
+                </app-search-engine-body>
 
-                    <!-- Dimension search engine URL field (hidden/utility).
-                         Only semantic validation here; 'required' is enforced by outer gating. -->
-                    <mat-form-field class="url-field">
-                        <input matInput type="text" [formControlName]="dimension.name + '_url'">
-                        <button mat-icon-button matPrefix>
-                            <mat-icon>arrow_right_alt</mat-icon>
-                        </button>
+                <!-- Dimension search engine URL field (hidden/utility).
+                     Only semantic validation here; 'required' is enforced by outer gating. -->
+                <mat-form-field class="url-field">
+                    <input matInput type="text" [formControl]="urlControl">
+                    <button mat-icon-button matPrefix>
+                        <mat-icon>arrow_right_alt</mat-icon>
+                    </button>
 
-                        @if (utilsService.hasError(searchEngineForm, dimension.name + '_url', 'invalidSearchEngineUrl')) {
-                            <mat-error>
-                                <span i18n>Please select (or copy & paste) one of the URLs shown above.</span>
-                            </mat-error>
-                        }
-                    </mat-form-field>
-                </div>
+                    @if (urlControl.hasError('invalidSearchEngineUrl')) {
+                        <mat-error>
+                            <span i18n>Please select (or copy & paste) one of the URLs shown above.</span>
+                        </mat-error>
+                    }
+                </mat-form-field>
             </div>
-        </form>
+        </div>
     </div>
 }

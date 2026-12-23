@@ -22,7 +22,6 @@ import {Worker} from '../../../../../models/worker/worker';
 
 export interface FollowingAssessmentState {
     postAssessmentIndex: number;
-    followingAssessmentAllowed: boolean;
 }
 
 @Component({
@@ -44,14 +43,14 @@ export class ElementPointwiseComponent implements OnInit {
     @Input() documentIndex: number;
     @Input() postAssessment: boolean;
     @Input() postAssessmentIndex: number;
-    @Input() initialAssessmentFormInteraction: boolean;
+    @Input() canContinueAssessment = false;
+    @Input() followingAssessmentAllowed = false;
     @Input() navigationSignal: { action: 'Next' | 'Back' | 'Finish', trigger: number };
 
 
     /* #################### LOCAL ATTRIBUTES #################### */
     task: Task;
     attributeForPostAssessment: AttributePost;
-    followingAssessmentAllowed: boolean;
     hasNonVideos: boolean;
     isPortraitVideo: { [key: string]: boolean } = {};
     @ViewChild('container', {static: true}) container!: ElementRef;
@@ -76,33 +75,11 @@ export class ElementPointwiseComponent implements OnInit {
     }
 
     ngOnInit(): void {
-
         this.attributeForPostAssessment = this.task.getAttributeForPostAssessmentStep(this.postAssessmentIndex - 1);
-
-        if (this.postAssessment) {
-            this.followingAssessmentAllowed = this.task.followingAssessmentAllowed[this.documentIndex][this.postAssessmentIndex];
-        }
-
-        const mostRecentAnswers = this.task.retrieveMostRecentAnswersForPostAssessment(this.documentIndex, this.postAssessmentIndex - 1);
-        if (Object.keys(mostRecentAnswers).length > 0) {
-            this.unlockNextRepetition(this.followingAssessmentAllowed);
-        }
-
-        if (this.postAssessmentIndex === 1) {
-            const secondAnswers = this.task.retrieveMostRecentAnswersForPostAssessment(this.documentIndex, 1);
-            if (Object.keys(secondAnswers).length > 0) {
-                this.unlockNextRepetition(this.followingAssessmentAllowed);
-            }
-        }
-
     }
 
-    public unlockNextRepetition(_value: boolean): void {
-        this.followingAssessmentAllowed = true;
-        this.followingAssessmentAllowedEmitter.emit({
-            postAssessmentIndex: this.postAssessmentIndex - 1,
-            followingAssessmentAllowed: this.followingAssessmentAllowed
-        });
+    public unlockNextRepetition(): void {
+        this.followingAssessmentAllowedEmitter.emit({postAssessmentIndex: this.postAssessmentIndex - 1});
     }
 
     public isAttributeVideo(attr: AttributeMain): boolean {
@@ -117,14 +94,54 @@ export class ElementPointwiseComponent implements OnInit {
             );
     }
 
+    public youtubeEmbedUrl(source: unknown): string | null {
+        if (typeof source !== 'string') return null;
+        let url: URL;
+        try {
+            url = new URL(source.startsWith('//') ? 'https:' + source : source);
+        } catch {
+            return null;
+        }
+        if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+
+        const shortLink = ['youtu.be', 'www.youtu.be'].includes(url.hostname);
+        const privacyEnhanced = ['youtube-nocookie.com', 'www.youtube-nocookie.com'].includes(url.hostname);
+        const youtubeLink = ['youtube.com', 'www.youtube.com', 'm.youtube.com'].includes(url.hostname);
+        if (!youtubeLink && !shortLink && !privacyEnhanced) return null;
+
+        const path = url.pathname.replace(/\/$/, '');
+        const origin = privacyEnhanced ? 'https://www.youtube-nocookie.com' : 'https://www.youtube.com';
+        if (!shortLink && /^\/embed(?:\/[\w-]+)?$/.test(path)) {
+            return origin + path + url.search + url.hash;
+        }
+        if (privacyEnhanced) return null;
+
+        let videoId: string | null | undefined;
+        if (shortLink) videoId = /^\/([\w-]+)$/.exec(path)?.[1];
+        else if (path === '/watch') videoId = url.searchParams.get('v');
+        else videoId = /^\/shorts\/([\w-]+)$/.exec(path)?.[1];
+        if (!videoId || !/^[\w-]+$/.test(videoId)) return null;
+
+        const embedUrl = new URL(origin + '/embed/' + videoId);
+        const start = url.searchParams.get('start') || url.searchParams.get('t') ||
+            new URLSearchParams(url.hash.slice(1)).get('t') || '';
+        const parts = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/.exec(start);
+        const seconds = /^\d+$/.test(start) ? Number(start) :
+            Number(parts?.[1] ?? 0) * 3600 + Number(parts?.[2] ?? 0) * 60 + Number(parts?.[3] ?? 0);
+        if (seconds > 0 && Number.isSafeInteger(seconds)) embedUrl.searchParams.set('start', String(seconds));
+        return embedUrl.href;
+    }
+
     public onVideoMetadataLoadedFromChild(event: {
         docIndex: number;
         attrName: string;
         isPortrait: boolean;
+        duration: number;
         src: string;
     }): void {
         const key = `${event.docIndex}-${event.attrName}`;
         this.isPortraitVideo[key] = event.isPortrait;
+        this.limitTimestampToVideo(event.docIndex, event.duration);
 
         if (event.isPortrait) {
             const wrapper = this.elementRef.nativeElement.querySelector(
@@ -137,5 +154,16 @@ export class ElementPointwiseComponent implements OnInit {
         }
     }
 
+    private limitTimestampToVideo(documentIndex: number, duration: number): void {
+        const max = this.task.dimensionIntervalMaxValues?.[documentIndex];
+        if (!Number.isFinite(duration) || duration <= 0 || max == null || duration >= max) return;
+
+        /* The task has one timestamp range per document. */
+        if (this.task.getVideoAttributes(documentIndex).length !== 1) return;
+
+        this.task.dimensionIntervalMaxValues[documentIndex] = duration;
+        const min = this.task.dimensionIntervalMinValues[documentIndex];
+        this.task.dimensionIntervalMinValues[documentIndex] = Math.min(min, duration);
+    }
 
 }

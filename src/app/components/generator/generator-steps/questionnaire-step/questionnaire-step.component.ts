@@ -3,8 +3,8 @@
  * -----------------------------------------------------------------------------
  * Structure
  *   • The configuration is an array of "questionnaires".
- *   • Each questionnaire has meta (index, description, position, type, allow_back)
- *     and a tree of "questions".
+ *   • Each questionnaire has a type, a position and a tree of "questions".
+ *     It can also have a name, a display title, a description and a caption.
  *
  * Questionnaire #1 (index: 1)
  *   • type: "standard", position: "start", allow_back: true
@@ -14,12 +14,11 @@
  *          - Asks if the worker participated in prior longitudinal studies.
  *          - Contains:
  *              a) NUMBER how_many
- *                 - repeat: true, times: 3  (creates three repeated blocks)
- *                 - Drives the next nested SECTION via target="how_many".
- *              b) SECTION past_experiences
- *                 - text: "Describe your experience with the longitudinal study nr. "
- *                 - target: "how_many"  (binds to the repeater above)
- *                 - Contains a set of questions describing each past study:
+ *                 - repeat: true, times: 3 (up to three repeated blocks)
+ *                 - SECTION past_experiences
+ *                   - text: "Describe your experience with the longitudinal study nr. "
+ *                   - target: "how_many" (binds to the repeater above)
+ *                   - Contains a set of questions describing each past study:
  *                     • when     : MCQ with time ranges (required)
  *                     • sessions : NUMBER (#sessions, required)
  *                     • time_interval : MCQ with time gaps (free_text allowed)
@@ -60,8 +59,8 @@
  *           - EMAIL address (optional), to be contacted for interview
  *
  * Conventions enforced by the editor/serializer
- *   • question.type ∈ {text, number, email, mcq, list, section}
- *   • mcq/list answers are emitted as string[]
+ *   • question.type ∈ {text, number, email, mcq, list, dropdown, section}
+ *   • answer options are emitted as string[]
  *   • dependant logic uses {target, dependant: true, needed}
  *   • repeater logic uses {repeat: true, times}
  *   • Likert/CRT modes are supported independently (not used in this sample).
@@ -69,6 +68,7 @@
 
 import {Component, EventEmitter, OnInit, Output, ChangeDetectionStrategy} from "@angular/core";
 import {
+    FormControl,
     UntypedFormArray,
     UntypedFormBuilder,
     UntypedFormGroup,
@@ -82,8 +82,14 @@ import {LocalStorageService} from "../../../../services/local-storage.service";
 import {S3Service} from "../../../../services/aws/s3.service";
 
 /* Models */
-import {Questionnaire} from "../../../../models/skeleton/questionnaires/questionnaire";
+import {Questionnaire, parseQuestionnaireNumber, type Mapping} from "../../../../models/skeleton/questionnaires/questionnaire";
 import {Question} from "../../../../models/skeleton/questionnaires/question";
+
+import {hasAnswerOptions} from "./question-item.component";
+
+/* These settings apply both in the editor and in the saved questionnaire. */
+const CRT_QUESTION = {type: "number", required: true};
+const LIKERT_QUESTION = {type: "mcq", required: true, free_text: false};
 
 interface QuestionnaireTypeOption {
     value: string;
@@ -159,10 +165,11 @@ export class QuestionnaireStepComponent implements OnInit {
         if (questionnaireKeys.length > 0) {
             questionnaireKeys.forEach((key) => {
                 const indexString = key.split("-")[1];
-                const storedValue = this.localStorageService.getItem(key);
-                this.persistedQuestionnaires.push(
-                    new Questionnaire(parseInt(indexString, 10), JSON.parse(storedValue))
-                );
+                const draft = JSON.parse(this.localStorageService.getItem(key));
+                const questionnaire = new Questionnaire(parseInt(indexString, 10), draft);
+                /* An empty position in a local draft still requires an explicit choice. */
+                if (draft.position === "") questionnaire.position = "";
+                this.persistedQuestionnaires.push(questionnaire);
             });
             this.persistedQuestionnaires.sort((a, b) => (a.index > b.index ? 1 : -1));
         } else {
@@ -170,12 +177,7 @@ export class QuestionnaireStepComponent implements OnInit {
                 this.configService.environment
             );
             downloaded.forEach((raw, idx) => {
-                const questionnaire = new Questionnaire(idx, raw);
-                this.persistedQuestionnaires.push(questionnaire.serializable());
-                this.localStorageService.setItem(
-                    `questionnaire-${idx}`,
-                    JSON.stringify(questionnaire.serializable())
-                );
+                this.persistedQuestionnaires.push(new Questionnaire(idx, raw));
             });
         }
 
@@ -244,7 +246,11 @@ export class QuestionnaireStepComponent implements OnInit {
         const questionnaireGroup = this.formBuilder.group({
             type: [seed?.type ?? "", [Validators.required]],
             position: [seed?.position ?? "", [Validators.required]], /* now required */
-            description: [seed?.description ?? ""],
+            name: [seed?.name ?? ""],
+            name_pretty: [seed?.name_pretty ?? ""],
+            /* Older configurations use false to hide the description or caption. */
+            description: [seed?.description === false ? null : seed?.description ?? ""],
+            caption: [seed?.caption === false ? null : seed?.caption ?? ""],
             allow_back: [seed?.allow_back ?? false],
             questions: this.formBuilder.array([]),
             mapping: this.formBuilder.array([]), /* UI control name is "mapping" */
@@ -259,28 +265,19 @@ export class QuestionnaireStepComponent implements OnInit {
         const resolvedIndex =
             questionnaireIndex ?? this.questionnairesArray().length - 1;
 
-        /* Hydrate questions if provided. Otherwise, seed an empty row when type is set. */
-        if (seed?.questions?.length) {
-            seed.questions.forEach((questionSeed: any, i: number) =>
-                this.addQuestion(resolvedIndex, i, questionSeed)
-            );
-        } else {
-            const typeValue = questionnaireGroup.get("type")?.value;
-            if (typeValue && typeValue !== "") this.addQuestion(resolvedIndex);
-        }
+        /* The original tree includes the template for each repeated block. */
+        const questions = seed?.treeOriginal?.questions ?? seed?.questions;
+        questions?.forEach((question, i) => {
+            /* The worker tree supplies the missing type for older standard and CRT questions. */
+            const source = question.type == null && seed.treeCut?.questions?.[i]?.type
+                ? seed.treeCut.questions[i] : question;
+            this.addQuestion(resolvedIndex, source);
+        });
 
         /* Hydrate mapping from either "mapping" (UI/JSON) or "mappings" (model). */
-        const incomingMapping =
-            (seed as any)?.mapping ?? (seed as any)?.mappings ?? [];
-        if (Array.isArray(incomingMapping) && incomingMapping.length) {
-            incomingMapping.forEach((m: any) =>
-                this.mappingArrayAt(resolvedIndex).push(
-                    this.formBuilder.group({
-                        label: [m?.label ?? "", [Validators.required]],
-                        value: [m?.value ?? "", [Validators.required]],
-                    })
-                )
-            );
+        const incomingMapping = seed?.mapping ?? seed?.mappings ?? [];
+        if (Array.isArray(incomingMapping)) {
+            incomingMapping.forEach(mapping => this.addMapping(resolvedIndex, mapping));
         }
     }
 
@@ -310,12 +307,12 @@ export class QuestionnaireStepComponent implements OnInit {
     /* ----------------- Question mutations ----------------- */
     addQuestion(
         questionnaireIndex: number,
-        incomingIndex: number | null = null,
         seed: Question | any | null = null
     ): void {
-        const questionArray = this.questionArrayAt(questionnaireIndex);
-        const nextIndex = incomingIndex ?? questionArray.length;
-        questionArray.push(this.buildQuestionGroup(nextIndex, seed));
+        const type = this.questionnairesArray().at(questionnaireIndex).get("type")?.value;
+        if (type === "crt") seed = {...seed, ...CRT_QUESTION, answers: []};
+        if (type === "likert") seed = {...seed, ...LIKERT_QUESTION, answers: []};
+        this.questionArrayAt(questionnaireIndex).push(this.buildQuestionGroup(seed));
     }
 
     removeQuestion(questionnaireIndex: number, questionIndex: number): void {
@@ -340,11 +337,13 @@ export class QuestionnaireStepComponent implements OnInit {
         this.answersArrayAt(questionnaireIndex, questionIndex).removeAt(answerIndex);
     }
 
-    addMapping(questionnaireIndex: number): void {
+    addMapping(questionnaireIndex: number, mapping?: Mapping): void {
         this.mappingArrayAt(questionnaireIndex).push(
             this.formBuilder.group({
-                label: ["", [Validators.required]],
-                value: ["", [Validators.required]],
+                label: [mapping?.label ?? "", [Validators.required]],
+                value: [mapping?.value ?? "", [Validators.required]],
+                key: [mapping?.key ?? ""],
+                spacing: [mapping?.spacing ?? null],
             })
         );
     }
@@ -354,15 +353,15 @@ export class QuestionnaireStepComponent implements OnInit {
     }
 
     /* ----------------------- Builders (recursive) ----------------------- */
-    private buildQuestionGroup(index: number, seed: any | null): UntypedFormGroup {
+    private buildQuestionGroup(seed: any | null): UntypedFormGroup {
         const questionGroup = this.formBuilder.group({
-            index: [seed?.index ?? index],
             name: [seed?.name ?? "", [Validators.required]],
-            type: [seed?.type ?? "text", [Validators.required]], /* text|number|email|mcq|list|section */
+            type: [seed?.type ?? "text", [Validators.required]], /* text|number|email|mcq|list|dropdown|section */
             text: [seed?.text ?? "", [Validators.required]],
             required: [seed?.required ?? false],
             detail: [seed?.detail ?? null],
             show_detail: [seed?.show_detail ?? false],
+            show_index: [seed?.show_index ?? null],
             free_text: [seed?.free_text ?? false],
             repeat: [seed?.repeat ?? false],
             times: [seed?.times ?? null],
@@ -375,8 +374,8 @@ export class QuestionnaireStepComponent implements OnInit {
 
         const currentType = questionGroup.get("type")?.value;
 
-        /* Hydrate answers for mcq/list (accepts string[] or {answer}[]). */
-        if (seed?.answers && (currentType === "mcq" || currentType === "list")) {
+        /* Hydrate answer options from string[] or {answer}[]. */
+        if (hasAnswerOptions(currentType) && Array.isArray(seed?.answers)) {
             const answersArray = questionGroup.get("answers") as UntypedFormArray;
             (seed.answers as any[]).forEach((a: any) =>
                 answersArray.push(
@@ -387,11 +386,11 @@ export class QuestionnaireStepComponent implements OnInit {
             );
         }
 
-        /* Hydrate nested sub-questions recursively for section. */
+        /* A question can contain a section or follow-up questions. */
         if (seed?.questions && Array.isArray(seed.questions)) {
             const childrenArray = questionGroup.get("questions") as UntypedFormArray;
-            seed.questions.forEach((child: any, i: number) =>
-                childrenArray.push(this.buildQuestionGroup(child?.index ?? i, child))
+            seed.questions.forEach((child: any) =>
+                childrenArray.push(this.buildQuestionGroup(child))
             );
         }
 
@@ -415,7 +414,10 @@ export class QuestionnaireStepComponent implements OnInit {
         const serialized = questionnairesValue.map((q: any, i: number) => {
             const base: any = {
                 index: i + 1,
-                description: q.description ?? null,
+                name: q.name || undefined,
+                name_pretty: q.name_pretty || undefined,
+                description: q.description ?? false,
+                caption: q.caption === "" ? undefined : q.caption ?? false,
                 position: q.position ?? "",
                 type: q.type ?? "",
                 allow_back: q.allow_back ?? false,
@@ -426,11 +428,10 @@ export class QuestionnaireStepComponent implements OnInit {
 
             /* CRT: forces numeric questions, required, drops answers/mapping. */
             if (q.type === "crt") {
-                base.description = null;
+                if (q.description === "") base.description = null;
                 base.questions = (q.questions ?? []).map((node: any, qi: number) => {
                     const crtNode = this.serializeQuestionNode(node, qi);
-                    crtNode.type = "number";
-                    crtNode.required = true;
+                    Object.assign(crtNode, CRT_QUESTION);
                     delete crtNode.answers;
                     return crtNode;
                 });
@@ -438,23 +439,19 @@ export class QuestionnaireStepComponent implements OnInit {
 
             /* Likert: emits mapping and coerces questions into mcq/required. */
             if (q.type === "likert") {
-                const incoming = Array.isArray(q.mapping)
-                    ? q.mapping
-                    : Array.isArray(q.mappings)
-                        ? q.mappings
-                        : [];
-                base.mapping = incoming.map((m: any) => ({
+                base.mapping = q.mapping.map((m: Mapping) => ({
                     label: m.label,
                     value: m.value,
+                    key: m.key || undefined,
+                    spacing: m.spacing ?? undefined,
                 }));
 
                 base.questions = (q.questions ?? []).map((node: any, qi: number) => {
                     const likertNode = this.serializeQuestionNode(node, qi);
-                    likertNode.type = "mcq";
-                    likertNode.required = true;
-                    likertNode.free_text = false;
+                    Object.assign(likertNode, LIKERT_QUESTION);
                     likertNode.detail = likertNode.detail ?? null;
                     likertNode.show_detail = likertNode.show_detail ?? false;
+                    if (node.show_index != null) likertNode.show_index = node.show_index;
                     delete likertNode.answers;
                     return likertNode;
                 });
@@ -472,10 +469,11 @@ export class QuestionnaireStepComponent implements OnInit {
         this.configurationSerialized = JSON.stringify(serialized);
     }
 
-    private serializeQuestionNode(node: any, fallbackIndex: number): any {
+    private serializeQuestionNode(node: any, index: number): any {
         const type = node.type ?? "text";
         const out: any = {
-            index: node.index ?? fallbackIndex,
+            /* Use the current position among siblings, also after a removal. */
+            index,
             name: node.name ?? "",
             type,
             text: node.text ?? "",
@@ -487,21 +485,21 @@ export class QuestionnaireStepComponent implements OnInit {
 
         /* Optional branching/repeat fields only when meaningful. */
         if (node.repeat) out.repeat = true;
-        if (node.times != null) out.times = node.times;
+        if (node.repeat && node.times != null) out.times = node.times;
         if (node.target) out.target = node.target;
         if (node.dependant) out.dependant = true;
-        if (node.needed) out.needed = node.needed;
+        if (node.needed || node.needed === 0) out.needed = node.needed;
 
-        /* Answers are emitted as string[] for mcq/list. */
-        if ((type === "mcq" || type === "list") && Array.isArray(node.answers)) {
+        /* Keep the original order and text of the options. */
+        if (hasAnswerOptions(type) && Array.isArray(node.answers)) {
             out.answers = node.answers
                 .map((a: any) => (typeof a === "string" ? a : a?.answer))
                 .filter((s: any) => typeof s === "string");
         }
 
-        /* Nested questions for section type. */
-        if (type === "section" && Array.isArray(node.questions)) {
-            out.questions = node.questions.map((child: any, ci: number) =>
+        /* Keep each child under the question that controls it. */
+        if (type === "section" || node.questions?.length) {
+            out.questions = (node.questions ?? []).map((child: any, ci: number) =>
                 this.serializeQuestionNode(child, ci)
             );
         }
@@ -514,40 +512,19 @@ export class QuestionnaireStepComponent implements OnInit {
      * ========================= */
     private questionnaireStructureValidator: ValidatorFn = group => {
         const errors: any = {};
+        const questionnaireType = group.get("type")?.value;
         const names = new Set<string>();
         const duplicates: string[] = [];
         const badDeps: string[] = [];
         const badAnswers: string[] = [];
         const emptySections: string[] = [];
         const badRepeat: string[] = [];
+        const badTemplates: string[] = [];
+        let hasQuestions = false;
 
-        /* Flatten tree to simple array of nodes (form value objects) */
-        const nodes: any[] = [];
-        const pushTree = (arr: any[]) => arr.forEach(n => {
-            nodes.push(n);
-            if (Array.isArray(n.questions)) pushTree(n.questions);
-        });
-
-        const questions = (group.get("questions") as UntypedFormArray)?.value ?? [];
-        pushTree(questions);
-
-        /* Lookup by name for dependency checks */
-        const byName = new Map<string, any>();
-        nodes.forEach(n => {
-            if (n?.name) byName.set(n.name, n);
-        });
-
-        /* Build pre-order index so we can enforce "target must be upstream" */
-        let orderCounter = 0;
-        const orderByName = new Map<string, number>();
-        const orderTraverse = (arr: any[]) => arr.forEach(n => {
-            if (n?.name && !orderByName.has(n.name)) orderByName.set(n.name, orderCounter++);
-            if (Array.isArray(n.questions)) orderTraverse(n.questions);
-        });
-        orderTraverse(questions);
-
-        /* Visit each node and collect issues */
-        const visit = (n: any) => {
+        /* Visit each question once, in the same order as the worker form. */
+        const visit = (n: any, targets: Map<string, any>) => {
+            if (n?.type && n.type !== "section") hasQuestions = true;
             /* unique names */
             if (n?.name) {
                 const k = n.name.trim();
@@ -555,8 +532,8 @@ export class QuestionnaireStepComponent implements OnInit {
                 names.add(k);
             }
 
-            /* mcq/list need ≥ 2 answers */
-            if (n?.type === "mcq" || n?.type === "list") {
+            /* Only standard questions have their own answer options. */
+            if (questionnaireType === "standard" && hasAnswerOptions(n?.type)) {
                 const ans = (n.answers ?? [])
                     .map((a: any) => (typeof a === "string" ? a : a?.answer))
                     .filter(Boolean);
@@ -574,56 +551,72 @@ export class QuestionnaireStepComponent implements OnInit {
             if (n?.repeat) {
                 const t = Number(n?.times);
                 if (!Number.isInteger(t) || t < 1) badRepeat.push(n.name || "(repeater)");
+                if (n.questions?.length !== 1 || n.questions[0].target !== n.name) {
+                    badTemplates.push(n.name || "(repeater)");
+                }
             }
 
-            /* dependant must have valid target; target must be upstream; if target is mcq/list, needed must be in answers */
+            /* The target must precede the question and accept the requested value. */
             if (n?.dependant) {
-                const target = byName.get(n?.target);
+                const questionName = n.name || $localize`:@@questionnaireDependencyUnnamed:Unnamed question`;
+                const target = targets.get(n.target);
                 if (!n?.target || !target) {
-                    badDeps.push(`${n.name || "(child)"} → missing/unknown target "${n?.target}"`);
-                } else {
-                    const tOrd = orderByName.get(target.name);
-                    const nOrd = orderByName.get(n.name);
-                    if (Number.isFinite(tOrd) && Number.isFinite(nOrd) && (tOrd as number) >= (nOrd as number)) {
-                        badDeps.push(`${n.name} → target "${target.name}" must be upstream (defined earlier).`);
+                    badDeps.push($localize`:@@questionnaireDependencyTarget:For “${questionName}:questionName:”, select an earlier question under “Question to check”.`);
+                } else if (target.type === "section") {
+                    badDeps.push($localize`:@@questionnaireDependencySection:For “${questionName}:questionName:”, choose a question with an answer. “${target.name}:targetName:” is a section.`);
+                } else if (target.type === "number") {
+                    const expected = parseQuestionnaireNumber(n.needed);
+                    const max = target.repeat ? Math.min(Number(target.times ?? 100), 100) : 100;
+                    if (expected === undefined || expected < 0 || expected > max ||
+                        (target.repeat && !Number.isInteger(expected))) {
+                        badDeps.push(target.repeat
+                            ? $localize`:@@questionnaireDependencyWholeNumber:For “${questionName}:questionName:”, match a whole number from 0 to ${max}:max: for “${target.name}:targetName:”.`
+                            : $localize`:@@questionnaireDependencyNumber:For “${questionName}:questionName:”, match a number from 0 to ${max}:max: for “${target.name}:targetName:”.`);
                     }
-                    if (target.type === "mcq" || target.type === "list") {
-                        const ans = (target.answers ?? [])
-                            .map((a: any) => (typeof a === "string" ? a : a?.answer))
-                            .filter(Boolean);
-                        if (!ans.includes(n?.needed)) {
-                            badDeps.push(`${n.name || "(child)"} → needed="${n?.needed}" not in target "${target.name}" answers`);
-                        }
+                } else if (target.type === "email" &&
+                    (typeof n.needed !== "string" || !n.needed || new FormControl(n.needed, Validators.email).invalid)) {
+                    badDeps.push($localize`:@@questionnaireDependencyEmail:For “${questionName}:questionName:”, enter a valid email address to match “${target.name}:targetName:”.`);
+                } else if (hasAnswerOptions(target.type)) {
+                    const ans = (target.answers ?? [])
+                        .map((a: any) => (typeof a === "string" ? a : a?.answer))
+                        .filter(Boolean);
+                    if (!ans.includes(n.needed)) {
+                        badDeps.push($localize`:@@questionnaireDependencyOption:For “${questionName}:questionName:”, match one of the answer options from “${target.name}:targetName:”.`);
                     }
                 }
             }
 
-            /* recurse */
-            if (Array.isArray(n.questions)) n.questions.forEach(visit);
+            /* Questions in a repetition are only available within that repetition. */
+            if (n.name) targets.set(n.name, n);
+            n.questions?.forEach(child => visit(child, n.repeat ? new Map(targets) : targets));
         };
-        nodes.forEach(visit);
+        const targets = new Map<string, any>();
+        const questions = (group.get("questions") as UntypedFormArray).value;
+        questions.forEach(question => visit(question, targets));
 
         /* Likert mapping check (when type is likert) */
-        if (group.get("type")?.value === "likert") {
+        if (questionnaireType === "likert") {
             const mapping = (group.get("mapping") as UntypedFormArray)?.value ?? [];
             const labels = new Set<string>();
             const values = new Set<string>();
             if (mapping.length < 2) errors["likertMapping"] = "Provide at least two mapping rows.";
             mapping.forEach((m: any) => {
-                if (!m?.label || !m?.value) errors["likertMapping"] = "Mapping rows require both label and value.";
-                const l = String(m?.label).trim();
-                const v = String(m?.value).trim();
-                if (labels.has(l) || values.has(v)) errors["likertMappingUnique"] = "Mapping labels/values must be unique.";
-                labels.add(l);
-                values.add(v);
+                const label = String(m?.label ?? "").trim();
+                const value = String(m?.value ?? "").trim();
+                if (!label || !value) errors["likertMapping"] = "Mapping rows require both label and value.";
+                if (labels.has(label) || values.has(value)) errors["likertMappingUnique"] = "Mapping labels/values must be unique.";
+                labels.add(label);
+                values.add(value);
             });
         }
 
+        if (!hasQuestions) errors["emptyQuestionnaire"] = true;
         if (duplicates.length) errors["duplicateNames"] = duplicates;
         if (badDeps.length) errors["invalidDependencies"] = badDeps;
         if (badAnswers.length) errors["insufficientAnswers"] = badAnswers;
         if (emptySections.length) errors["emptySections"] = emptySections;
         if (badRepeat.length) errors["invalidRepeaters"] = badRepeat;
+        if (badTemplates.length) errors["invalidTemplates"] = badTemplates;
 
         return Object.keys(errors).length ? errors : null;
     };

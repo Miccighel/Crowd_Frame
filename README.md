@@ -183,6 +183,7 @@ The **Required When** column shows which variables you need when running `init.p
 |:---------|:------------|:--------------|:--------------------|
 | `task_name` | Task identifier. | Setup and download | See the naming rules below |
 | `batch_name` | Batch identifier. | Setup | See the naming rules below |
+| `prefer_local_config` | Configuration files to keep from `data/build/task/` during setup. | Optional | `all` for every configuration file, or JSON filenames separated by commas. An empty value selects files by modification time. |
 | `task_title` | Custom title displayed in the task. | Optional | Title text |
 | `language_code` | Interface language for this batch. | Optional | `en-US` (English, default) or `it` (Italian) |
 | `platform` | Recruitment platform. | Optional | `none` (manual recruitment, default), `mturk` or `prolific` |
@@ -275,6 +276,16 @@ You can configure a task by editing its JSON files or by using the Generator. Bo
 1. Copy the JSON files from an example directly into `data/build/task/`. Create the folder if needed. [Examples](examples/)
 2. Edit the files for your task. Set `task_name` and `batch_name` in `data/.env` for this deployment.
 3. Run `python init.py` from the `data` folder. The script uploads the configuration to the private S3 bucket and creates samples for any files missing both locally and in S3. [Quickstart](#quickstart)
+
+To replace the configuration of a deployed batch, put the corrected JSON files in `data/build/task/` and set the exact `task_name` and `batch_name` in `data/.env`. From the Core root, use `all` to replace all eight files or list just the files you want to take from disk.
+
+```bash
+prefer_local_config=all python data/init.py
+# Or choose specific files
+prefer_local_config=hits.json,task.json python data/init.py
+```
+
+All selected files must exist locally and contain valid JSON. The remaining files are selected by modification time using the same batch.
 
 To create `hits.json` with the solver, follow the [terminal instructions](#solver-from-the-terminal).
 
@@ -685,12 +696,12 @@ Start with `workers_acl.csv` for the assignments and `workers_answers.csv` or `w
 |:-----|:---------|
 | `workers_acl.csv` | Worker access, assignment and attempt details. |
 | `workers_answers.csv` | Saved document answers, with columns for the evaluation dimensions. |
-| `workers_documents.csv` | Documents evaluated during the task. |
+| `workers_documents.csv` | One row per document ID and batch, with the HITs and workers for that batch. |
 | `workers_questionnaire.csv` | Questionnaire answers. |
 | `workers_dimensions_selection.csv` | Dimension selections and their timestamps. |
 | `workers_notes.csv` | Worker annotations. |
 | `workers_comments.csv` | Comments left by workers. |
-| `workers_urls.csv` | Search queries and retrieved results. |
+| `workers_urls.csv` | Search queries and retrieved results for each assignment. |
 | `workers_crawling.csv` | Fetch results and local paths for crawled pages. |
 | `workers_logs.csv` | Logger events ordered by worker and client time. |
 | `workers_ip_addresses.csv` | IP address information by worker and batch. |
@@ -703,11 +714,11 @@ When logger events are available, `Logs-Partial.zip` also contains the separate 
 
 #### Attempts and Outcomes
 
-1. Use `worker_id`, `task_name`, `batch_name` and `unit_id` to match assignments to answers.
+1. Use `worker_id`, `task_name`, `batch_name` and `unit_id` to match assignments to answers and search results.
 2. Use `try_current` to group saved answers by attempt. Where present, `try_last` gives the latest attempt recorded in the snapshot.
 3. A worker can save answers to the same document several times in one attempt. Use `action` to see how each row was saved and `time_submit_parsed` to see the order.
 4. To verify the outcome of an attempt, match its number to `checks[].serialization.info.try` in the worker snapshot and read `checks[].serialization.checks.globalOutcome`.
-5. In `workers_urls.csv`, `index_selected` is the recorded selection order starting at `0`. A value of `-1` means the result has no recorded selection. In `workers_dimensions_selection.csv`, use `selection_timestamp_parsed` to inspect the order of dimension selections.
+5. In `workers_urls.csv`, `index_selected` is the recorded selection order starting at `0`. A value of `-1` means no selection was linked to that row. In `workers_dimensions_selection.csv`, use `selection_timestamp_parsed` to inspect the order of dimension selections.
 
 `paid` is the assignment flag from the ACL. Crowd_Frame sets it when the worker finishes the assignment successfully. All exported rows for the assignment share that flag. In `workers_answers.csv`, `global_outcome` gives the saved outcome of the specific attempt. A missing flag or outcome is exported as an empty cell. Use the platform reports to check submission approval.
 

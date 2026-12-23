@@ -75,6 +75,8 @@ export class OutcomeSectionComponent implements OnInit {
     /** Current try index. */
     @Input() tryCurrent = 0;
 
+    @Input() retryPending = false;
+
     /** Optional extra messages to show. */
     @Input() messages: string[] = [];
 

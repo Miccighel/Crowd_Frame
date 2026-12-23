@@ -4,6 +4,8 @@
      [style.marginLeft.px]="indentLevel * 16"
      [formGroup]="questionGroup">
 
+    @let standard = questionnaireType === 'standard';
+
     <!-- Row 1: Name | Type | Remove -->
     <div class="qi-row">
         <mat-form-field appearance="fill" class="qi-field--name">
@@ -16,22 +18,25 @@
             </mat-error>
         </mat-form-field>
 
-        <mat-form-field appearance="fill" class="qi-field--type">
-            <mat-label><span i18n>Type</span></mat-label>
-            <mat-select formControlName="type" (selectionChange)="onQuestionTypeChange()">
-                <mat-option value="text" i18n>Text</mat-option>
-                <mat-option value="number" i18n>Number</mat-option>
-                <mat-option value="email" i18n>Email</mat-option>
-                <mat-option value="mcq" i18n>MCQ (single)</mat-option>
-                <mat-option value="list" i18n>List (multi)</mat-option>
-                <mat-option value="section" i18n>Section</mat-option>
-            </mat-select>
-            <mat-error>
-                @if (questionGroup.get('type')?.errors?.['required'] && questionGroup.get('type')?.touched) {
-                    <span i18n>Type is required.</span>
-                }
-            </mat-error>
-        </mat-form-field>
+        @if (standard) {
+            <mat-form-field appearance="fill" class="qi-field--type">
+                <mat-label><span i18n>Type</span></mat-label>
+                <mat-select formControlName="type" (selectionChange)="onQuestionTypeChange()">
+                    <mat-option value="text" i18n>Text</mat-option>
+                    <mat-option value="number" i18n>Number</mat-option>
+                    <mat-option value="email" i18n>Email</mat-option>
+                    <mat-option value="mcq" i18n>MCQ (single)</mat-option>
+                    <mat-option value="list" i18n>List (multi)</mat-option>
+                    <mat-option value="dropdown" i18n>Dropdown</mat-option>
+                    <mat-option value="section" i18n>Section</mat-option>
+                </mat-select>
+                <mat-error>
+                    @if (questionGroup.get('type')?.errors?.['required'] && questionGroup.get('type')?.touched) {
+                        <span i18n>Type is required.</span>
+                    }
+                </mat-error>
+            </mat-form-field>
+        }
 
         <div class="qi-actions">
             <button mat-flat-button color="primary" (click)="removeThisQuestion()">
@@ -40,7 +45,7 @@
         </div>
     </div>
 
-    <!-- Row 2: Text | Required -->
+    <!-- Row 2: Text | Required or question number -->
     <div class="qi-row">
         <mat-form-field appearance="fill" class="qi-field--text">
             <mat-label><span i18n>Text</span></mat-label>
@@ -52,30 +57,41 @@
             </mat-error>
         </mat-form-field>
 
-        <div class="qi-toggle">
-            <mat-slide-toggle color="primary" formControlName="required">
-                <span i18n>Required</span>
-            </mat-slide-toggle>
-        </div>
+        @if (standard) {
+            <div class="qi-toggle">
+                <mat-slide-toggle color="primary" formControlName="required">
+                    <span i18n>Required</span>
+                </mat-slide-toggle>
+            </div>
+        } @else if (questionnaireType === 'likert') {
+            @let showIndex = questionGroup.get('show_index');
+            <div class="qi-toggle">
+                <mat-slide-toggle color="primary" [checked]="showIndex?.value ?? true"
+                                  (change)="showIndex?.setValue($event.checked)">
+                    <span i18n>Show question number</span>
+                </mat-slide-toggle>
+            </div>
+        }
     </div>
 
-    <!-- Row 3: Optional flags -->
-    <div class="qi-row qi-row--center indent">
-        <div class="qi-toggle">
-            <mat-slide-toggle color="primary" formControlName="show_detail">
-                <span i18n>Show Detail</span>
-            </mat-slide-toggle>
-        </div>
+    @if (standard) {
+        <div class="qi-row qi-row--center indent">
+            <div class="qi-toggle">
+                <mat-slide-toggle color="primary" formControlName="show_detail">
+                    <span i18n>Show Detail</span>
+                </mat-slide-toggle>
+            </div>
 
-        <div class="qi-toggle">
-            <mat-slide-toggle color="primary" formControlName="free_text">
-                <span i18n>Allow Free Text</span>
-            </mat-slide-toggle>
+            <div class="qi-toggle">
+                <mat-slide-toggle color="primary" formControlName="free_text">
+                    <span i18n>Allow Free Text</span>
+                </mat-slide-toggle>
+            </div>
         </div>
-    </div>
+    }
 
-    <!-- Answers (mcq/list only) -->
-    @if (questionType() === 'mcq' || questionType() === 'list') {
+    <!-- Answer options -->
+    @if (usesOwnAnswers()) {
         @let aa = answersArray();
         <div class="qi-answers" formArrayName="answers">
             <button mat-flat-button color="primary" class="indent" (click)="addAnswerRow()">
@@ -109,78 +125,84 @@
         </div>
     }
 
-    <!-- Branching / Repeat -->
-    <div class="qi-row indent">
-        <div class="qi-toggle">
-            <mat-slide-toggle color="primary" formControlName="repeat">
-                <span i18n>Repeat this question</span>
-            </mat-slide-toggle>
-        </div>
+    <!-- Keep existing conditions editable when importing an older questionnaire. -->
+    @if (standard || questionGroup.get('repeat')?.value || questionGroup.get('dependant')?.value) {
+        <!-- Branching / Repeat -->
+        <div class="qi-row indent">
+            <div class="qi-toggle">
+                <mat-slide-toggle color="primary" formControlName="repeat" (change)="onQuestionTypeChange()">
+                    <span i18n>Repeat this question</span>
+                </mat-slide-toggle>
+            </div>
 
-        @if (questionGroup.get('repeat')?.value) {
-            <mat-form-field appearance="fill" class="qi-field--times">
-                <mat-label><span i18n>Number of repetitions</span></mat-label>
-                <input matInput type="number" formControlName="times"/>
-                <mat-error>
-                    @if (questionGroup.get('times')?.errors?.['required'] && questionGroup.get('times')?.touched) {
-                        <span i18n>Enter the number of repetitions.</span>
+            @if (questionGroup.get('repeat')?.value) {
+                <mat-form-field appearance="fill" class="qi-field--times">
+                    <mat-label><span i18n>Number of repetitions</span></mat-label>
+                    <input matInput type="number" formControlName="times"/>
+                    <mat-error>
+                        @if (questionGroup.get('times')?.errors?.['required'] && questionGroup.get('times')?.touched) {
+                            <span i18n>Enter the number of repetitions.</span>
+                        }
+                        @if (questionGroup.get('times')?.errors?.['min'] && questionGroup.get('times')?.touched) {
+                            <span i18n>Enter at least one repetition.</span>
+                        }
+                    </mat-error>
+                </mat-form-field>
+            }
+
+            <!-- Target pick-list (upstream questions only) -->
+            <mat-form-field appearance="fill" class="qi-field--target">
+                <mat-label><span i18n>Question to check</span></mat-label>
+                <mat-select formControlName="target" (focus)="recomputeTargetOptions()">
+                    @for (opt of targetOptions; track trackTarget($index, opt)) {
+                        <mat-option [value]="opt.name">
+                            {{ opt.label }}
+                        </mat-option>
                     }
-                    @if (questionGroup.get('times')?.errors?.['min'] && questionGroup.get('times')?.touched) {
-                        <span i18n>Enter at least one repetition.</span>
+                </mat-select>
+                <mat-error>
+                    @if (questionGroup.get('target')?.errors?.['required'] && questionGroup.get('target')?.touched) {
+                        <span i18n>Select the question to check.</span>
                     }
                 </mat-error>
             </mat-form-field>
-        }
 
-        <!-- Target pick-list (upstream questions only) -->
-        <mat-form-field appearance="fill" class="qi-field--target">
-            <mat-label><span i18n>Question to check</span></mat-label>
-            <mat-select formControlName="target">
-                @for (opt of targetOptions; track trackTarget($index, opt)) {
-                    <mat-option [value]="opt.name">
-                        {{ opt.label }}
-                    </mat-option>
-                }
-            </mat-select>
-            <mat-error>
-                @if (questionGroup.get('target')?.errors?.['required'] && questionGroup.get('target')?.touched) {
-                    <span i18n>Select the question to check.</span>
-                }
-            </mat-error>
-        </mat-form-field>
+            <div class="qi-toggle">
+                <mat-slide-toggle color="primary" formControlName="dependant" (change)="onQuestionTypeChange()">
+                    <span i18n>Show only for a specific answer</span>
+                </mat-slide-toggle>
+            </div>
 
-        <div class="qi-toggle">
-            <mat-slide-toggle color="primary" formControlName="dependant">
-                <span i18n>Show only for a specific answer</span>
-            </mat-slide-toggle>
+            @if (questionGroup.get('dependant')?.value) {
+                <mat-form-field appearance="fill" class="qi-field--needed">
+                    <mat-label><span i18n>Answer value to match</span></mat-label>
+                    <input matInput type="text" formControlName="needed"/>
+                    <mat-error>
+                        @if (questionGroup.get('needed')?.errors?.['required'] && questionGroup.get('needed')?.touched) {
+                            <span i18n>Enter the answer value to match.</span>
+                        }
+                    </mat-error>
+                </mat-form-field>
+            }
         </div>
+    }
 
-        @if (questionGroup.get('dependant')?.value) {
-            <mat-form-field appearance="fill" class="qi-field--needed">
-                <mat-label><span i18n>Answer value to match</span></mat-label>
-                <input matInput type="text" formControlName="needed"/>
-                <mat-error>
-                    @if (questionGroup.get('needed')?.errors?.['required'] && questionGroup.get('needed')?.touched) {
-                        <span i18n>Enter the answer value to match.</span>
-                    }
-                </mat-error>
-            </mat-form-field>
-        }
-    </div>
-
-    <!-- Children (section only) -->
-    @if (questionType() === 'section') {
-        @let kids = childQuestionsArray();
+    <!-- Nested questions and repeated blocks -->
+    @let kids = childQuestionsArray();
+    @let repeat = questionGroup.get('repeat')?.value;
+    @if (questionType() === 'section' || usesOwnAnswers() || repeat || kids.length) {
         <div class="qi-children" formArrayName="questions">
             <mat-divider [inset]="true"></mat-divider>
 
-            <button mat-flat-button color="primary" class="mt-16px mb-16px indent" (click)="addChildQuestion()">
+            <button mat-flat-button color="primary" class="mt-16px mb-16px indent"
+                    [disabled]="repeat && kids.length > 0" (click)="addChildQuestion()">
                 <span i18n>Add Sub-Question</span>
             </button>
 
             @for (childGroup of kids.controls; track trackCtrl($index, childGroup); let childIndex = $index) {
                 <app-question-item
                     [questionGroup]="$any(childGroup)"
+                    [questionnaireType]="questionnaireType"
                     [parentQuestionsArray]="kids"
                     [parentIndex]="childIndex"
                     [rootQuestionsArray]="rootQuestionsArray"

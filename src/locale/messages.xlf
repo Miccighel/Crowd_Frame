@@ -948,6 +948,13 @@
           <context context-type="linenumber">26,27</context>
         </context-group>
       </trans-unit>
+      <trans-unit id="6575185929467550326" datatype="html">
+        <source>Dropdown</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/question-item.component.html</context>
+          <context context-type="linenumber">28,30</context>
+        </context-group>
+      </trans-unit>
       <trans-unit id="2593007815199532062" datatype="html">
         <source>Section</source>
         <context-group purpose="location">
@@ -989,6 +996,13 @@
         <context-group purpose="location">
           <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
           <context context-type="linenumber">361,363</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="791156871081399124" datatype="html">
+        <source>Show question number</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/question-item.component.html</context>
+          <context context-type="linenumber">69,72</context>
         </context-group>
       </trans-unit>
       <trans-unit id="8012125356475148869" datatype="html">
@@ -1143,8 +1157,8 @@
           <context context-type="linenumber">32,33</context>
         </context-group>
       </trans-unit>
-      <trans-unit id="45160454623665711" datatype="html">
-        <source>MCQ/List need ≥2 answers: <x id="INTERPOLATION" equiv-text="{{ e[&apos;insufficientAnswers&apos;].join(&apos;, &apos;) }}"/></source>
+      <trans-unit id="758078641010386404" datatype="html">
+        <source>Add at least two options to <x id="INTERPOLATION" equiv-text="{{ e[&apos;insufficientAnswers&apos;].join(&apos;, &apos;) }}"/></source>
         <context-group purpose="location">
           <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/questionnaire-step.component.html</context>
           <context context-type="linenumber">35,36</context>
@@ -1164,11 +1178,67 @@
           <context context-type="linenumber">41,42</context>
         </context-group>
       </trans-unit>
-      <trans-unit id="2596990435456387878" datatype="html">
-        <source>Dependencies: <x id="INTERPOLATION" equiv-text="{{ e[&apos;invalidDependencies&apos;].length }}"/> issue(s)</source>
+      <trans-unit id="emptyQuestionnaire" datatype="html">
+        <source>Add at least one question.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/questionnaire-step.component.html</context>
+          <context context-type="linenumber">32</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="questionnaireRepeatTemplate" datatype="html">
+        <source>Add one subquestion to <x id="INTERPOLATION" equiv-text="{{ e[&apos;invalidTemplates&apos;].join(&apos;, &apos;) }}"/> and select its parent under “Question to check”.</source>
         <context-group purpose="location">
           <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/questionnaire-step.component.html</context>
           <context context-type="linenumber">44,45</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="questionnaireDependencyUnnamed" datatype="html">
+        <source>Unnamed question</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/questionnaire-step.component.ts</context>
+          <context context-type="linenumber">561</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="questionnaireDependencyTarget" datatype="html">
+        <source>For “<x id="questionName" equiv-text="questionName"/>”, select an earlier question under “Question to check”.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/questionnaire-step.component.ts</context>
+          <context context-type="linenumber">564</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="questionnaireDependencySection" datatype="html">
+        <source>For “<x id="questionName" equiv-text="questionName"/>”, choose a question with an answer. “<x id="targetName" equiv-text="target.name"/>” is a section.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/questionnaire-step.component.ts</context>
+          <context context-type="linenumber">566</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="questionnaireDependencyWholeNumber" datatype="html">
+        <source>For “<x id="questionName" equiv-text="questionName"/>”, match a whole number from 0 to <x id="max" equiv-text="max"/> for “<x id="targetName" equiv-text="target.name"/>”.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/questionnaire-step.component.ts</context>
+          <context context-type="linenumber">573</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="questionnaireDependencyNumber" datatype="html">
+        <source>For “<x id="questionName" equiv-text="questionName"/>”, match a number from 0 to <x id="max" equiv-text="max"/> for “<x id="targetName" equiv-text="target.name"/>”.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/questionnaire-step.component.ts</context>
+          <context context-type="linenumber">574</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="questionnaireDependencyEmail" datatype="html">
+        <source>For “<x id="questionName" equiv-text="questionName"/>”, enter a valid email address to match “<x id="targetName" equiv-text="target.name"/>”.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/questionnaire-step.component.ts</context>
+          <context context-type="linenumber">578</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="questionnaireDependencyOption" datatype="html">
+        <source>For “<x id="questionName" equiv-text="questionName"/>”, match one of the answer options from “<x id="targetName" equiv-text="target.name"/>”.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/questionnaire-step.component.ts</context>
+          <context context-type="linenumber">584</context>
         </context-group>
       </trans-unit>
       <trans-unit id="4424828196719676734" datatype="html">
@@ -1185,11 +1255,39 @@
           <context context-type="linenumber">90,92</context>
         </context-group>
       </trans-unit>
+      <trans-unit id="5028006836458973222" datatype="html">
+        <source>Internal name</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/questionnaire-step.component.html</context>
+          <context context-type="linenumber">102,103</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="5701618810648052610" datatype="html">
+        <source>Title</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/questionnaire-step.component.html</context>
+          <context context-type="linenumber">108,109</context>
+        </context-group>
+      </trans-unit>
       <trans-unit id="82229491241990287" datatype="html">
         <source>Allow going back</source>
         <context-group purpose="location">
           <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/questionnaire-step.component.html</context>
           <context context-type="linenumber">107,109</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="1777532350299017403" datatype="html">
+        <source>Each question requires a numeric answer.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/questionnaire-step.component.html</context>
+          <context context-type="linenumber">141,142</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="1142078517605565509" datatype="html">
+        <source>All questions use the same scale. Participants must choose one option per question.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/questionnaire-step.component.html</context>
+          <context context-type="linenumber">143,145</context>
         </context-group>
       </trans-unit>
       <trans-unit id="5081962522961732453" datatype="html">
@@ -1211,6 +1309,20 @@
         <context-group purpose="location">
           <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/questionnaire-step.component.html</context>
           <context context-type="linenumber">170,171</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="2176659033176029418" datatype="html">
+        <source>Key</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/questionnaire-step.component.html</context>
+          <context context-type="linenumber">193,194</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="5490977338412963512" datatype="html">
+        <source>Extra spacing</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/questionnaire-step/questionnaire-step.component.html</context>
+          <context context-type="linenumber">197,198</context>
         </context-group>
       </trans-unit>
       <trans-unit id="4434270945481296197" datatype="html">
@@ -2513,6 +2625,13 @@
           <context context-type="linenumber">21,25</context>
         </context-group>
       </trans-unit>
+      <trans-unit id="searchRequestFailed" datatype="html">
+        <source>Could not load search results. Try again.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/document/dimension/search-engine/search-engine-body/search-engine-body.component.html</context>
+          <context context-type="linenumber">26</context>
+        </context-group>
+      </trans-unit>
       <trans-unit id="3127557592726752513" datatype="html">
         <source><x id="INTERPOLATION" equiv-text="{{ estimatedMatches | number }}"/> estimated matches found</source>
         <context-group purpose="location">
@@ -3029,6 +3148,13 @@
           <context context-type="linenumber">82,83</context>
         </context-group>
       </trans-unit>
+      <trans-unit id="questionnaireWholeNumber" datatype="html">
+        <source>Enter a whole number.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/questionnaire/questionnaire.component.html</context>
+          <context context-type="linenumber">86</context>
+        </context-group>
+      </trans-unit>
       <trans-unit id="3929281485914893910" datatype="html">
         <source>and</source>
         <context-group purpose="location">
@@ -3074,6 +3200,9 @@
           <context context-type="sourcefile">src/app/components/skeleton/questionnaire/questionnaire.component.html</context>
           <context context-type="linenumber">165,166</context>
         </context-group>
+      </trans-unit>
+      <trans-unit id="workerSavingProgress" datatype="html">
+        <source>Saving progress</source>
       </trans-unit>
       <trans-unit id="workerPersonalLinkButton" datatype="html">
         <source>Copy personal link</source>

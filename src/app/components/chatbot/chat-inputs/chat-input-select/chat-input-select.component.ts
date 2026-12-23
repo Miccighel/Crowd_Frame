@@ -18,21 +18,17 @@ import {
 export class ChatInputSelectComponent implements OnInit {
     @Input() public options: { label: string; value: any }[];
     @Input() public readOnly!: boolean;
+    @Input() public initialValue?: string;
     @Output() public send = new EventEmitter();
     public selected: { label: string; value: any } | undefined;
-    public inputComponent;
 
     onSubmit() {
-        const message = this.selected;
-        this.send.emit({ message });
+        if (this.readOnly || !this.selected) return;
+        this.send.emit({ message: this.selected });
     }
+
     ngOnInit() {
-        this.inputComponent = document.getElementById("select-component");
-        this.inputComponent.addEventListener("keydown", (event: KeyboardEvent) => {
-            if (event.key === "Enter") {
-                this.onSubmit()
-            }
-        });
+        this.selected = this.options?.find(option => option.value === this.initialValue);
     }
 
 }

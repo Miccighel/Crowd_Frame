@@ -39,6 +39,7 @@ export class GoogleService {
      * See docs: num ≤ 10.
      */
     SEARCH_AMOUNT = 10;
+    readonly RESULTS_LIMIT = 100;
 
     constructor(client: HttpClient) {
         this.client = client;
@@ -50,7 +51,7 @@ export class GoogleService {
      * @param apiKey Google API key
      * @param cx Programmable Search Engine ID
      * @param query already URL-encoded query string (we do *not* encode again)
-     * @param resultsToSkip how many results we have already loaded (Crowd_Frame semantics)
+     * @param resultsToSkip zero-based position in the provider results
      * @param count desired page size (capped at Google's max)
      */
     public performWebSearch(
@@ -64,15 +65,9 @@ export class GoogleService {
         this.cx = cx;
         this.query = query;
 
-        const effectiveCount = Math.min(count, this.SEARCH_AMOUNT);
-
-        /*
-         * Google uses 1-based index for `start`.
-         * Crowd_Frame passes "resultsToSkip" as number of already loaded items.
-         * So startIndex = resultsToSkip + 1, but also respect Google's max (start <= 91 for num=10).
-         */
-        const maxStart = 91; // to stay within 100 results limit for num=10
-        const startIndex = Math.min(resultsToSkip + 1, maxStart);
+        /* Google uses one-based positions and limits the sum of start and num. */
+        const startIndex = Math.min(resultsToSkip + 1, this.RESULTS_LIMIT - 1);
+        const effectiveCount = Math.min(count, this.SEARCH_AMOUNT, this.RESULTS_LIMIT - startIndex);
 
         const headers = new HttpHeaders({
             Accept: "application/json"

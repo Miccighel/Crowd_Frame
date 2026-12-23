@@ -38,6 +38,7 @@ export class BraveService {
      * Use 20 here and page internally.
      */
     SEARCH_AMOUNT = 20;
+    readonly MAX_PAGE_OFFSET = 9;
 
     constructor(client: HttpClient) {
         this.client = client;
@@ -56,7 +57,7 @@ export class BraveService {
 
         const pageOffset = Math.min(
             Math.floor(resultsToSkip / effectiveCount),
-            9 /* Brave's max offset */
+            this.MAX_PAGE_OFFSET
         );
 
         /* Required + recommended headers (NO Accept-Encoding) */

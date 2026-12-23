@@ -1,9 +1,10 @@
 import type {BaseResponse} from "../search-engine/base-response";
+import type {SearchResultsEvent} from "../search-engine/search-engine-events";
 import type {Note} from "./annotators/notes";
 
 type CountdownValue<T> = T | (T | null)[] | null;
 
-interface SavedSeries<Entry = unknown> {
+export interface SavedSeries<Entry = unknown> {
     data: Entry[];
     amount: number;
     groups?: number;
@@ -13,26 +14,46 @@ interface SavedSearchEntry {
     document: number;
     dimension: number;
     timestamp?: number;
+    index?: number;
 }
 
 export interface SavedSearchQuery extends SavedSearchEntry {
     index: number;
     text: string;
+    textEncoded?: string;
 }
 
-interface SavedRetrievedResponses extends SavedSearchEntry {
+export type SavedSearchResponse = Pick<BaseResponse, 'url' | 'name' | 'snippet' | 'visited'> &
+    Partial<Pick<BaseResponse, 'parameters'>>;
+
+export interface SavedRetrievedResponses extends SavedSearchEntry {
     query: number;
     estimated_matches?: string | number;
+    results_retrieved?: string | number;
+    results_to_skip?: string | number;
+    next_provider_page?: SearchResultsEvent["nextProviderPage"];
+    request_failed?: boolean;
     results_amount?: string | number;
     page_size?: string | number;
     page_index?: string | number;
-    response?: (Pick<BaseResponse, 'url' | 'name' | 'snippet' | 'visited'> &
-        Partial<Pick<BaseResponse, 'parameters'>>)[];
+    response?: SavedSearchResponse[];
 }
 
-interface SavedSelectedResponse extends SavedSearchEntry {
+export interface SavedSelectedResponse extends SavedSearchEntry {
     query: number;
     response: Pick<BaseResponse, 'url'>;
+}
+
+export interface SavedDimensionSelection {
+    document: number;
+    dimension: number;
+    index: number;
+    timestamp: number;
+    try?: number;
+    value?: string | Record<string, boolean> | null;
+    justification?: string;
+    url?: string | null;
+    post_assessment?: number;
 }
 
 interface DataRecordPayload {
@@ -40,11 +61,12 @@ interface DataRecordPayload {
     queries?: SavedSeries<SavedSearchQuery>;
     responses_retrieved?: SavedSeries<SavedRetrievedResponses>;
     responses_selected?: SavedSeries<SavedSelectedResponse>;
-    dimensions_selected?: SavedSeries;
+    dimensions_selected?: SavedSeries<SavedDimensionSelection>;
     timestamps_start?: (number | null)[];
     timestamps_end?: (number | null)[];
     timestamps_elapsed?: number;
     answers?: Record<string, unknown>;
+    additional_answers?: Record<string, unknown>;
     accesses?: number;
     notes?: Note[];
     countdown?: CountdownValue<number>;
@@ -146,7 +168,7 @@ export class DataRecord {
         return this.data.responses_selected;
     }
 
-    public loadDimensionsSelected(): SavedSeries | undefined {
+    public loadDimensionsSelected(): SavedSeries<SavedDimensionSelection> | undefined {
         return this.data.dimensions_selected;
     }
 
@@ -162,8 +184,9 @@ export class DataRecord {
         return this.data.timestamps_elapsed;
     }
 
-    public loadAnswers(): Record<string, unknown> {
-        return this.data.answers ?? {};
+    public loadAnswers(includeAdditional = false): Record<string, unknown> {
+        const answers = this.data.answers ?? {};
+        return includeAdditional ? {...answers, ...this.data.additional_answers} : answers;
     }
 
     public loadAccesses(): number | undefined {

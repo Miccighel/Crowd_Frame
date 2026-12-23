@@ -30,7 +30,7 @@
 
                 <!-- Recursive renderer (modern control flow inside) -->
                 <ng-template #renderQuestion let-q>
-                    @if (!q.dropped && handleQuestionDependency(q)) {
+                    @if (!q.dropped && (!q.dependant || questionnaire.questionDependencies[q.nameFull || q.name])) {
                         @let baseKey = (q.nameFull || q.name);
                         @let answerKey = baseKey + '_answer';
                         @let freeTextKey = baseKey + '_free_text';
@@ -69,7 +69,6 @@
                                                 } @else {
                                                     <input matInput type="number" placeholder="Choose a number"
                                                            min="0" [max]="q.times"
-                                                           (input)="handleQuestionRepetition(q)"
                                                            [formControlName]="answerKey">
                                                 }
 
@@ -83,6 +82,8 @@
                                                         <span i18n>and</span>
                                                         {{ answerCtrl?.getError('max')?.max ?? q.times ?? 100 }}.
                                                     </mat-error>
+                                                } @else if (answerCtrl?.touched && answerCtrl?.hasError('pattern')) {
+                                                    <mat-error><span i18n="@@questionnaireWholeNumber">Enter a whole number.</span></mat-error>
                                                 }
                                             </mat-form-field>
                                         </div>
@@ -240,6 +241,10 @@
                                            [formControlName]="answerKey">
                                     @if (ctrl?.touched && ctrl?.hasError('required')) {
                                         <mat-error><span i18n>This field is required.</span></mat-error>
+                                    } @else if (ctrl?.touched && (ctrl?.hasError('min') || ctrl?.hasError('max'))) {
+                                        <mat-error>
+                                            <span i18n>Enter a value between</span> 0 <span i18n>and</span> 100.
+                                        </mat-error>
                                     }
                                 </mat-form-field>
                             </div>
@@ -282,7 +287,7 @@
                     </mat-card-content>
                 }
 
-                <!-- Navigation (unchanged) -->
+                <!-- Navigation -->
                 <mat-card-actions>
                     <p class="form-note">
                         @if (canGoBack()) {
@@ -293,20 +298,14 @@
                                 <span i18n>Back</span>
                             </button>
                         }
-                        @if (((questionnaire.index < task.questionnaireAmountStart - 1) && task.documentsAmount == 0) ||
-                        ((questionnaire.index <= task.questionnaireAmountStart - 1) && task.documentsAmount > 0) ||
-                        (questionnaire.index >= task.questionnaireAmountStart - 1 &&
-                            questionnaire.index < task.questionnaireAmount - 1 &&
-                            task.questionnaireAmountEnd > 0)) {
+                        @if (!isLastStep) {
                             <button id="questionnaire-{{ questionnaire.index }}-button-next"
                                     mat-flat-button color="primary"
                                     [disabled]="navigationPending || sectionService.taskCompleted || !canGoForward()"
                                     (click)="handleQuestionnaireCompletion('Next')">
                                 <span i18n>Next</span>
                             </button>
-                        }
-                        @if (((questionnaire.index >= task.questionnaireAmountStart - 1) && task.documentsAmount == 0) ||
-                        (questionnaire.index >= task.questionnaireAmount - 1 && task.questionnaireAmountEnd > 0)) {
+                        } @else {
                             <button id="questionnaire-{{ questionnaire.index }}-button-finish"
                                     mat-stroked-button color="accent"
                                     [disabled]="navigationPending || sectionService.taskCompleted || !canGoForward()"

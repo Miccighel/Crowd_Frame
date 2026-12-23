@@ -38,7 +38,7 @@ export class ChatUrlInputComponent implements OnInit, OnChanges, OnDestroy {
         });
     }
     ngOnChanges(changes: SimpleChanges) {
-        this.urlValue = changes['urlToRead'].currentValue;
+        if (changes["urlToRead"]) this.urlValue = this.urlToRead;
         this.urlValueInput.nativeElement.disabled = this.readOnly;
     }
 

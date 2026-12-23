@@ -28,6 +28,7 @@ export class DocumentVideoComponent implements OnInit {
     docIndex: number;
     attrName: string;
     isPortrait: boolean;
+    duration: number;
     src: string;
   }>();
 
@@ -60,6 +61,7 @@ export class DocumentVideoComponent implements OnInit {
       docIndex: this.docIndex,
       attrName: this.attrName,
       isPortrait,
+      duration: video.duration,
       src: this.src
     });
   }

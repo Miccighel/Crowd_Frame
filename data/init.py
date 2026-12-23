@@ -91,6 +91,17 @@ filename_search_engine_config = "search_engine.json"
 filename_task_settings_config = "task.json"
 filename_workers_settings_config = "workers.json"
 
+task_config_filenames = [
+    filename_hits_config,
+    filename_questionnaires_config,
+    filename_instructions_evaluation_config,
+    filename_instructions_general_config,
+    filename_dimensions_config,
+    filename_search_engine_config,
+    filename_task_settings_config,
+    filename_workers_settings_config
+]
+
 
 def stop_sequence():
     console.print('\n\n')
@@ -118,6 +129,7 @@ platform = os.getenv('platform')
 profile_name = os.getenv('profile_name')
 task_name = os.getenv('task_name')
 batch_name = os.getenv('batch_name')
+prefer_local_config = os.getenv('prefer_local_config', '').strip()
 task_title = os.getenv('task_title')
 batch_prefix = os.getenv('batch_prefix')
 admin_user = os.getenv('admin_user')
@@ -148,6 +160,25 @@ api_gateway_name = 'Crowd_Frame-API'
 
 if profile_name is None:
     profile_name = 'default'
+
+if prefer_local_config == 'all':
+    preferred_local_files = set(task_config_filenames)
+else:
+    preferred_local_files = {name.strip() for name in prefer_local_config.split(',')} if prefer_local_config else set()
+unknown_config_files = preferred_local_files.difference(task_config_filenames)
+if unknown_config_files:
+    raise ValueError(f'Unknown filenames in prefer_local_config: {", ".join(repr(name) for name in sorted(unknown_config_files))}.')
+if preferred_local_files and not (task_name and batch_name):
+    raise ValueError('Set task_name and batch_name when using prefer_local_config.')
+for filename in sorted(preferred_local_files):
+    local_path = Path(folder_build_task_path) / filename
+    if not local_path.is_file():
+        raise FileNotFoundError(f'prefer_local_config requires the local file {local_path}.')
+    try:
+        with local_path.open(encoding='utf-8') as config_file:
+            json.load(config_file)
+    except ValueError as error:
+        raise ValueError(f'prefer_local_config requires valid JSON in {local_path}: {error}') from error
 
 iam_client = boto3.Session(profile_name=profile_name).client('iam', region_name=aws_region)
 
@@ -980,25 +1011,6 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
 
     s3 = boto_session.client('s3', region_name=aws_region)
 
-    task_batch_names = []
-    task_config_filenames = [
-        filename_hits_config,
-        filename_questionnaires_config,
-        filename_instructions_evaluation_config,
-        filename_instructions_general_config,
-        filename_dimensions_config,
-        filename_search_engine_config,
-        filename_task_settings_config,
-        filename_workers_settings_config
-    ]
-
-    task_config_items_checked = []
-    task_config_items_updated = 0
-    task_config_items_updated_local = 0
-    task_config_items_updated_names = []
-    task_config_items_updated_names_local = []
-
-
     def sync_task_configs_simple(
         s3,
         *,
@@ -1007,6 +1019,7 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
         batch_name: str,
         task_config_filenames,
         folder_build_task_path: str,
+        preferred_local_files,
         console
     ):
         """
@@ -1014,6 +1027,7 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
           - prefers the exact batch or falls back to a single partial match
           - stops when several partial matches make the configuration source ambiguous
           - compares LastModified vs local mtime; downloads if remote is newer or local missing
+          - with prefer_local_config, uses the exact batch and keeps the selected local files
         """
 
         expected = list(task_config_filenames)
@@ -1029,7 +1043,7 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
         for page in paginator.paginate(Bucket=aws_private_bucket, Prefix=prefix_root, Delimiter="/"):
             for cp in page.get("CommonPrefixes", []):
                 name = cp["Prefix"].split("/")[1]  # "TaskName/BatchX/" -> "BatchX"
-                if batch_name in name:
+                if name == batch_name or (not preferred_local_files and batch_name in name):
                     matching_batches.add(name)
 
         if batch_name in matching_batches:
@@ -1066,6 +1080,12 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
         # Decide for each expected file
         for filename in expected:
             local_path = local_dir / filename
+            if filename in preferred_local_files:
+                console.print(f"Configuration item [blue]{filename}[/blue]: using [green]LOCAL[/green] (prefer_local_config)")
+                task_config_items_updated_local += 1
+                task_config_items_updated_names_local.append(filename)
+                continue
+
             remote_obj = newest_remote_by_name.get(filename)
 
             if remote_obj is None:
@@ -1135,6 +1155,7 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
         batch_name=batch_name,
         task_config_filenames=task_config_filenames,
         folder_build_task_path=folder_build_task_path,
+        preferred_local_files=preferred_local_files,
         console=console,
     )
 
@@ -3488,7 +3509,11 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
         console.print(panel)
 
         with open(path, "rb") as fh:
-            cache_options = {"CacheControl": "no-cache"} if content_type == "text/html" else {}
+            cache_options = {}
+            if bucket == aws_private_bucket and key.startswith(s3_private_task_path) and content_type == "application/json":
+                cache_options["CacheControl"] = "private, no-cache"
+            elif content_type == "text/html" or key in (f"{s3_deploy_path}scripts.js", f"{s3_deploy_path}styles.css"):
+                cache_options["CacheControl"] = "no-cache"
             if acl:
                 response = s3_client.put_object(
                     Body=fh, Bucket=bucket, Key=key, ContentType=content_type, ACL=acl, **cache_options

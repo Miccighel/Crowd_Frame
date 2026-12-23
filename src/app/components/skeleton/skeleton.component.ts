@@ -41,7 +41,7 @@ import {NgxUiLoaderService} from "ngx-ui-loader";
 
 /* Models */
 import {Task} from "../../models/skeleton/task";
-import type {SavedDataRecord} from "../../models/skeleton/data-record";
+import type {DataRecord, SavedDataRecord} from "../../models/skeleton/data-record";
 import {Worker, type WorkerUrlParameters} from "../../models/worker/worker";
 import {WorkerSettings, type WorkerSettingsConfig} from "../../models/worker/worker-settings";
 import {GoldChecker} from "../../../../data/build/skeleton/goldChecker";
@@ -183,8 +183,7 @@ export class SkeletonComponent implements OnInit, OnDestroy {
     questionnairesForm: UntypedFormGroup[];
     @ViewChildren(QuestionnaireComponent) questionnaireComponent: QueryList<QuestionnaireComponent>;
 
-    /* Array of search form references, one for each document within a Hit */
-    searchEngineForms: Array<Array<UntypedFormGroup>>;
+    /* Search results, one array for each document within a Hit */
     resultsRetrievedForms: Array<Array<Object>>;
     @ViewChild("urlField") urlField: MatFormField;
 
@@ -292,7 +291,9 @@ export class SkeletonComponent implements OnInit, OnDestroy {
 
         this.fetchExternalData()
             .pipe(takeUntil(this.unsubscribe$))
-            .subscribe({complete: () => this.finalizeWorkerInitialization(urlParams)});
+            .subscribe({
+                complete: () => void this.finalizeWorkerInitialization(urlParams).catch(error => this.showParticipationError(error))
+            });
     }
 
     /* ------------------------------------------------------
@@ -363,12 +364,22 @@ export class SkeletonComponent implements OnInit, OnDestroy {
         }
         /* Flag to indicate if a HIT is assigned to the current worker. */
         let hitAssigned = false;
+        let returningStatus: string | null = null;
         const env = this.configService.environment;
 
         /* Retrieve existing ACL records by IP (if any).
            FIX: normalize IP to avoid object-vs-string mismatches that caused everyone to be treated as "new". */
         const aclByIp = await this.dynamoDBService.getACLRecordIpAddress(env, this.getNormalizedWorkerIp());
-        const aclItems: any[] = aclByIp?.Items ?? [];
+        const aclItems = aclByIp?.Items ?? [];
+        const usesStepper = this.task.settings.modality !== 'conversational';
+        while (aclItems.length > 0) {
+            const current = await this.dynamoDBService.getCurrentACLRecord(env, aclItems[0]);
+            if (current) {
+                aclItems[0] = current;
+                break;
+            }
+            aclItems.shift();
+        }
 
         /* Track whether we generated a worker id locally. */
         let workerIdGenerated = String(false);
@@ -427,9 +438,8 @@ export class SkeletonComponent implements OnInit, OnDestroy {
 
             const aclEntry = aclItems[0];
 
-            /* Keep try counters in sync with stored ACL state. */
-            this.task.settings.allowed_tries = aclEntry["try_left"];
-            this.task.tryCurrent = aclEntry["try_current"];
+            const attempt = Number(aclEntry['try_current']);
+            if (Number.isInteger(attempt) && attempt > 0) this.task.tryCurrent = attempt;
 
             /* Refresh nearest expiration across active unpaid entries. */
             const nearestExpiration = await this.retrieveMostRecentExpirationDate();
@@ -450,40 +460,28 @@ export class SkeletonComponent implements OnInit, OnDestroy {
                 const nowMs = Date.now();
                 const hoursElapsed = Math.abs(nowMs - (Number.isFinite(timeArrivalMs) ? timeArrivalMs : nowMs)) / 36e5;
 
-                const expiredTime =
-                    (/true/i.test(aclEntry["paid"]) == false && /true/i.test(aclEntry["in_progress"]) == true && hoursElapsed > this.task.settings.time_assessment);
-                const exhaustedTries =
-                    (/true/i.test(aclEntry["paid"]) == false && /true/i.test(aclEntry["in_progress"]) == true && parseInt(aclEntry["try_left"]) < 1);
-                const notInProgress =
-                    (/true/i.test(aclEntry["paid"]) == false && /true/i.test(aclEntry["in_progress"]) == false);
+                const savedStatus = String(aclEntry['status_code'] ?? '');
+                const inProgress = /true/i.test(aclEntry['in_progress']);
+                const expiredTime = inProgress && hoursElapsed > this.task.settings.time_assessment;
+                const exhaustedTries = this.task.tryCurrent > this.task.settings.allowed_tries ||
+                    savedStatus === StatusCodes.TASK_FAILED_NO_TRIES;
 
-                if (expiredTime || exhaustedTries || notInProgress) {
-                    /* This worker cannot proceed now; compute final status and persist. */
-                    if (expiredTime) this.worker.setParameter("status_code", StatusCodes.TASK_TIME_EXPIRED);
-                    if (notInProgress && parseInt(aclEntry["try_left"]) < 1) this.worker.setParameter("status_code", StatusCodes.TASK_FAILED_NO_TRIES);
+                if (expiredTime || exhaustedTries || !inProgress) {
+                    const noTries = exhaustedTries || (!inProgress && parseInt(aclEntry['try_left']) < 1);
+                    const status = expiredTime ? StatusCodes.TASK_TIME_EXPIRED :
+                        noTries ? StatusCodes.TASK_FAILED_NO_TRIES : StatusCodes.WORKER_RETURNING_BLOCK;
 
-                    this.worker.setParameter("in_progress", String(false));
-                    this.worker.setParameter("time_removal", new Date().toUTCString());
+                    this.worker.setParameter('in_progress', String(false));
+                    this.worker.setParameter('time_removal', new Date().toUTCString());
                     this.sectionService.taskFailed = true;
                     this.worker.setParameter('identifiers_provided', this.worker.storeIdentifiersProvided(workerIdentifierProvided, aclEntry['identifiers_provided']));
-
-                    const finalStatus =
-                        expiredTime
-                            ? StatusCodes.TASK_TIME_EXPIRED
-                            : (notInProgress && parseInt(aclEntry["try_left"]) < 1)
-                                ? StatusCodes.TASK_FAILED_NO_TRIES
-                                : StatusCodes.WORKER_RETURNING_BLOCK;
-
-                    await this.dynamoDBService.updateWorkerAcl(env, this.worker, finalStatus);
-
+                    await this.dynamoDBService.updateWorkerAcl(env, this.worker, status);
                 } else {
                     /* Valid, in-progress slot retained by this worker. */
-                    Object.entries(aclEntry).forEach(([k, v]) => this.worker.setParameter(k, v));
                     this.worker.identifier = this.worker.getParameter("identifier");
                     this.worker.setParameter("access_counter", (parseInt(String(this.worker.getParameter("access_counter"))) + 1).toString());
-                    this.worker.setParameter("status_code", StatusCodes.TASK_HIT_ASSIGNED);
                     this.worker.setParameter('identifiers_provided', this.worker.storeIdentifiersProvided(workerIdentifierProvided, aclEntry['identifiers_provided']));
-                    await this.dynamoDBService.updateWorkerAcl(env, this.worker, StatusCodes.TASK_HIT_ASSIGNED);
+                    returningStatus = savedStatus;
                     hitAssigned = true;
                 }
             }
@@ -511,7 +509,7 @@ export class SkeletonComponent implements OnInit, OnDestroy {
                 this.actionLogger = null;
 
             /* Run allowlist/denylist checks, then assign a HIT if needed. */
-            this.performWorkerStatusCheck().then(async (taskAllowed) => {
+            await this.performWorkerStatusCheck().then(async (taskAllowed) => {
                 this.sectionService.taskAllowed = taskAllowed;
 
                 const hitCompletedOrInProgress: Record<string, boolean> = {};
@@ -725,8 +723,33 @@ export class SkeletonComponent implements OnInit, OnDestroy {
                     }
 
                     /* Load existing data records, configure task, then unlock UI. */
+                    const storedAttempt = this.task.tryCurrent;
                     this.task.storeDataRecords(await this.retrieveDataRecords());
+                    let retryPending = false;
+                    if (returningStatus !== null) {
+                        const unit = this.worker.getParameter('unit_id');
+                        const records = this.task.dataRecords.filter(record => record.unitId === unit);
+                        this.task.tryCurrent = records.reduce((latest, record) =>
+                            record.tryCurrent > latest ? record.tryCurrent : latest, storedAttempt);
+                        retryPending = usesStepper && returningStatus === StatusCodes.TASK_FAILED_WITH_TRIES &&
+                            this.isLegacyRetryPending(records);
+                        const triesLeft = Math.max(0, this.task.settings.allowed_tries - this.task.tryCurrent + (retryPending ? 0 : 1));
+                        const status = triesLeft === 0 ? StatusCodes.TASK_FAILED_NO_TRIES :
+                            retryPending ? StatusCodes.TASK_FAILED_WITH_TRIES : StatusCodes.TASK_HIT_ASSIGNED;
+                        await this.dynamoDBService.updateWorkerAcl(env, this.worker, status, {
+                            try_current: String(this.task.tryCurrent),
+                            try_left: String(triesLeft),
+                            in_progress: String(triesLeft > 0)
+                        });
+                        if (triesLeft === 0) {
+                            this.sectionService.taskFailed = true;
+                            this.unlockTask(false);
+                            return;
+                        }
+                    }
+
                     await this.performTaskSetup();
+                    if (retryPending) this.showRetryOutcome();
                     this.unlockTask(hitAssigned);
 
                 } else {
@@ -742,6 +765,19 @@ export class SkeletonComponent implements OnInit, OnDestroy {
 
         /* Ensure change detection picks up the new branch. */
         this.changeDetector.markForCheck();
+    }
+
+    private isLegacyRetryPending(records: DataRecord[]): boolean {
+        const current = records.filter(record => record.tryCurrent === this.task.tryCurrent);
+        /* Older clients could save a new attempt while retaining the previous failure status. */
+        return current.some(record => record.element === 'checks' || record.action === 'Finish') ||
+            !current.some(record => record.element === 'document' || record.element === 'questionnaire');
+    }
+
+    private showRetryOutcome(): void {
+        this.sectionService.taskFailed = true;
+        this.sectionService.taskCompleted = true;
+        this.sectionService.taskInstructionsRead = true;
     }
 
     private async initializeParticipation(urlParams: WorkerUrlParameters) {
@@ -784,11 +820,7 @@ export class SkeletonComponent implements OnInit, OnDestroy {
             /* Keep the stored attempt and next sequence even between attempts. */
             this.applyParticipation(view);
             await this.performTaskSetup();
-            if (view.state === 'retry') {
-                this.sectionService.taskFailed = true;
-                this.sectionService.taskCompleted = true;
-                this.sectionService.taskInstructionsRead = true;
-            }
+            if (view.state === 'retry') this.showRetryOutcome();
             this.unlockTask(true);
         } catch (error) {
             this.showParticipationError(error);
@@ -1143,7 +1175,6 @@ export class SkeletonComponent implements OnInit, OnDestroy {
         /* Preallocate document arrays. */
         this.documentsForm = new Array<UntypedFormGroup>(this.task.documentsAmount);
         this.documentsFormsAdditional = Array.from({length: this.task.documentsAmount}, () => []);
-        this.searchEngineForms = new Array<Array<UntypedFormGroup>>(this.task.documentsAmount);
         this.resultsRetrievedForms = new Array<Array<Object>>(this.task.documentsAmount);
 
         /* Static assets are read in parallel. */
@@ -1207,7 +1238,7 @@ export class SkeletonComponent implements OnInit, OnDestroy {
         const element = this.task.getElementIndex(position);
         return element.elementType === 'S'
             ? this.documentComponent?.get(element.elementIndex)
-            : this.questionnaireComponent?.get(element.elementIndex);
+            : this.questionnaireComponent?.find(component => component.questionnaireIndex === element.elementIndex);
     }
 
     private navigateToStep(position: number) {
@@ -1287,165 +1318,125 @@ export class SkeletonComponent implements OnInit, OnDestroy {
     }
 
 
+    private isDocumentFormValid(index: number): boolean {
+        const postAssessmentCount = this.task.settings.attributesPost.length;
+        const form = this.documentsForm[index];
+        if (!form?.valid && !(postAssessmentCount > 0 && form?.disabled)) return false;
+
+        const postForms = this.documentsFormsAdditional[index]?.slice(0, postAssessmentCount) ?? [];
+        return this.task.validatePostAssessmentForms(postForms) &&
+            this.task.hasRequiredSearchSources(index, [form, ...postForms]);
+    }
+
     public performGlobalValidityCheck() {
-        /* The "valid" flag of each questionnaire or document form must be true to pass this check. */
-        let questionnaireFormValidity = true;
-        let documentsFormValidity = true;
-        for (let index = 0; index < this.questionnairesForm.length; index++) {
-            if (this.questionnairesForm[index].valid == false)
-                questionnaireFormValidity = false;
+        for (const form of this.questionnairesForm) {
+            if (!form?.valid) return false;
         }
         for (let index = 0; index < this.documentsForm.length; index++) {
-            let assessmentForm = this.documentsForm[index];
-            if (!this.task.settings.post_assessment) {
-                if (assessmentForm.valid == false)
-                    documentsFormValidity = false;
-            } else {
-                let documentFormsAdditional = this.documentsFormsAdditional[index];
-                /* Check validity of the last post assessment form */
-                let lastPostAssessmentFormValidity = documentFormsAdditional[documentFormsAdditional.length - 1].valid;
-                /* Check disabled status of the initial assessment form */
-                let isAssessmentFormDisabled = assessmentForm.status === "DISABLED";
-                /* Check validity or disabled status for previous post assessment forms */
-                let previousPostAssessmentFormsValidity = documentFormsAdditional.slice(0, -1).every(form => form.valid || form.status === "DISABLED");
-                /* Check the overall validity */
-                let overallValidity = (isAssessmentFormDisabled || assessmentForm.valid) && previousPostAssessmentFormsValidity && lastPostAssessmentFormValidity;
-                if (!overallValidity) {
-                    documentsFormValidity = false;
-                }
-            }
+            if (!this.isDocumentFormValid(index)) return false;
         }
-        return questionnaireFormValidity && documentsFormValidity;
+        return true;
     }
 
     public async performReset() {
-        if (this.participation.enabled) {
-            try {
-                this.applyParticipation(await this.participation.write('retry', {attempt: this.task.tryCurrent}));
-            } catch (error) {
-                this.showParticipationError(error);
-                return;
+        const attempt = Number(this.task.tryCurrent);
+        if (this.navigationPending || !this.sectionService.taskCompleted || !this.sectionService.taskFailed) return;
+        if (!Number.isInteger(attempt) || attempt < 1 || attempt >= this.task.settings.allowed_tries) return;
+
+        this.navigationPending = true;
+        this.changeDetector.markForCheck();
+        try {
+            let jumpIndex: number;
+            if (this.participation.enabled) {
+                this.applyParticipation(await this.participation.write('retry', {attempt}));
+                jumpIndex = this.worker.getPositionCurrent();
+            } else {
+                const savedPosition = this.worker.getPositionCurrent();
+                jumpIndex = Number.isInteger(savedPosition) && savedPosition >= 0 && savedPosition < this.task.getElementsNumber()
+                    ? savedPosition
+                    : this.computeJumpIndex();
+                const nextAttempt = attempt + 1;
+                const nextWorker = Object.assign(new Worker({}), this.worker, {paramsFetched: {...this.worker.paramsFetched}});
+                await this.dynamoDBService.updateWorkerAcl(this.configService.environment, nextWorker, StatusCodes.TASK_HIT_ASSIGNED, {
+                    try_current: String(nextAttempt),
+                    try_left: String(this.task.settings.allowed_tries - attempt),
+                    position_current: String(jumpIndex)
+                });
+                this.worker.paramsFetched = nextWorker.paramsFetched;
+                this.task.tryCurrent = nextAttempt;
             }
+
+            this.worker.setParameter('try_current', String(this.task.tryCurrent));
+            this.worker.setParameter('position_current', String(jumpIndex));
+
+            this.sectionService.taskFailed = false;
+            this.sectionService.taskSuccessful = false;
+            this.sectionService.taskCompleted = false;
+            this.sectionService.taskStarted = true;
+            this.reachedSteps.clear();
+            this.reachedSteps.add(jumpIndex);
+
+            /* Restore the stepper before selecting the saved position. */
+            this.changeDetector.detectChanges();
+            this.task.timestampsStart[jumpIndex] ??= [];
+            this.task.timestampsStart[jumpIndex].push(Date.now() / 1000);
+            this.selectTaskStep(jumpIndex);
+        } catch (error) {
+            this.showParticipationError(error);
+        } finally {
+            this.navigationPending = false;
+            this.changeDetector.markForCheck();
+        }
+    }
+
+    private selectTaskStep(position: number): void {
+        this.sectionService.stepIndex = position;
+        const stepper = this.stepper;
+        if (!stepper) return;
+        if (stepper.selectedIndex !== position) {
+            stepper.selectedIndex = position;
+            return;
         }
 
-        /* Reset status flags */
-        this.sectionService.taskFailed = false;
-        this.sectionService.taskSuccessful = false;
-        this.sectionService.taskCompleted = false;
-        this.sectionService.taskStarted = true;
-
-        /* Update try counters */
-        if (!this.participation.enabled) this.task.tryCurrent += 1;
-
-        /* Restart countdown on the first document (if present) */
-        if (this.task.hasCountdown(0) &&
-            this.documentComponent?.[0]?.countdown?.i().value! > 0) {
-            this.documentComponent[0].countdown.resume();
+        /* Selecting the same step does not emit a selection change. */
+        const {elementType, elementIndex} = this.task.getElementIndex(position);
+        if (elementType === 'S') {
+            this.documentComponent?.get(elementIndex)?.startOrPromptCountdown(position);
         }
-
-        /* Compute and persist metadata */
-        const triesLeft = this.task.settings.allowed_tries - this.task.tryCurrent;
-        if (!this.participation.enabled) this.worker.setParameter('try_left', String(triesLeft));
-        this.worker.setParameter('try_current', String(this.task.tryCurrent));
-
-        let jumpIndex = this.participation.enabled ? this.worker.getPositionCurrent() : this.computeJumpIndex();
-        this.worker.setParameter('position_current', String(jumpIndex));
-        this.reachedSteps.clear();
-        this.reachedSteps.add(jumpIndex);
-
-        /* Force change detection so a valid Stepper ref is ensured */
-        this.changeDetector.detectChanges();
-
-        /* Jump straight to the desired step (no intermediate instantiation) */
-        this.stepper!.selectedIndex = jumpIndex;
-        this.sectionService.stepIndex = jumpIndex;
-
-        /* Store the new start timestamp (initialise array slot on first use) */
-        if (!this.task.timestampsStart[jumpIndex]) {
-            this.task.timestampsStart[jumpIndex] = [];
-        }
-        this.task.timestampsStart[jumpIndex].push(Date.now() / 1000);
     }
 
     public computeJumpIndex() {
-        let jumpIndex = 0;
+        const lastIndex = this.task.getElementsNumber() - 1;
+        const resetDocument = this.task.documents.find(document => document.params['reset_jump'] === true);
+        const destination = this.task.documentsAmount > 0
+            ? this.task.questionnaireAmountStart + (resetDocument?.index ?? 0)
+            : 0;
+        const jumpIndex = Math.min(destination, lastIndex);
+        const requiredTime = this.task.getTimesCheckAmount();
+        let restartFrom = 0;
+        let failedCheck = false;
 
-        // If there are documents, jump to the first document (after questionnaires).
-        if (this.task.documentsAmount !== 0) {
-            jumpIndex += this.task.questionnaireAmountStart;
+        for (let position = 0; position <= jumpIndex; position++) {
+            const {elementType, elementIndex} = this.task.getElementIndex(position);
+            const isDocument = elementType === 'S';
+            const valid = isDocument
+                ? this.isDocumentFormValid(elementIndex)
+                : this.questionnairesForm[elementIndex]?.valid;
+            const stepFailed = !valid || this.task.timestampsElapsed[position] < requiredTime[position];
+            const backLocked = isDocument
+                ? elementIndex === 0 || this.task.documents[elementIndex].params['allow_back'] === false
+                : !this.task.questionnaires[elementIndex].allow_back;
 
-            // If a document has reset_jump set, prefer jumping there.
-            for (let i = 0; i < this.task.documents.length; i++) {
-                const doc = this.task.documents[i];
-                if (doc["params"]["reset_jump"] === true) {
-                    jumpIndex += doc["index"];
-                    break;
-                }
+            /* Check a locked questionnaire before passing it. A locked document can be retried from its own step. */
+            if (!isDocument) failedCheck ||= stepFailed;
+            if (backLocked) {
+                if (failedCheck) return restartFrom;
+                restartFrom = isDocument ? position : position + 1;
             }
+            failedCheck ||= stepFailed;
         }
 
-        // Track the last questionnaire index with allow_back === false (or undefined), i.e., locked.
-        let lastLockedQuestionnaireIdx = -1;
-
-        // Tracks if any previous checks have failed, to restrict how far back the flow can go.
-        let failChecksCurrent = false;
-
-        // Used for referencing current step's allow_back setting and form validity.
-        let objAllowBack;
-        let objFormValidity;
-
-        // Compute the total number of steps.
-        const totalSteps = this.task.questionnaireAmount + this.task.documentsAmount;
-
-        // Get the allowed time for each check.
-        const timeCheckAmount = this.task.getTimesCheckAmount();
-
-        // Iterate over all steps up to and including jumpIndex (or until totalSteps).
-        for (let i = 0; i <= jumpIndex && i < totalSteps; i++) {
-            let idx = null;
-            let isQuestionnaire = false;
-
-            // Determine whether this step is a document or a questionnaire and get relevant references.
-            if (
-                i >= this.task.questionnaireAmountStart &&
-                i < this.task.questionnaireAmountStart + this.task.documentsAmount
-            ) {
-                // Document step
-                objFormValidity = this.documentsForm[i - this.task.questionnaireAmountStart];
-            } else {
-                // Questionnaire step
-                isQuestionnaire = true;
-                idx = i < this.task.questionnaireAmountStart ? i : i - this.task.documentsAmount;
-                objAllowBack = this.task.questionnaires[idx];
-                objFormValidity = this.questionnairesForm[idx];
-            }
-
-            /* For questionnaires: perform checks before evaluating allow_back. */
-            if (isQuestionnaire) {
-                failChecksCurrent =
-                    failChecksCurrent ||
-                    objFormValidity.valid === false ||
-                    this.task.timestampsElapsed[i] < timeCheckAmount[i];
-
-                /* If allow_back is absent or false, treat as locked (no back allowed).
-                   The jump target must not land on or before this questionnaire. */
-                if (!objAllowBack["allow_back"]) {
-                    lastLockedQuestionnaireIdx = i;
-                }
-            } else {
-                /* For documents: check validity and time spent. */
-                failChecksCurrent =
-                    failChecksCurrent ||
-                    objFormValidity.valid === false ||
-                    this.task.timestampsElapsed[i] < timeCheckAmount[i];
-            }
-        }
-
-        if (lastLockedQuestionnaireIdx >= 0 && jumpIndex <= lastLockedQuestionnaireIdx) {
-            return lastLockedQuestionnaireIdx + 1 < totalSteps ? lastLockedQuestionnaireIdx + 1 : lastLockedQuestionnaireIdx;
-        }
-
-        return Math.min(jumpIndex, totalSteps - 1);
+        return Math.min(Math.max(jumpIndex, restartFrom), lastIndex);
     }
 
     /* ------------------------------------------------------
@@ -1529,7 +1520,7 @@ export class SkeletonComponent implements OnInit, OnDestroy {
      * Child -> parent document emit handler
      * - Keeps original behavior:
      *   - store initial form in documentsForm[docIdx] once
-     *   - push post/extra forms into documentsFormsAdditional[docIdx]
+     *   - store each post form at its phase index
      *   - call produceData when a destination is requested
      * - Adds null-safety and duplicate-guarding.
      * ========================================================= */
@@ -1559,11 +1550,10 @@ export class SkeletonComponent implements OnInit, OnDestroy {
                 if (!this.documentsForm[docIdx] && form && typeof form.get === 'function') {
                     this.documentsForm[docIdx] = form;
                 }
-            } else {
-                /* Append post-assessment forms, avoiding duplicates */
-                if (form && typeof form.get === 'function' &&
-                    !this.documentsFormsAdditional[docIdx].includes(form)) {
-                    this.documentsFormsAdditional[docIdx].push(form);
+            } else if (type === 'post') {
+                const phase = Number(data?.postAssessmentIndex);
+                if (Number.isInteger(phase) && phase > 0 && form && typeof form.get === 'function') {
+                    this.documentsFormsAdditional[docIdx][phase - 1] ??= form;
                 }
             }
 
@@ -1619,8 +1609,11 @@ export class SkeletonComponent implements OnInit, OnDestroy {
             this.stepper?.selectedIndex !== completedElement) return;
 
         const finish = action === 'Finish';
-        const destination = finish ? this.task.getElementsNumber() - 1 : position;
-        if (!Number.isInteger(destination) || destination < 0 || destination >= this.task.getElementsNumber()) return;
+        const lastIndex = this.task.getElementsNumber() - 1;
+        if (finish && completedElement !== lastIndex) return;
+
+        const destination = finish ? completedElement : position;
+        if (!Number.isInteger(destination) || destination < 0 || destination > lastIndex) return;
 
         this.navigationPending = true;
         this.changeDetector.markForCheck();
@@ -1659,12 +1652,9 @@ export class SkeletonComponent implements OnInit, OnDestroy {
         } else if (elementType === 'S') {
             const countdownMs = this.task.hasCountdown(elementIndex) ? document?.countdown?.i().value : null;
             const countdown = countdownMs == null ? null : Math.round(countdownMs / 1000);
-            const additionalAnswers = {};
-            for (const form of this.documentsFormsAdditional[elementIndex]) {
-                Object.keys(form.controls).forEach(control => {
-                    additionalAnswers[control] = form.get(control)?.value;
-                });
-            }
+            const additionalAnswers = this.task.collectAdditionalAssessmentAnswers(
+                this.documentsFormsAdditional[elementIndex]
+            );
 
             records.push(this.task.buildTaskDocumentPayload(
                 completed, this.documentsForm[elementIndex].value, additionalAnswers, countdown, action
@@ -1688,7 +1678,7 @@ export class SkeletonComponent implements OnInit, OnDestroy {
                 }
                 this.worker.setParameter('position_current', String(position));
                 if (finish) {
-                    const triesLeft = this.task.settings.allowed_tries - this.task.tryCurrent;
+                    const triesLeft = Math.max(0, this.task.settings.allowed_tries - this.task.tryCurrent);
                     this.worker.setParameter('time_completion', new Date().toUTCString());
                     this.worker.setParameter('paid', String(successful));
                     this.worker.setParameter('in_progress', String(!successful));
@@ -1714,16 +1704,11 @@ export class SkeletonComponent implements OnInit, OnDestroy {
 
         this.reachedSteps.add(destination);
         this.task.timestampsStart[destination].push(Date.now() / 1000);
-        this.stepper!.selectedIndex = destination;
-        this.sectionService.stepIndex = destination;
+        this.selectTaskStep(destination);
 
         const next = this.task.getElementIndex(destination);
         const title = env.taskTitle !== 'none' ? env.taskTitle : env.taskName;
         this.titleService.setTitle(`${title}: ${next.elementType}${destination}`);
-        if (next.elementType === 'S' && this.task.countdownsStarted[next.elementIndex] &&
-            !this.task.isCountdownExpired(next.elementIndex)) {
-            this.documentComponent.get(next.elementIndex)?.countdown?.resume();
-        }
     }
 
     public computeTimestamps(completedElement: number) {
