@@ -6,6 +6,7 @@ import os
 import re
 import time
 from email.utils import formatdate, parsedate_to_datetime
+from functools import cache
 from ipaddress import ip_address
 from secrets import token_hex
 
@@ -19,6 +20,11 @@ TOKEN = re.compile(r'[a-f0-9]{64}')
 MUTABLE_ACL = ('paid', 'in_progress', 'try_current', 'try_left', 'position_current', 'status_code')
 serialize = TypeSerializer().serialize
 deserialize = TypeDeserializer().deserialize
+
+
+@cache
+def aws_client(service):
+    return boto3.client(service)
 
 
 class WorkerError(Exception):
@@ -384,7 +390,7 @@ def handler(event, _context):
         if event.get('routeKey') != ROUTE or not re.fullmatch(r'[a-f0-9]{32}', scope):
             raise WorkerError(404, 'invalid_link')
         table = os.environ['RESUME_TABLE']
-        db = boto3.client('dynamodb')
+        db = aws_client('dynamodb')
         batch = db.get_item(TableName=table, Key=attributes({'key': f'BATCH#{scope}'}), ConsistentRead=True)
         principal = context.get('authorizer', {}).get('iam', {}).get('userArn', '')
         if not batch.get('Item'):
@@ -404,7 +410,7 @@ def handler(event, _context):
             raise WorkerError(400, 'invalid')
         key = f"LINK#{digest(request['code'])}"
         client = request['client']
-        participation = Participation(db, boto3.client('s3'), table, os.environ['TASK_BUCKET'], batch)
+        participation = Participation(db, aws_client('s3'), table, os.environ['TASK_BUCKET'], batch)
         session, acl = participation.load(key)
         operation = request.get('operation')
         if session is None:
