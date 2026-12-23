@@ -13,7 +13,7 @@ concurrency:
 
 env:
   APP_NAME: Crowd_Frame
-  NODE_VERSION: "24.22.3"
+  NODE_VERSION: "24.24.0"
   CI: "true"
   NODE_OPTIONS: "--max_old_space_size=6144"
 
