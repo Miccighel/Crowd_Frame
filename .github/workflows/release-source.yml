@@ -19,7 +19,7 @@ jobs:
 
     steps:
       - name: Checkout (fetch tags)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -30,7 +30,7 @@ jobs:
           test -d data || (echo "data/ folder missing" && exit 1)
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ github.ref_name }}
           name: Crowd_Frame ${{ github.ref_name }}
