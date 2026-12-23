@@ -34,7 +34,7 @@ jobs:
         with:
           tag_name: ${{ github.ref_name }}
           name: Crowd_Frame ${{ github.ref_name }}
-          generate_release_notes: true
+          body_path: CHANGELOG.md
           make_latest: true
           draft: false
           prerelease: false

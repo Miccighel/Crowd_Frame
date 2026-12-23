@@ -1,6 +1,6 @@
 {
   "name": "crowd-frame",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "scripts": {
     "ng": "node scripts/sync-angular-editor-assets.cjs && NG_BUILD_CACHE_STORE=sqlite ng",
     "update": "yarn ng update",

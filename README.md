@@ -2,6 +2,8 @@
 
 A software system that lets you design and deploy diverse types of crowdsourcing tasks.
 
+See the [changelog](CHANGELOG.md) for release notes and changes to existing workflows.
+
 <!-- Project status -->
 [![Pull Request CI](https://github.com/Miccighel/Crowd_Frame/actions/workflows/ci-pr.yml/badge.svg?event=pull_request)](https://github.com/Miccighel/Crowd_Frame/actions/workflows/ci-pr.yml)
 [![Release](https://img.shields.io/github/v/release/Miccighel/Crowd_Frame)](https://github.com/Miccighel/Crowd_Frame/releases)
@@ -60,7 +62,7 @@ A software system that lets you design and deploy diverse types of crowdsourcing
 
 - **Git** to clone the repository.
 - **AWS CLI v2** to set up the AWS profile.
-- **Node.js 24 LTS**. Use the version in [`.nvmrc`](.nvmrc).
+- **Node.js 24.24.0 or later in the 24 LTS series**. Use the version in [`.nvmrc`](.nvmrc) to match CI.
 - **Yarn 4.19.0** via Corepack. The project uses Plug’n’Play.
 - **Conda** to create the Python 3.13 environment. You can install Conda with Miniconda or Anaconda.
 - **Docker with Compose** if you set `enable_solver=true`.
@@ -689,6 +691,8 @@ Set `enable_crawling=true` to fetch the URLs saved in `workers_urls.csv`. The do
 - `Crawling/Source/<UUID>_source.<ext>` holds the response body when it was saved. The extension depends on the response type, for example `.html` or `.pdf`.
 
 ### Analysis CSV Files
+
+If you are upgrading from 2.x, check the columns and joins in your analysis scripts before using CSV files from 3.0. [Changes before upgrading](CHANGELOG.md#before-upgrading)
 
 Start with `workers_acl.csv` for the assignments and `workers_answers.csv` or `workers_questionnaire.csv` for the responses. Files and columns depend on what the task recorded.
 
