@@ -174,17 +174,22 @@ def configure_resume_role(iam, region, account, table, installation, bucket, fun
     return role['Arn']
 
 
+def package_resume_code(source):
+    package = BytesIO()
+    with ZipFile(package, 'w') as archive:
+        archive.writestr(ZipInfo('worker_resume.py'), source)
+    return package.getvalue()
+
+
 def configure_resume_route(session, region, account, bucket, resume, api_id, origins, iam_path):
     table, installation, scope, shared = resume
     function = f'Crowd_Frame-WorkerResume-{installation}'
     iam = session.client('iam')
     client = session.client('lambda')
     api = session.client('apigatewayv2')
-    package = BytesIO()
-    with ZipFile(package, 'w') as archive:
-        source = Path(__file__).parent / 'aws' / 'worker_resume.py'
-        archive.writestr(ZipInfo(source.name), source.read_bytes())
-    code = package.getvalue()
+    source_path = Path(__file__).parent / 'aws' / 'worker_resume.py'
+    source = source_path.read_bytes().replace(b'\r\n', b'\n')
+    code = package_resume_code(source)
     version = {'CodeSha256': b64encode(hashlib.sha256(code).digest()).decode(),
                'State': 'Active', 'LastUpdateStatus': 'Successful'}
     try:
@@ -192,6 +197,10 @@ def configure_resume_route(session, region, account, bucket, resume, api_id, ori
     except client.exceptions.ResourceNotFoundException:
         config = None
     if config:
+        # Older deployments packaged the checkout's line endings as-is.
+        if config.get('CodeSha256') != version['CodeSha256']:
+            legacy_code = package_resume_code(source.replace(b'\n', b'\r\n'))
+            version['CodeSha256'] = b64encode(hashlib.sha256(legacy_code).digest()).decode()
         # Stop on code drift before widening the existing execution policy.
         require_settings(config, version, function)
     role = configure_resume_role(iam, region, account, table, installation, bucket, function, iam_path, shared)
