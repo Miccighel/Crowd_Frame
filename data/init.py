@@ -494,7 +494,7 @@ def configure_generator_lambda(session, region, account, table, installation, bu
     with ZipFile(package, 'w') as archive:
         archive.writestr(ZipInfo('generator.py'), GENERATOR_LAMBDA_SOURCE.encode())
     code = package.getvalue()
-    version = {'CodeSha256': b64encode(hashlib.sha256(code).digest()).decode(),
+    version = {'CodeSha256': base64.b64encode(hashlib.sha256(code).digest()).decode('ascii'),
                'State': 'Active', 'LastUpdateStatus': 'Successful'}
     try:
         config = client.get_function_configuration(FunctionName=function)
