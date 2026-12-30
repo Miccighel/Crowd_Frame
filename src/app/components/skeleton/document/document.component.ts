@@ -206,7 +206,7 @@ export class DocumentComponent implements OnInit, AfterViewInit, OnDestroy {
             this.task.countdownExpiredTimestamp[this.documentIndex] = Date.now() / 1000;
 
             /* Snapshot payload at expiry: 0 seconds left (text already stored above). */
-            this.sendCountdownPayload(0);
+            this.sendDocumentSnapshot('countdown_update', 0);
 
             /* Pointwise flows: trigger change detection so UI can react to "timer over". */
             if (this.task.settings.modality === 'pointwise') {
@@ -231,14 +231,14 @@ export class DocumentComponent implements OnInit, AfterViewInit, OnDestroy {
             this.countdownInterval++;
             if (this.countdownInterval === 3) {
                 /* Snapshot: ms left; text already stored in Task above. */
-                this.sendCountdownPayload(event.left);
+                this.sendDocumentSnapshot('countdown_update', event.left);
                 this.countdownInterval = 0;
             }
         }
     }
 
 
-    private async sendCountdownPayload(timeLeftMs: number): Promise<void> {
+    private async sendDocumentSnapshot(type: 'countdown_update' | 'video_completion', timeLeftMs: number | null): Promise<void> {
         const position = this.task.questionnaireAmountStart + this.documentIndex;
         if (this.navigationPending || this.sectionService.stepIndex !== position) return;
         const currentEl = this.task.getElementIndex(position);
@@ -250,16 +250,11 @@ export class DocumentComponent implements OnInit, AfterViewInit, OnDestroy {
         /* Base answers for the current document at this moment in time. */
         const baseAnswers = this.documentsForm[currentEl.elementIndex].value;
 
-        /* Build a "countdown_update" payload with:
-         *  - timeLeftSeconds: numeric seconds left
-         *  - countdown_time_text: taken from Task.countdownLastText
-         */
-        const payload = this.task.buildCountdownUpdatePayload(
-            currentEl,
-            baseAnswers,
-            additionalAnswers,
-            Math.round(timeLeftMs / 1000)
+        const payload = this.task.buildTaskDocumentPayload(
+            currentEl, baseAnswers, additionalAnswers,
+            timeLeftMs == null ? null : Math.round(timeLeftMs / 1000), 'Update'
         );
+        payload['update_type'] = type;
 
         if (this.participation.enabled) {
             try {
@@ -429,8 +424,23 @@ export class DocumentComponent implements OnInit, AfterViewInit, OnDestroy {
         return this.documentIndex > 0 && this.document.params['allow_back'] !== false;
     }
 
+    public completeVideo(name: string): void {
+        const index = this.documentIndex;
+        const completed = this.task.completedVideos[index];
+        if (!this.isSelectedDocument() || !this.task.requiredVideos[index].includes(name) || completed.has(name)) return;
+
+        completed.add(name);
+        void this.sendDocumentSnapshot('video_completion', this.countdown?.i().value ?? null);
+    }
+
+    public videosComplete(): boolean {
+        return this.task.requiredVideos[this.documentIndex].every(name =>
+            this.task.completedVideos[this.documentIndex].has(name)
+        );
+    }
+
     public canGoForward(): boolean {
-        return this.checkAssessmentFormValidity() &&
+        return this.videosComplete() && this.checkAssessmentFormValidity() &&
             this.hasRequiredSearchSources() &&
             this.task.checkAnnotationConsistency(this.documentIndex) &&
             this.checkAdditionalAssessmentFormsValidity();

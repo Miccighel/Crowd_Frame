@@ -67,6 +67,7 @@ interface DataRecordPayload {
     timestamps_elapsed?: number;
     answers?: Record<string, unknown>;
     additional_answers?: Record<string, unknown>;
+    videos_completed?: string[];
     accesses?: number;
     notes?: Note[];
     countdown?: CountdownValue<number>;

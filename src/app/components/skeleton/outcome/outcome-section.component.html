@@ -27,6 +27,9 @@
             @case ('TASK_COMPLETED_BY_OTHERS') {
                 <mat-card-title class="yellow-title main-title"><span i18n>All assignments are complete</span></mat-card-title>
             }
+            @case ('TASK_ENROLLMENT_PAUSED') {
+                <mat-card-title class="yellow-title main-title"><span i18n="@@workerEnrollmentPaused">Enrollment paused</span></mat-card-title>
+            }
             @case ('WORKER_RETURNING_BLOCK') {
                 <mat-card-title class="red-title main-title"><span i18n>Blocked</span></mat-card-title>
             }
@@ -102,6 +105,9 @@
                         <span
                             i18n>All tasks were completed by other workers and the platform over-recruited. Please return the task to the original platform. We apologize for the inconvenience.</span>
                     </p>
+                }
+                @case ('TASK_ENROLLMENT_PAUSED') {
+                    <p i18n="@@workerEnrollmentPausedDescription">This task is temporarily closed to new participants. If you have already started, use your personal link to continue.</p>
                 }
                 @case ('WORKER_RETURNING_BLOCK') {
                     <p>
@@ -184,7 +190,8 @@
     }
 
     <!-- SUBMISSION INSTRUCTIONS (platform = environment) -->
-    @if (statusKey == 'TASK_SUCCESSFUL') {
+    @if ((statusKey == 'TASK_SUCCESSFUL' || statusKey == 'TASK_ALREADY_COMPLETED')
+        && (platform === 'prolific' ? prolificCode : tokenOutput)) {
         <mat-card appearance="outlined">
             <mat-card-title class="sub-title"><span i18n>Submission Instructions</span></mat-card-title>
             <mat-divider [inset]="true"></mat-divider>

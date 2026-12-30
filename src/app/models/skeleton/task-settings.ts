@@ -71,6 +71,7 @@ export interface TaskSettingsConfig {
     allowed_tries: NumericSetting;
     time_assessment?: NumericSetting;
     time_check_amount: number | TimeCheckByElement;
+    require_video_completion?: boolean;
     attributes?: AttributeMainConfig[];
     statements?: AttributeMainConfig[][];
     element_labels?: Record<string, string> | null;
@@ -95,6 +96,7 @@ export class TaskSettings {
     allowed_tries: number;
     time_assessment: number;
     time_check_amount: number | TimeCheckByElement;
+    require_video_completion: boolean;
     attributesMain: Array<AttributeMain>;
     element_labels: Record<string, string> | null;
     post_assessment: PostAssessmentConfig | boolean | null;
@@ -133,6 +135,7 @@ export class TaskSettings {
             this.time_check_amount.default = 0;
         }
 
+        this.require_video_completion = data?.require_video_completion === true;
         this.attributesMain = [];
         for (const attributes of [data?.attributes ?? [], data?.statements?.[0] ?? []]) {
             for (const [index, attribute] of attributes.entries()) {

@@ -24,6 +24,7 @@ export class DocumentVideoComponent implements OnInit {
   @Input() captions?: string;  // Optional VTT captions
 
   /* #################### OUTPUTS #################### */
+  @Output() completed = new EventEmitter<void>();
   @Output() metadataLoaded = new EventEmitter<{
     docIndex: number;
     attrName: string;
@@ -64,6 +65,14 @@ export class DocumentVideoComponent implements OnInit {
       duration: video.duration,
       src: this.src
     });
+  }
+
+  /** Seeking to the end also fires ended. Check the ranges actually played. */
+  onEnded(video: HTMLVideoElement): void {
+    const played = video.played;
+    if (played.length === 1 && played.start(0) === 0 && played.end(0) >= video.duration - 0.05) {
+      this.completed.emit();
+    }
   }
 
   /** Called when the video is ready to play */

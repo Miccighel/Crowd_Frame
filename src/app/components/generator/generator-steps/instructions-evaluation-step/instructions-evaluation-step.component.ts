@@ -33,7 +33,7 @@ export class InstructionsEvaluationStepComponent implements OnInit {
 
     configurationSerialized: string
 
-    @Output() formEmitter: EventEmitter<UntypedFormGroup>;
+    @Output() formEmitter = new EventEmitter<UntypedFormGroup>();
 
     constructor(
         configService: ConfigService,
@@ -58,7 +58,6 @@ export class InstructionsEvaluationStepComponent implements OnInit {
                 text: '',
             })
         });
-        this.formEmitter = new EventEmitter<UntypedFormGroup>();
     }
 
     public async ngOnInit() {

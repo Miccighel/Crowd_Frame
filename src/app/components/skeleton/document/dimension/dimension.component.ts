@@ -2,6 +2,7 @@
 import {
   ChangeDetectorRef,
   Component,
+  ElementRef,
   EventEmitter,
   Input,
   OnChanges,
@@ -68,7 +69,8 @@ export class DimensionComponent implements OnInit, OnChanges {
         changeDetector: ChangeDetectorRef,
         sectionService: SectionService,
         utilsService: UtilsService,
-        formBuilder: UntypedFormBuilder
+        formBuilder: UntypedFormBuilder,
+        private readonly elementRef: ElementRef<HTMLElement>
     ) {
         this.sectionService = sectionService;
         this.changeDetector = changeDetector;
@@ -408,6 +410,16 @@ export class DimensionComponent implements OnInit, OnChanges {
         const seconds = Math.floor(totalMilliseconds / 1000) % 60;
         const milliseconds = totalMilliseconds % 1000;
         return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}.${String(milliseconds).padStart(3, '0')}`;
+    }
+
+    public seekVideoTimestamp(event: Event): void {
+        const input = event.target as HTMLInputElement;
+        const seconds = input.valueAsNumber;
+        if (!Number.isFinite(seconds) || this.task.getVideoAttributes(this.documentIndex).length !== 1) return;
+
+        const video = this.elementRef.nativeElement.closest('app-document')?.querySelector('video');
+        if (!video || !Number.isFinite(video.duration)) return;
+        video.currentTime = Math.min(Math.max(0, seconds), video.duration);
     }
 
     private getPrimaryCategoricalDimension(): Dimension | undefined {

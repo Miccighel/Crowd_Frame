@@ -7,11 +7,13 @@ import {
     RevokeTokenCommand
 } from '@aws-sdk/client-cognito-identity-provider';
 import {fromCognitoIdentityPool} from '@aws-sdk/credential-provider-cognito-identity';
-import {AwsCredentials, ConfigService} from '../config.service';
+import {AwsCredentials, ConfigService, type GeneratorRequest} from '../config.service';
 
 interface AdminSession {
     generation: number;
     idToken: string;
+    accessToken?: string;
+    refreshing?: Promise<void>;
     refreshToken: string;
     expiresAt: number;
     credentials?: AwsCredentials;
@@ -38,7 +40,8 @@ export class AdminAuthService {
         this.clearSession();
         const generation = this.generation;
         const env = this.config.environment;
-        if (!env.cognito_user_pool_id || !env.cognito_client_id || !env.cognito_identity_pool_id) {
+        if (!env.cognito_user_pool_id || !env.cognito_client_id ||
+            (!env.generator_api_endpoint && !env.cognito_identity_pool_id)) {
             throw new Error($localize`:@@adminLoginNotConfigured:Admin login is not configured. Run init.py to configure Cognito.`);
         }
         this.client ??= new CognitoIdentityProviderClient({region: env.region});
@@ -58,16 +61,26 @@ export class AdminAuthService {
             const session: AdminSession = {
                 generation,
                 idToken: result.IdToken,
+                accessToken: result.AccessToken,
                 refreshToken: result.RefreshToken,
                 expiresAt: Date.now() + result.ExpiresIn * 1000
             };
             this.session = session;
-            /* Verify the IAM role before opening the console, including group membership. */
-            await this.resolveCredentials(session);
-            this.assertCurrent(session);
-            env.aws_credentials = () => this.resolveCredentials(session);
+            if (env.generator_api_endpoint) {
+                const catalog = await this.requestGenerator(session, {operation: 'list'});
+                if (!Array.isArray(catalog) || !catalog.includes(`${env.taskName}/${env.batchName}`)) {
+                    throw new Error($localize`:@@adminLoginFailed:Login unsuccessful. Please retry.`);
+                }
+                this.assertCurrent(session);
+                env.generator_request = payload => this.requestGenerator(session, payload);
+            } else {
+                /* Verify the IAM role before opening the console, including group membership. */
+                await this.resolveCredentials(session);
+                this.assertCurrent(session);
+                env.aws_credentials = () => this.resolveCredentials(session);
+                env.aws_credentials_context = 'admin';
+            }
             env.aws_credentials_id = `admin-${generation}`;
-            env.aws_credentials_context = 'admin';
         } catch (error) {
             if (generation === this.generation) this.clearSession();
             throw error;
@@ -101,6 +114,7 @@ export class AdminAuthService {
         delete this.config.environment.aws_credentials;
         delete this.config.environment.aws_credentials_id;
         delete this.config.environment.aws_credentials_context;
+        delete this.config.environment.generator_request;
     }
 
     private assertCurrent(session: AdminSession): void {
@@ -128,20 +142,62 @@ export class AdminAuthService {
         return session.pending;
     }
 
+    private async requestGenerator(session: AdminSession, payload: GeneratorRequest): Promise<unknown> {
+        this.assertCurrent(session);
+        const url = new URL(this.config.environment.generator_api_endpoint);
+        if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {
+            throw new Error('Invalid Generator API URL.');
+        }
+        try {
+            await this.refreshTokens(session);
+        } catch (error) {
+            this.handleExpiredSession(session, error);
+            throw error;
+        }
+        if (!session.accessToken) throw new Error('Cognito did not return an access token.');
+        const response = await fetch(url, {
+            method: 'POST', headers: {Authorization: `Bearer ${session.accessToken}`, 'Content-Type': 'application/json'},
+            body: JSON.stringify(payload), cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer'
+        });
+        this.assertCurrent(session);
+        if (!response.ok) {
+            if (response.status === 401 && this.session === session) {
+                this.clearSession();
+                this.sessionEnded.next();
+            }
+            throw new Error(`Generator request failed (HTTP ${response.status}).`);
+        }
+        return response.json();
+    }
+
+    private async refreshTokens(session: AdminSession): Promise<void> {
+        if (session.expiresAt > Date.now() + this.REFRESH_MARGIN_MS) return;
+        session.refreshing ??= this.client.send(new InitiateAuthCommand({
+            ClientId: this.config.environment.cognito_client_id,
+            AuthFlow: 'REFRESH_TOKEN_AUTH',
+            AuthParameters: {REFRESH_TOKEN: session.refreshToken}
+        })).then(response => {
+            this.assertCurrent(session);
+            this.validateTokens(response.AuthenticationResult);
+            session.idToken = response.AuthenticationResult.IdToken;
+            session.accessToken = response.AuthenticationResult.AccessToken;
+            session.expiresAt = Date.now() + response.AuthenticationResult.ExpiresIn * 1000;
+        }).finally(() => { session.refreshing = undefined; });
+        await session.refreshing;
+    }
+
+    private handleExpiredSession(session: AdminSession, error: unknown): void {
+        if (this.session === session && error instanceof Error &&
+            ['NotAuthorizedException', 'UserNotFoundException'].includes(error.name)) {
+            this.clearSession();
+            this.sessionEnded.next();
+        }
+    }
+
     private async refreshCredentials(session: AdminSession): Promise<AwsCredentials> {
         const env = this.config.environment;
         try {
-            if (session.expiresAt <= Date.now() + this.REFRESH_MARGIN_MS) {
-                const response = await this.client.send(new InitiateAuthCommand({
-                    ClientId: env.cognito_client_id,
-                    AuthFlow: 'REFRESH_TOKEN_AUTH',
-                    AuthParameters: {REFRESH_TOKEN: session.refreshToken}
-                }));
-                this.assertCurrent(session);
-                this.validateTokens(response.AuthenticationResult);
-                session.idToken = response.AuthenticationResult.IdToken;
-                session.expiresAt = Date.now() + response.AuthenticationResult.ExpiresIn * 1000;
-            }
+            await this.refreshTokens(session);
             const provider = fromCognitoIdentityPool({
                 clientConfig: {region: env.region},
                 identityPoolId: env.cognito_identity_pool_id,
@@ -155,11 +211,7 @@ export class AdminAuthService {
             session.credentials = credentials;
             return credentials;
         } catch (error) {
-            if (this.session === session &&
-                ['NotAuthorizedException', 'UserNotFoundException'].includes((error as Error)?.name)) {
-                this.clearSession();
-                this.sessionEnded.next();
-            }
+            this.handleExpiredSession(session, error);
             throw error;
         }
     }

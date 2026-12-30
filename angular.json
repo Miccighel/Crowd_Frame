@@ -59,7 +59,8 @@
                     "options": {
                         "aot": true,
                         "define": {
-                            "CROWD_FRAME_LOCAL_CONFIGURATION": "false"
+                            "CROWD_FRAME_LOCAL_CONFIGURATION": "false",
+                            "CROWD_FRAME_INCLUDE_LOCAL_HITS": "true"
                         },
                         "allowedCommonJsDependencies": [
                             "@aws-sdk/lib-storage",
@@ -105,10 +106,15 @@
                         "development": {},
                         "development-local": {
                             "define": {
-                                "CROWD_FRAME_LOCAL_CONFIGURATION": "true"
+                                "CROWD_FRAME_LOCAL_CONFIGURATION": "true",
+                                "CROWD_FRAME_INCLUDE_LOCAL_HITS": "true"
                             }
                         },
                         "production": {
+                            "define": {
+                                "CROWD_FRAME_LOCAL_CONFIGURATION": "false",
+                                "CROWD_FRAME_INCLUDE_LOCAL_HITS": "false"
+                            },
                             "fileReplacements": [
                                 {
                                     "replace": "data/build/environments/environment.ts",
@@ -135,6 +141,10 @@
                             "i18nMissingTranslation": "error"
                         },
                         "production-it": {
+                            "define": {
+                                "CROWD_FRAME_LOCAL_CONFIGURATION": "false",
+                                "CROWD_FRAME_INCLUDE_LOCAL_HITS": "false"
+                            },
                             "fileReplacements": [
                                 {
                                     "replace": "data/build/environments/environment.ts",

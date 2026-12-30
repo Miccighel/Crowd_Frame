@@ -1,19 +1,19 @@
 /* #################### CONTAINER #################### */
 .video-container {
   position: relative;
-  width: 100%;
-  max-width: 720px;
+  width: fit-content;
+  max-width: min(100%, 720px);
   margin: 2rem auto;
   background-color: #000;
   border-radius: 8px;
   overflow: hidden;
 }
 
-/* #################### VIDEO / IFRAME #################### */
-.video-container video,
-.video-container iframe {
-  width: 100%;
+/* #################### VIDEO #################### */
+.video-container video {
+  width: auto;
   height: auto;
+  max-width: 100%;
   max-height: 70vh;
   display: block;
   object-fit: contain;
@@ -23,16 +23,11 @@
 /* #################### PORTRAIT OVERRIDE #################### */
 .video-container.portrait video {
   max-height: 50vh;
-  width: auto;
-  margin: 0 auto;
-  display: block;
 }
 
 /* #################### WRAPPER #################### */
 .video-wrapper {
   position: relative;
-  width: 100%;
-  height: 100%;
 }
 
 /* #################### OVERLAY LABEL #################### */

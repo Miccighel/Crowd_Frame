@@ -2059,6 +2059,22 @@
         </context-group>
         <target>Tempo massimo per il task (ore)</target>
       </trans-unit>
+      <trans-unit id="7250390212148051619" datatype="html">
+        <source>Require full video playback</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">75,77</context>
+        </context-group>
+        <target>Richiedi la riproduzione completa dei video</target>
+      </trans-unit>
+      <trans-unit id="8209692851923706532" datatype="html">
+        <source>This applies to video files only. It excludes YouTube and timed steps that hide the video when time runs out.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">78,80</context>
+        </context-group>
+        <target>Il controllo si applica solo ai file video. Sono esclusi i video di YouTube e le schede che nascondono il video allo scadere del tempo.</target>
+      </trans-unit>
       <trans-unit id="2496515100235045906" datatype="html">
         <source>Enable event logging</source>
         <context-group purpose="location">
@@ -2985,6 +3001,14 @@
         </context-group>
         <target>Il tempo è scaduto. Puoi proseguire se le risposte sono valide.</target>
       </trans-unit>
+      <trans-unit id="1164370098358140930" datatype="html">
+        <source>Watch each video in full to continue. If you skipped a section, replay it from the start.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/skeleton/document/document.component.html</context>
+          <context context-type="linenumber">142,146</context>
+        </context-group>
+        <target>Per continuare, guarda ogni video per intero. Se hai saltato una parte, riproduci il video dall’inizio.</target>
+      </trans-unit>
       <trans-unit id="65984904390749158" datatype="html">
         <source>Finish</source>
         <context-group purpose="location">
@@ -3657,6 +3681,14 @@
         </context-group>
         <target>Copia il tuo link personale</target>
       </trans-unit>
+      <trans-unit id="videoPlaybackInstruction" datatype="html">
+        <source>Watch each video from start to finish before continuing. You can pause and replay it. Skipping to the end does not count.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/models/skeleton/task.ts</context>
+          <context context-type="linenumber">401</context>
+        </context-group>
+        <target>Guarda ogni video dall’inizio alla fine prima di proseguire. Puoi metterlo in pausa e rivederlo. Saltare alla fine non basta.</target>
+      </trans-unit>
       <trans-unit id="adminLoginNotConfigured" datatype="html">
         <source>Admin login is not configured. Run init.py to configure Cognito.</source>
         <context-group purpose="location">
@@ -3832,6 +3864,34 @@
           <context context-type="linenumber">199</context>
         </context-group>
         <target>Alcuni documenti compaiono meno volte del minimo richiesto.</target>
+      </trans-unit>
+      <trans-unit id="admissionsRequestFailed" datatype="html">
+        <source>Could not check or update enrollment.</source>
+        <target>Impossibile leggere o aggiornare lo stato delle iscrizioni.</target>
+      </trans-unit>
+      <trans-unit id="admissionsPausedStatus" datatype="html">
+        <source>New enrollments are paused</source>
+        <target>Le nuove iscrizioni sono sospese</target>
+      </trans-unit>
+      <trans-unit id="admissionsOpenStatus" datatype="html">
+        <source>New enrollments are open</source>
+        <target>Le nuove iscrizioni sono aperte</target>
+      </trans-unit>
+      <trans-unit id="admissionsResume" datatype="html">
+        <source>Resume enrollment</source>
+        <target>Riapri le iscrizioni</target>
+      </trans-unit>
+      <trans-unit id="admissionsPause" datatype="html">
+        <source>Pause enrollment</source>
+        <target>Sospendi le iscrizioni</target>
+      </trans-unit>
+      <trans-unit id="workerEnrollmentPaused" datatype="html">
+        <source>Enrollment paused</source>
+        <target>Iscrizioni sospese</target>
+      </trans-unit>
+      <trans-unit id="workerEnrollmentPausedDescription" datatype="html">
+        <source>This task is temporarily closed to new participants. If you have already started, use your personal link to continue.</source>
+        <target>Questo task è temporaneamente chiuso ai nuovi partecipanti. Se hai già iniziato, usa il tuo link personale per continuare.</target>
       </trans-unit>
     </body>
   </file>

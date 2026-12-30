@@ -115,8 +115,8 @@ export class TaskSettingsStepComponent implements OnInit {
 
     configurationSerialized: string;
 
-    @Output() formEmitter: EventEmitter<UntypedFormGroup>;
-    @Output() modalityEmitter: EventEmitter<string>;
+    @Output() formEmitter = new EventEmitter<UntypedFormGroup>();
+    @Output() modalityEmitter = new EventEmitter<string>();
 
     /* trackBy for stable indices inside FormArray loops (prevents path glitches during CD) */
     trackByIndex = (i: number) => i;
@@ -183,6 +183,7 @@ export class TaskSettingsStepComponent implements OnInit {
         this.dataStored = new TaskSettings();
         this.formStep = this._formBuilder.group({
             modality: "",
+            require_video_completion: false,
             allowed_tries: "",
             time_check_amount: "",
             time_assessment: "",
@@ -215,8 +216,6 @@ export class TaskSettingsStepComponent implements OnInit {
         this.solutionStatus = "";
         /* Read mode during hits file upload*/
         this.readMode = ReadMode.Text;
-        this.formEmitter = new EventEmitter<UntypedFormGroup>();
-        this.modalityEmitter = new EventEmitter<string>();
     }
 
     /* ───────────────────────── Getters used in template (stable paths) ───────────────────────── */
@@ -321,6 +320,7 @@ export class TaskSettingsStepComponent implements OnInit {
         /* Recreate the form with validators and arrays in place */
         this.formStep = this._formBuilder.group({
             modality: [this.dataStored ? (this.dataStored.modality ? this.dataStored.modality : "") : "", [Validators.required]],
+            require_video_completion: this.dataStored.require_video_completion,
             allowed_tries: [
                 this.dataStored ? (this.dataStored.allowed_tries ? this.dataStored.allowed_tries : "") : "",
                 [Validators.required]

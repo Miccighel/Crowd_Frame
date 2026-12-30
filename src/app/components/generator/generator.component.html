@@ -1,5 +1,5 @@
 <!-- Main wizard: horizontal layout with labels under icons -->
-<mat-horizontal-stepper labelPosition="bottom" [attr.inert]="configurationReloading ? '' : null" #generator>
+<mat-horizontal-stepper labelPosition="bottom" [attr.inert]="configurationReloading || !configurationReady ? '' : null" #generator>
 
     <!-- Step #1 - Questionnaires -->
     <mat-step [stepControl]="questionnaireStepForm">
@@ -86,7 +86,7 @@
 <mat-expansion-panel id="cloneTask" [expanded]="showBatchesToolbar" class="green-theme">
 
     <!-- INIT HEADER -->
-    @if (!batchesTreeInitialization || configurationReloading) {
+    @if (!batchesTreeInitialization || configurationReloading || !configurationReady) {
         <mat-expansion-panel-header>
             <mat-panel-title><span i18n>Initialization</span></mat-panel-title>
             <mat-panel-description><span i18n>in progress...</span></mat-panel-description>
@@ -94,19 +94,19 @@
     }
 
     <!-- INIT BODY -->
-    @if (!batchesTreeInitialization || configurationReloading) {
+    @if (!batchesTreeInitialization || configurationReloading || !configurationReady) {
         <mat-progress-bar mode="indeterminate"></mat-progress-bar>
     }
 
     <!-- READY HEADER -->
-    @if (batchesTreeInitialization && !configurationReloading) {
+    @if (batchesTreeInitialization && !configurationReloading && configurationReady) {
         <mat-expansion-panel-header>
             <mat-panel-title><span i18n>Copy settings from a deployed batch</span></mat-panel-title>
         </mat-expansion-panel-header>
     }
 
     <!-- READY BODY -->
-    @if (batchesTreeInitialization && !configurationReloading) {
+    @if (batchesTreeInitialization && !configurationReloading && configurationReady) {
 
         @if (this.batchesTree.length > 0) {
             <mat-form-field appearance="fill" class="width-100">

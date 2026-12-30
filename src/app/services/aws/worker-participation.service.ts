@@ -3,6 +3,12 @@ import {Sha256Js} from '@smithy/core/checksum';
 import {SignatureV4} from '@smithy/signature-v4';
 import {ConfigService} from '../config.service';
 import type {SavedDataRecord} from '../../models/skeleton/data-record';
+import type {Hit} from '../../models/skeleton/hit';
+import type {TaskSettingsConfig} from '../../models/skeleton/task-settings';
+import type {SearchEngineConfig} from '../../models/search-engine/search-engine-settings';
+import type {BaseInstructionConfig} from '../../models/skeleton/instructions/base-instruction';
+import type {QuestionnaireConfig} from '../../models/skeleton/questionnaires/questionnaire';
+import type {DimensionConfig} from '../../models/skeleton/dimension';
 import type {WorkerParticipationData, WorkerUrlParameters} from '../../models/worker/worker';
 
 type Payload = Record<string, any>;
@@ -11,13 +17,22 @@ interface WorkerParticipationAcl extends WorkerParticipationData {
     identifier: string;
     unit_id: string;
     token_input: string;
-    token_output: string;
     try_current: string;
 }
 
 export type WorkerParticipation =
     | {state: 'blocked'; status: string; time_expiration_nearest?: string}
     | {state: 'active' | 'retry' | 'paid' | 'failed'; acl: WorkerParticipationAcl; allowed: number; sequence: number};
+
+export interface WorkerSetup {
+    hit: Omit<Hit, 'token_output'>;
+    task_settings: TaskSettingsConfig;
+    general_instructions: BaseInstructionConfig[];
+    search_engine_settings: SearchEngineConfig | null;
+    questionnaires: QuestionnaireConfig[];
+    evaluation_instructions: object;
+    dimensions: DimensionConfig[];
+}
 
 export class ParticipationError extends Error {
     constructor(readonly code: string) {
@@ -90,6 +105,19 @@ export class WorkerParticipationService {
             } catch { /* Retain the fragment when storage is disabled. */ }
         }
         return view;
+    }
+
+    setup(): Promise<WorkerSetup> {
+        return this.request('setup', {});
+    }
+
+    async assignedHit(): Promise<Hit> {
+        const hit = await this.request<Omit<Hit, 'token_output'>>('hit', {});
+        return {...hit, token_output: ''};
+    }
+
+    completionToken(): Promise<{token_output: string; prolific_completion_code?: string}> {
+        return this.request('completion_token', {});
     }
 
     async records(unitId: string): Promise<SavedDataRecord[]> {

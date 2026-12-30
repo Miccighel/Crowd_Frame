@@ -4,7 +4,7 @@
         <!-- Pairwise-like element card (no extra inner classes); videos are never accented -->
         <div class="element">
             @let source = task.documents[documentIndex][attribute.name];
-            @let embedUrl = youtubeEmbedUrl(source);
+            @let embedUrl = task.youtubeEmbedUrl(source);
             @if (embedUrl) {
                 <div class="video-container">
                     <iframe width="560" height="315"
@@ -21,6 +21,7 @@
                     [docIndex]="documentIndex"
                     [attrName]="attribute.name"
                     [portrait]="isPortraitVideo[documentIndex + '-' + attribute.name]"
+                    (completed)="videoCompleted.emit(attribute.name)"
                     (metadataLoaded)="onVideoMetadataLoadedFromChild($event)">
                 </app-document-video>
             }

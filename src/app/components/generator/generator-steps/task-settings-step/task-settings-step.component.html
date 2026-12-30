@@ -70,6 +70,16 @@
 
             <mat-divider [inset]="true"></mat-divider>
 
+            @if (formStep.get('modality').value === 'pointwise' && !formStep.get('setAnnotator').value) {
+                <mat-slide-toggle color="primary" class="mt-16px mb-16px" formControlName="require_video_completion">
+                    <span i18n>Require full video playback</span>
+                </mat-slide-toggle>
+                @if (formStep.get('require_video_completion').value) {
+                    <p i18n>This applies to video files only. It excludes YouTube and timed steps that hide the video when time runs out.</p>
+                }
+                <mat-divider [inset]="true"></mat-divider>
+            }
+
             <!-- Logging -->
             <mat-slide-toggle color="primary" class="mt-16px mb-16px" formControlName="logger" (change)="updateLogger()">
                 <span i18n>Enable event logging</span>

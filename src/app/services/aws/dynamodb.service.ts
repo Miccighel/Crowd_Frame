@@ -399,28 +399,32 @@ export class DynamoDBService {
         lastEvaluatedKey: Record<string, unknown> | null = null,
         ascending = true
     ): Promise<ScanCommandOutput> {
-        const ncfg = this.ensureClients(cfg);
-
-        const page = await this.send<ScanCommandOutput>(
-            this.getDoc(),
-            new ScanCommand({
-                TableName: table ?? ncfg.table_acl_name,
-                IndexName: 'unit_id-index',
-                ExclusiveStartKey: lastEvaluatedKey ?? undefined
-            }),
-            'Scan(ACL by unit_id-index)'
-        );
+        const page = cfg.generator_request
+            ? await cfg.generator_request({
+                operation: 'acl_records', task: cfg.taskName, batch: cfg.batchName, cursor: lastEvaluatedKey
+            }) as ScanCommandOutput
+            : await this.scanAclIndex(this.ensureClients(cfg), table, lastEvaluatedKey);
 
         /* Stable sort by unit_id; do not mutate original Items reference in case callers depend on it */
         const items = (page.Items ?? []).slice().sort((a: any, b: any) => {
             const ua = String(a?.['unit_id'] ?? '');
-                       const ub = String(b?.['unit_id'] ?? '');
+            const ub = String(b?.['unit_id'] ?? '');
             const cmp = ua.localeCompare(ub);
             return ascending ? cmp : -cmp;
         });
-        (page as any).Items = items;
+        return {...page, Items: items};
+    }
 
-        return page;
+    private scanAclIndex(cfg: NormalizedCfg, table: string | null | undefined, cursor: Record<string, unknown> | null) {
+        return this.send<ScanCommandOutput>(
+            this.getDoc(),
+            new ScanCommand({
+                TableName: table ?? cfg.table_acl_name,
+                IndexName: 'unit_id-index',
+                ExclusiveStartKey: cursor ?? undefined
+            }),
+            'Scan(ACL by unit_id-index)'
+        );
     }
 
     /* Data records for a worker (partition = identifier) */
@@ -430,6 +434,12 @@ export class DynamoDBService {
         table?: string | null,
         lastEvaluatedKey: Record<string, unknown> | null = null
     ): Promise<QueryCommandOutput> {
+        if (cfg.generator_request) {
+            return await cfg.generator_request({
+                operation: 'data_records', task: cfg.taskName, batch: cfg.batchName,
+                identifier, cursor: lastEvaluatedKey
+            }) as QueryCommandOutput;
+        }
         const ncfg = this.ensureClients(cfg);
         return this.send<QueryCommandOutput>(
             this.getDoc(),

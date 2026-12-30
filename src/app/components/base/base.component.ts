@@ -109,6 +109,12 @@ export class BaseComponent implements OnInit {
         this.task.taskName = env.taskName;
         this.task.batchName = env.batchName;
 
+        if (this.configService.usesWorkerSetup) {
+            /* The worker obtains the batch configuration after enrollment. */
+            this.task.settings = new TaskSettings();
+            return Promise.resolve();
+        }
+
         return Promise.all([
             this.s3.downloadTaskSettings(env),
             this.s3.downloadGeneralInstructions(env),

@@ -26,7 +26,10 @@ from mako.template import Template
 from python_on_whales import DockerClient
 from datetime import datetime
 from zipfile import ZipFile, ZipInfo, BadZipFile
+from io import BytesIO
 from pathlib import Path
+from secrets import token_hex
+from urllib.parse import urlparse
 from shutil import copy2
 from botocore.exceptions import ClientError
 from dotenv import load_dotenv
@@ -40,8 +43,10 @@ from shared import read_json
 from shared import remove_json
 from shared import strtobool
 from administrators import configure_administrators, validate_administrator_settings
+from administrators import configure_administrator_pool, ensure_administrator_user, find_named, require_settings
 from workers import configure_workers, configure_worker_budget, validate_worker_settings
-from worker_resume import configure_resume_route, register_resume_batch, resume_table_options, verify_resume_table
+from worker_resume import configure_prolific_completion, configure_resume_route, register_resume_batch
+from worker_resume import describe_table, resume_table_options, verify_resume_table
 
 warnings.simplefilter(action='ignore', category=FutureWarning)
 
@@ -102,6 +107,522 @@ task_config_filenames = [
     filename_workers_settings_config
 ]
 
+
+# Generator Lambda source and shared administrator setup.
+GENERATOR_LAMBDA_SOURCE = r'''"""Generator configuration API for the administrator pilot.
+
+Use an HTTP API JWT authorizer with the administrator user pool. The private
+GENERATOR_ACCESS_TABLE uses administrator (Cognito sub) and batch (task/batch)
+as keys, with separate read and write flags. GENERATOR_BUCKET holds the JSON
+files.
+"""
+
+import base64
+import json
+import os
+from decimal import Decimal
+from functools import cache
+from ipaddress import ip_address
+from secrets import token_hex
+
+import boto3
+from boto3.dynamodb.conditions import Key
+from botocore.exceptions import ClientError
+
+
+FILES = frozenset({
+    'dimensions.json', 'hits.json', 'instructions_evaluation.json', 'instructions_general.json',
+    'questionnaires.json', 'search_engine.json', 'task.json', 'workers.json'
+})
+MAX_BYTES = 4 * 1024 * 1024
+
+
+def valid_part(value):
+    return (isinstance(value, str) and value not in ('', '.', '..') and len(value.encode()) <= 500
+            and all(part.isprintable() and part not in '/\\*?' for part in value))
+
+
+@cache
+def resources():
+    db = boto3.resource('dynamodb')
+    return db, db.Table(os.environ['GENERATOR_ACCESS_TABLE']), boto3.client('s3'), os.environ['GENERATOR_BUCKET']
+
+
+def reply(status, body):
+    return {'statusCode': status,
+            'headers': {'Content-Type': 'application/json', 'Cache-Control': 'private, no-store'},
+            'body': json.dumps(body, ensure_ascii=False, separators=(',', ':'), allow_nan=False, default=record_json)}
+
+
+def may_read(grant):
+    return grant.get('read') is True or grant.get('write') is True
+
+
+def batches(table, administrator):
+    query = {'KeyConditionExpression': Key('administrator').eq(administrator), 'ConsistentRead': True}
+    result = []
+    while True:
+        page = table.query(**query)
+        result.extend(item['batch'] for item in page['Items'] if may_read(item))
+        after = page.get('LastEvaluatedKey')
+        if not after:
+            return result
+        query['ExclusiveStartKey'] = after
+
+
+def record_json(value):
+    if isinstance(value, Decimal):
+        return int(value) if value == value.to_integral_value() else float(value)
+    if isinstance(value, set):
+        return list(value)
+    if hasattr(value, 'value') and isinstance(value.value, bytes):
+        return base64.b64encode(value.value).decode()
+    raise TypeError('Unsupported record value')
+
+
+def read_records(dynamodb, batch, request):
+    is_acl = request['operation'] == 'acl_records'
+    table_name = batch.get('acl_table' if is_acl else 'data_table')
+    if not table_name:
+        return reply(404, {'error': 'not_found'})
+
+    keys = ('identifier', 'ip_address', 'unit_id', 'time_arrival') if is_acl else ('identifier', 'sequence')
+    cursor = request.get('cursor')
+    if cursor is not None and (not isinstance(cursor, dict) or set(cursor) != set(keys)
+                               or any(not isinstance(value, str) or not 0 < len(value.encode()) <= 2048
+                                      for value in cursor.values())):
+        return reply(400, {'error': 'invalid_cursor'})
+    options = {'Limit': 50}
+    if cursor:
+        options['ExclusiveStartKey'] = cursor
+    records = dynamodb.Table(table_name)
+    if is_acl:
+        page = records.scan(IndexName='unit_id-index', **options)
+    else:
+        identifier = request.get('identifier')
+        if not isinstance(identifier, str) or not 0 < len(identifier.encode()) <= 2048:
+            return reply(400, {'error': 'invalid_identifier'})
+        if cursor and cursor['identifier'] != identifier:
+            return reply(400, {'error': 'invalid_cursor'})
+        page = records.query(KeyConditionExpression=Key('identifier').eq(identifier), **options)
+    return reply(200, {'Items': page['Items'], 'LastEvaluatedKey': page.get('LastEvaluatedKey')})
+
+
+def read_config(s3, bucket, key):
+    with s3.get_object(Bucket=bucket, Key=key)['Body'] as stream:
+        raw = stream.read(MAX_BYTES + 1)
+    if len(raw) > MAX_BYTES:
+        return None, reply(413, {'error': 'too_large'})
+    return json.loads(raw), None
+
+
+def list_storage(s3, bucket, prefix, cursor):
+    options = {'Bucket': bucket, 'Prefix': prefix + '/', 'MaxKeys': 200}
+    if cursor is not None:
+        if not isinstance(cursor, str) or not 0 < len(cursor) <= 8192:
+            return reply(400, {'error': 'invalid_cursor'})
+        options['ContinuationToken'] = cursor
+    page = s3.list_objects_v2(**options)
+    return reply(200, {
+        'Contents': [{'Key': obj['Key'], 'Size': obj['Size'], 'LastModified': obj['LastModified'].isoformat(),
+                      'StorageClass': obj.get('StorageClass')}
+                     for obj in page.get('Contents', []) if obj['Key'].startswith(options['Prefix'])],
+        'NextContinuationToken': page.get('NextContinuationToken')
+    })
+
+
+def deployment_health(dynamodb, table_name, s3, bucket, prefix, source_ip):
+    if not table_name:
+        return reply(404, {'error': 'not_found'})
+    ip_address(source_ip)
+    hits, error = read_config(s3, bucket, f'{prefix}/Task/hits.json')
+    if error:
+        return error
+    tokens = {hit['unit_id']: (hit['token_input'], hit['token_output']) for hit in hits}
+    acl = dynamodb.Table(table_name)
+    options = {'IndexName': 'ip_address-index', 'KeyConditionExpression': Key('ip_address').eq(source_ip),
+               'ProjectionExpression': 'unit_id, token_input, token_output'}
+    mismatches = []
+    while True:
+        page = acl.query(**options)
+        for row in page['Items']:
+            unit = row.get('unit_id')
+            if not all(row.get(field) for field in ('unit_id', 'token_input', 'token_output')):
+                continue
+            if unit not in tokens:
+                mismatches.append({'unitId': unit, 'recommend': 'release'})
+            elif tokens[unit] != (row['token_input'], row['token_output']):
+                mismatches.append({'unitId': unit, 'recommend': 'adopt'})
+        if not page.get('LastEvaluatedKey'):
+            return reply(200, mismatches)
+        options['ExclusiveStartKey'] = page['LastEvaluatedKey']
+
+
+def admissions(dynamodb, registry, prefix, grant, request):
+    method = request['operation']
+    if grant.get('admissions_manage') is not True:
+        return reply(200, {'available': False}) if method == 'admissions' else reply(403, {'error': 'forbidden'})
+    batch = registry.get_item(Key={'administrator': 'BATCH', 'batch': prefix},
+                              ConsistentRead=True).get('Item', {})
+    admission_key = batch.get('admission_key')
+    if not admission_key:
+        return reply(200, {'available': False}) if method == 'admissions' else reply(404, {'error': 'not_found'})
+    table = dynamodb.Table(registry.name.replace('-Generator-', '-WorkerResume-', 1))
+    key = {'key': admission_key}
+    if method == 'set_admissions':
+        paused = request.get('paused')
+        if type(paused) is not bool:
+            return reply(400, {'error': 'invalid'})
+        table.update_item(Key=key, UpdateExpression='SET paused = :paused',
+                          ExpressionAttributeValues={':paused': paused})
+    else:
+        paused = table.get_item(Key=key, ConsistentRead=True).get('Item', {}).get('paused') is True
+    return reply(200, {'available': True, 'paused': paused})
+
+
+def handler(event, _context):
+    if event.get('routeKey') != os.environ.get('GENERATOR_ROUTE', 'POST /generator'):
+        return reply(404, {'error': 'not_found'})
+    context = event.get('requestContext', {})
+    claims = context.get('authorizer', {}).get('jwt', {}).get('claims', {})
+    administrator = claims.get('sub')
+    if claims.get('token_use') != 'access' or not isinstance(administrator, str) or not administrator:
+        return reply(401, {'error': 'unauthenticated'})
+
+    try:
+        body = event.get('body') or ''
+        if len(body) > 2 * MAX_BYTES:
+            return reply(413, {'error': 'too_large'})
+        if event.get('isBase64Encoded'):
+            body = base64.b64decode(body, validate=True).decode()
+        if len(body.encode()) > MAX_BYTES:
+            return reply(413, {'error': 'too_large'})
+        request = json.loads(body)
+        if not isinstance(request, dict):
+            return reply(400, {'error': 'invalid'})
+
+        db, table, s3, bucket = resources()
+        operation = request.get('operation')
+        if operation == 'list':
+            return reply(200, batches(table, administrator))
+
+        task, batch, filename = (request.get(key) for key in ('task', 'batch', 'filename'))
+        if not all(valid_part(part) for part in (task, batch)):
+            return reply(400, {'error': 'invalid'})
+        admin_view = operation in ('acl_records', 'data_records', 'storage', 'health')
+        manages_admissions = operation in ('admissions', 'set_admissions')
+        if not (admin_view or manages_admissions) and (operation not in ('read', 'write') or not isinstance(filename, str) or filename not in FILES):
+            return reply(400, {'error': 'invalid'})
+        prefix = f'{task}/{batch}'
+        grant = table.get_item(Key={'administrator': administrator, 'batch': prefix},
+                               ConsistentRead=True).get('Item', {})
+        if manages_admissions:
+            return admissions(db, table, prefix, grant, request)
+        if admin_view:
+            if grant.get('records_read') is not True:
+                return reply(403, {'error': 'forbidden'})
+            registered = table.get_item(Key={'administrator': 'BATCH', 'batch': prefix},
+                                        ConsistentRead=True).get('Item')
+            if not registered:
+                return reply(404, {'error': 'not_found'})
+            if operation == 'storage':
+                return list_storage(s3, bucket, prefix, request.get('cursor'))
+            if operation == 'health':
+                return deployment_health(db, registered.get('acl_table'), s3, bucket, prefix,
+                                         context.get('http', {}).get('sourceIp'))
+            return read_records(db, registered, request)
+        key = f'{prefix}/Task/{filename}'
+        if operation == 'read':
+            if not may_read(grant):
+                return reply(403, {'error': 'forbidden'})
+            data, error = read_config(s3, bucket, key)
+            if error:
+                return error
+            if filename == 'hits.json' and grant.get('write') is not True:
+                # Templates must not carry the source batch's live tokens.
+                data = [{**hit, 'token_input': token_hex(16), 'token_output': token_hex(16)} for hit in data]
+            return reply(200, data)
+
+        if grant.get('write') is not True:
+            return reply(403, {'error': 'forbidden'})
+        if not table.get_item(Key={'administrator': 'BATCH', 'batch': prefix},
+                              ConsistentRead=True).get('Item'):
+            return reply(403, {'error': 'forbidden'})
+        if 'data' not in request:
+            return reply(400, {'error': 'invalid'})
+        payload = json.dumps(request['data'], ensure_ascii=False, separators=(',', ':'), allow_nan=False)
+        s3.put_object(Bucket=bucket, Key=key, Body=payload.encode(),
+                      ContentType='application/json', CacheControl='private, no-cache')
+        return reply(200, {'saved': True})
+    except (ValueError, UnicodeError):
+        return reply(400, {'error': 'invalid'})
+    except ClientError as error:
+        code = error.response['Error']['Code']
+        if code in ('NoSuchKey', '404'):
+            return reply(404, {'error': 'not_found'})
+        print(f'Generator storage error: {code}')
+        return reply(503, {'error': 'unavailable'})
+'''
+
+
+def generator_path_part(value):
+    return (isinstance(value, str) and value not in ('', '.', '..') and len(value.encode()) <= 500
+            and all(part.isprintable() and part not in '/\\*?' for part in value))
+
+
+GENERATOR_SCHEMA = [
+    {'AttributeName': 'administrator', 'KeyType': 'HASH'},
+    {'AttributeName': 'batch', 'KeyType': 'RANGE'}
+]
+
+
+def register_generator_batch(session, region, bucket, deploy_bucket, task, batch, acl, data, logger):
+    installation = hashlib.sha256(bucket.encode()).hexdigest()[:12]
+    table = f'Crowd_Frame-Generator-{installation}'
+    prefix = f'{task}/{batch}'
+    db = session.client('dynamodb')
+    description = describe_table(db, table)
+    key = {'administrator': {'S': 'BATCH'}, 'batch': {'S': prefix}}
+    if description:
+        require_settings(description, {'KeySchema': GENERATOR_SCHEMA}, table)
+        if db.get_item(TableName=table, Key=key, ConsistentRead=True).get('Item'):
+            return table, installation
+
+    # Preserve the administrator mode of any batch deployed before the shared Generator.
+    if any(describe_table(db, name) for name in (acl, data, logger)):
+        return None
+    legacy_suffix = hashlib.sha256(f'{bucket}/{prefix}/'.encode()).hexdigest()[:12]
+    iam = session.client('iam')
+    try:
+        iam.get_role(RoleName=f'CrowdFrameAdministrators-{region}-{legacy_suffix}')
+        return None
+    except iam.exceptions.NoSuchEntityException:
+        pass
+    if session.client('s3').list_objects_v2(Bucket=deploy_bucket, Prefix=f'{prefix}/', MaxKeys=1).get('Contents'):
+        return None
+    if not generator_path_part(task) or not generator_path_part(batch):
+        raise ValueError('The Generator requires task and batch names without path separators.')
+
+    if not description:
+        try:
+            db.create_table(TableName=table, KeySchema=GENERATOR_SCHEMA, BillingMode='PAY_PER_REQUEST',
+                            AttributeDefinitions=[{'AttributeName': entry['AttributeName'], 'AttributeType': 'S'}
+                                                  for entry in GENERATOR_SCHEMA],
+                            Tags=[{'Key': 'Crowd_Frame', 'Value': 'generator'}])
+        except db.exceptions.ResourceInUseException:
+            pass
+        db.get_waiter('table_exists').wait(TableName=table)
+        require_settings(describe_table(db, table), {'KeySchema': GENERATOR_SCHEMA}, table)
+    try:
+        db.put_item(TableName=table, Item=key, ConditionExpression='attribute_not_exists(administrator)')
+    except db.exceptions.ConditionalCheckFailedException:
+        pass
+    return table, installation
+
+
+def generator_record_tags(installation, task, batch):
+    scope = hashlib.sha256(f'{task}/{batch}'.encode()).hexdigest()
+    return [{'Key': 'CrowdFrameGenerator', 'Value': installation}, {'Key': 'CrowdFrameGeneratorBatch', 'Value': scope}]
+
+
+def register_generator_record_tables(db, setup, task, batch, acl, data):
+    table, installation = setup
+    for name in (acl, data):
+        db.get_waiter('table_exists').wait(TableName=name)
+        arn = db.describe_table(TableName=name)['Table']['TableArn']
+        tags = db.list_tags_of_resource(ResourceArn=arn)['Tags']
+        if not all(tag in tags for tag in generator_record_tags(installation, task, batch)):
+            raise RuntimeError(f'{name}: table ownership differs. Review the existing table before retrying.')
+    db.update_item(TableName=table,
+                   Key={'administrator': {'S': 'BATCH'}, 'batch': {'S': f'{task}/{batch}'}},
+                   UpdateExpression='SET acl_table = :acl, data_table = :data',
+                   ConditionExpression=('attribute_exists(administrator) AND '
+                                        '(attribute_not_exists(acl_table) OR acl_table = :acl) AND '
+                                        '(attribute_not_exists(data_table) OR data_table = :data)'),
+                   ExpressionAttributeValues={':acl': {'S': acl}, ':data': {'S': data}})
+
+
+def configure_generator_role(iam, region, account, table, function, bucket, iam_path):
+    name = f'CrowdFrameGenerator-{region}-{table.rsplit("-", 1)[-1]}'
+    policy_name = 'CrowdFrameGenerator'
+    trust = {'Version': '2012-10-17', 'Statement': [
+        {'Effect': 'Allow', 'Principal': {'Service': 'lambda.amazonaws.com'}, 'Action': 'sts:AssumeRole'}
+    ]}
+    table_arn = f'arn:aws:dynamodb:{region}:{account}:table/Crowd_Frame-'
+    condition = {'StringEquals': {'aws:ResourceTag/CrowdFrameGenerator': table.rsplit('-', 1)[-1]}}
+    policy = {'Version': '2012-10-17', 'Statement': [
+        {'Effect': 'Allow', 'Action': 'dynamodb:Scan',
+         'Resource': [f'{table_arn}*_ACL', f'{table_arn}*_ACL/index/unit_id-index'],
+         'Condition': condition},
+        {'Effect': 'Allow', 'Action': 'dynamodb:Query', 'Resource': [f'{table_arn}*_Data', f'{table_arn}*_ACL', f'{table_arn}*_ACL/index/ip_address-index'],
+         'Condition': condition},
+        {'Effect': 'Allow', 'Action': ['dynamodb:GetItem', 'dynamodb:Query'],
+         'Resource': f'arn:aws:dynamodb:{region}:{account}:table/{table}'},
+        {'Effect': 'Allow', 'Action': ['dynamodb:GetItem', 'dynamodb:UpdateItem'],
+         'Resource': f'arn:aws:dynamodb:{region}:{account}:table/{table.replace("-Generator-", "-WorkerResume-", 1)}',
+         'Condition': {'ForAllValues:StringLike': {'dynamodb:LeadingKeys': ['ADMISSION#*']},
+                       'Null': {'dynamodb:LeadingKeys': 'false'}}},
+        {'Effect': 'Allow', 'Action': 's3:ListBucket', 'Resource': f'arn:aws:s3:::{bucket}',
+         'Condition': {'StringLike': {'s3:prefix': '?*/?*/'}}},
+        {'Effect': 'Allow', 'Action': ['s3:GetObject', 's3:PutObject'],
+         'Resource': [f'arn:aws:s3:::{bucket}/*/*/Task/{name}' for name in sorted(task_config_filenames)]},
+        {'Effect': 'Allow', 'Action': ['logs:CreateLogGroup', 'logs:CreateLogStream', 'logs:PutLogEvents'],
+         'Resource': f'arn:aws:logs:{region}:{account}:log-group:/aws/lambda/{function}:*'}
+    ]}
+    try:
+        role = iam.get_role(RoleName=name)['Role']
+    except iam.exceptions.NoSuchEntityException:
+        role = iam.create_role(RoleName=name, Path=iam_path, AssumeRolePolicyDocument=json.dumps(trust))['Role']
+    require_settings(role, {'Path': iam_path, 'AssumeRolePolicyDocument': trust}, name)
+    if role.get('PermissionsBoundary') or iam.list_attached_role_policies(RoleName=name)['AttachedPolicies']:
+        raise RuntimeError(f'{name}: unexpected role permissions.')
+    if set(iam.list_role_policies(RoleName=name)['PolicyNames']) - {policy_name}:
+        raise RuntimeError(f'{name}: unexpected inline policies.')
+    try:
+        existing = iam.get_role_policy(RoleName=name, PolicyName=policy_name)['PolicyDocument']
+        if existing != policy:
+            raise RuntimeError(f'{name}: permissions differ.')
+    except iam.exceptions.NoSuchEntityException:
+        iam.put_role_policy(RoleName=name, PolicyName=policy_name, PolicyDocument=json.dumps(policy))
+    return role['Arn']
+
+
+def configure_generator_lambda(session, region, account, table, installation, bucket, route, iam_path):
+    function = f'Crowd_Frame-Generator-{installation}'
+    client = session.client('lambda')
+    package = BytesIO()
+    with ZipFile(package, 'w') as archive:
+        archive.writestr(ZipInfo('generator.py'), GENERATOR_LAMBDA_SOURCE.encode())
+    code = package.getvalue()
+    version = {'CodeSha256': b64encode(hashlib.sha256(code).digest()).decode(),
+               'State': 'Active', 'LastUpdateStatus': 'Successful'}
+    try:
+        config = client.get_function_configuration(FunctionName=function)
+    except client.exceptions.ResourceNotFoundException:
+        config = None
+    if config:
+        require_settings(config, version, function)
+    role = configure_generator_role(session.client('iam'), region, account, table, function, bucket, iam_path)
+    expected = {'Role': role, 'Handler': 'generator.handler', 'Runtime': 'python3.13', 'Timeout': 25,
+                'Environment': {'Variables': {
+                    'GENERATOR_BUCKET': bucket, 'GENERATOR_ACCESS_TABLE': table, 'GENERATOR_ROUTE': route
+                }}}
+    if config is None:
+        for attempt in range(15):
+            try:
+                client.create_function(FunctionName=function, Code={'ZipFile': code}, **expected)
+                break
+            except client.exceptions.InvalidParameterValueException as error:
+                if attempt == 14 or 'cannot be assumed' not in str(error):
+                    raise
+                time.sleep(2)
+        client.get_waiter('function_active_v2').wait(FunctionName=function)
+        config = client.get_function_configuration(FunctionName=function)
+    require_settings(config, {**expected, **version}, function)
+    return client, config['FunctionArn']
+
+
+def configure_generator_route(session, region, account, api_id, installation, pool, app, client, arn, origins):
+    api = session.client('apigatewayv2')
+    name = f'CrowdFrameGenerator-{installation}'
+    path = f'/generator/{installation}'
+    required = {'AuthorizerType': 'JWT', 'IdentitySource': ['$request.header.Authorization'],
+                'JwtConfiguration': {'Issuer': f'https://cognito-idp.{region}.amazonaws.com/{pool}',
+                                     'Audience': [app]}}
+    auth = find_named(api, 'get_authorizers', 'Items', 'Name', name, ApiId=api_id)
+    if auth:
+        require_settings(auth, required, name)
+    else:
+        auth = api.create_authorizer(ApiId=api_id, Name=name, **required)
+
+    source_arn = f'arn:aws:execute-api:{region}:{account}:{api_id}/$default/POST{path}'
+    sid = f'Generator-{api_id}'
+    try:
+        client.add_permission(FunctionName=arn, StatementId=sid, Action='lambda:InvokeFunction',
+                              Principal='apigateway.amazonaws.com', SourceArn=source_arn, SourceAccount=account)
+    except client.exceptions.ResourceConflictException:
+        statements = json.loads(client.get_policy(FunctionName=arn)['Policy'])['Statement']
+        require_settings(next((item for item in statements if item['Sid'] == sid), {}), {
+            'Effect': 'Allow', 'Action': 'lambda:InvokeFunction', 'Principal': {'Service': 'apigateway.amazonaws.com'},
+            'Condition': {'ArnLike': {'AWS:SourceArn': source_arn}, 'StringEquals': {'AWS:SourceAccount': account}}
+        }, name)
+
+    integration = find_named(api, 'get_integrations', 'Items', 'IntegrationUri', arn, ApiId=api_id)
+    required = {'IntegrationType': 'AWS_PROXY', 'IntegrationMethod': 'POST', 'PayloadFormatVersion': '2.0'}
+    if integration:
+        require_settings(integration, required, name)
+    else:
+        integration = api.create_integration(ApiId=api_id, IntegrationUri=arn, TimeoutInMillis=26_000, **required)
+    route = f'POST {path}'
+    required = {'Target': f"integrations/{integration['IntegrationId']}", 'AuthorizationType': 'JWT',
+                'AuthorizerId': auth['AuthorizerId'], 'AuthorizationScopes': ['aws.cognito.signin.user.admin']}
+    current = find_named(api, 'get_routes', 'Items', 'RouteKey', route, ApiId=api_id)
+    if current:
+        require_settings(current, required, route)
+    else:
+        api.create_route(ApiId=api_id, RouteKey=route, **required)
+
+    cors = api.get_api(ApiId=api_id).get('CorsConfiguration', {})
+    required = {
+        'AllowOrigins': list(dict.fromkeys(cors.get('AllowOrigins', []) + list(origins))),
+        'AllowHeaders': list(dict.fromkeys(cors.get('AllowHeaders', []) + ['authorization', 'content-type'])),
+        'AllowMethods': list(dict.fromkeys(cors.get('AllowMethods', []) + ['POST', 'OPTIONS']))
+    }
+    if any(cors.get(key) != value for key, value in required.items()):
+        api.update_api(ApiId=api_id, CorsConfiguration={**cors, **required})
+    return path
+
+
+def grant_generator_access(db, table, administrator, task, batch, *, write=False, records_read=False, admissions_manage=False):
+    key = {'administrator': {'S': administrator}, 'batch': {'S': f'{task}/{batch}'}}
+    expected = {'read': {'BOOL': True}, 'write': {'BOOL': write}}
+    if records_read:
+        expected['records_read'] = {'BOOL': True}
+    if admissions_manage:
+        expected['admissions_manage'] = {'BOOL': True}
+    try:
+        db.put_item(TableName=table, Item={**key, **expected},
+                    ConditionExpression='attribute_not_exists(administrator)')
+    except db.exceptions.ConditionalCheckFailedException:
+        saved = db.get_item(TableName=table, Key=key, ConsistentRead=True).get('Item', {})
+        require_settings(saved, expected, key['batch']['S'])
+
+
+def configure_generator(session, region, account, bucket, task, batch, setup, api_id, origins,
+                        username, password, iam_path, resume=None):
+    table, installation = setup
+    idp = session.client('cognito-idp')
+    pool, app = configure_administrator_pool(idp, f'Crowd_Frame-Generator-{installation}', 'Crowd_Frame-Generator')
+    user = ensure_administrator_user(idp, pool, username, password)
+    subject = next(item['Value'] for item in user.get('UserAttributes', user.get('Attributes', []))
+                   if item['Name'] == 'sub')
+    db = session.client('dynamodb')
+    grant = db.get_item(TableName=table, Key={'administrator': {'S': subject}, 'batch': {'S': f'{task}/{batch}'}},
+                        ConsistentRead=True).get('Item')
+    if not grant:
+        # A reused username can gain a new grant only with its current password.
+        auth = idp.initiate_auth(ClientId=app, AuthFlow='USER_PASSWORD_AUTH',
+                                 AuthParameters={'USERNAME': username, 'PASSWORD': password})
+        if 'AuthenticationResult' not in auth:
+            raise RuntimeError(f'{username}: complete administrator authentication before adding a batch.')
+        token = auth['AuthenticationResult'].get('RefreshToken')
+        if token:
+            idp.revoke_token(ClientId=app, Token=token)
+    route = f'POST /generator/{installation}'
+    client, arn = configure_generator_lambda(session, region, account, table, installation, bucket, route, iam_path)
+    path = configure_generator_route(session, region, account, api_id, installation, pool, app, client, arn, origins)
+    can_manage_admissions = bool(resume and resume.shared)
+    if can_manage_admissions:
+        require_settings({'installation': resume.installation}, {'installation': installation}, table)
+        db.update_item(TableName=table,
+                       Key={'administrator': {'S': 'BATCH'}, 'batch': {'S': f'{task}/{batch}'}},
+                       UpdateExpression='SET admission_key = :admission',
+                       ConditionExpression=('attribute_exists(administrator) AND '
+                                            '(attribute_not_exists(admission_key) OR admission_key = :admission)'),
+                       ExpressionAttributeValues={':admission': {'S': f'ADMISSION#{resume.scope}'}})
+    grant_generator_access(db, table, subject, task, batch, write=True, records_read=True,
+                           admissions_manage=can_manage_admissions)
+    return {'cognito_user_pool_id': pool, 'cognito_client_id': app, 'generator_path': path}
 
 def stop_sequence():
     console.print('\n\n')
@@ -1167,18 +1688,25 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
     supports_resume = (not task_settings_file.exists()
                        or read_json(task_settings_file).get('modality') != 'conversational')
     setup_dynamodb = setup_session.client('dynamodb')
+    generator_setup = register_generator_batch(
+        setup_session, aws_region, aws_private_bucket, aws_deploy_bucket, task_name, batch_name,
+        table_acl_name, table_data_name, table_logging_name
+    )
     resume = register_resume_batch(
         setup_dynamodb, iam_client, aws_region, aws_account_id, aws_private_bucket, task_name, batch_name,
         table_acl_name, table_data_name, supports_resume
     )
-    batch_dynamodb = setup_dynamodb if resume else dynamodb_client
+    batch_dynamodb = setup_dynamodb if resume or generator_setup else dynamodb_client
+    generator_tags = generator_record_tags(generator_setup[1], task_name, batch_name) if generator_setup else []
 
     console.rule(f"{step_index} - Table [cyan underline]{table_data_name}[/cyan underline] Setup")
     step_index = step_index + 1
 
     try:
         table_name = table_data_name
-        options = resume_table_options(aws_region, aws_account_id, table_name, *resume[1:]) if resume else {}
+        options = resume_table_options(aws_region, aws_account_id, table_name, resume.installation, resume.scope) if resume else {}
+        if generator_tags:
+            options['Tags'] = options.get('Tags', []) + generator_tags
         table = batch_dynamodb.create_table(
             TableName=table_name,
             AttributeDefinitions=[
@@ -1222,7 +1750,9 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
 
     try:
         table_name = table_acl_name
-        options = resume_table_options(aws_region, aws_account_id, table_name, *resume[1:]) if resume else {}
+        options = resume_table_options(aws_region, aws_account_id, table_name, resume.installation, resume.scope) if resume else {}
+        if generator_tags:
+            options['Tags'] = options.get('Tags', []) + generator_tags
         table = batch_dynamodb.create_table(
             TableName=table_name,
             AttributeDefinitions=[
@@ -1296,8 +1826,12 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
     if resume:
         for table_name in (table_acl_name, table_data_name):
             verify_resume_table(
-                batch_dynamodb, table_name, resume_table_options(aws_region, aws_account_id, table_name, *resume[1:])
+                batch_dynamodb, table_name, resume_table_options(aws_region, aws_account_id, table_name, resume.installation, resume.scope)
             )
+
+    if generator_setup:
+        register_generator_record_tables(setup_dynamodb, generator_setup, task_name, batch_name,
+                                         table_acl_name, table_data_name)
 
     console.rule(f"{step_index} - API Gateway {api_gateway_name} Setup")
     step_index = step_index + 1
@@ -1305,7 +1839,8 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
     status.start()
     status.update(f"Creating gateway")
 
-    api_gateway_available = api_gateway_client.get_apis()['Items']
+    api_gateway_available = [item for page in api_gateway_client.get_paginator('get_apis').paginate()
+                             for item in page['Items']]
     if not any(api for api in api_gateway_available if api['Name'] == api_gateway_name):
         response = api_gateway_client.create_api(
             CorsConfiguration={
@@ -1337,16 +1872,16 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
         serialize_json(folder_aws_generated_path, f"api_gateway_{api_gateway_name}.json", response)
         console.print(f"[green]API Gateway created, HTTP STATUS CODE: {response['ResponseMetadata']['HTTPStatusCode']}.")
     else:
-        console.print(f"[yellow]API Gateway already created, HTTP STATUS CODE: {response['ResponseMetadata']['HTTPStatusCode']}.")
+        console.print("[yellow]API Gateway already created.")
         api_gateway = [api for api in api_gateway_available if api['Name'] == api_gateway_name][0]
         origin_allowed = f"https://{aws_deploy_bucket}.s3.{aws_region}.amazonaws.com"
-        origins_already_allowed = api_gateway['CorsConfiguration'].get('AllowOrigins', [])
+        cors_configuration = api_gateway.get('CorsConfiguration', {})
+        origins_already_allowed = cors_configuration.get('AllowOrigins', [])
         if origin_allowed not in origins_already_allowed:
-            origins_already_allowed.append(origin_allowed)
-            api_gateway['CorsConfiguration']['AllowOrigins'] = origins_already_allowed
             cors_configuration = {
-                "AllowOrigins": api_gateway['CorsConfiguration']['AllowOrigins'],
-                "AllowMethods": ["GET", "POST", "OPTIONS"]
+                **cors_configuration,
+                "AllowOrigins": [*origins_already_allowed, origin_allowed],
+                "AllowMethods": list(dict.fromkeys(cors_configuration.get('AllowMethods', []) + ["GET", "POST", "OPTIONS"]))
             }
             response = api_gateway_client.update_api(ApiId=api_gateway['ApiId'], CorsConfiguration=cors_configuration)
             console.print(f"CORS configuration updated")
@@ -1356,10 +1891,9 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
     console.print(f"Endpoint: [cyan]{api_gateway['ApiEndpoint']}[/cyan]")
 
     status.update(f"Fetching available integrations")
-    api_integrations = api_gateway_client.get_integrations(
-        ApiId=api_gateway['ApiId'],
-        MaxResults='5',
-    )['Items']
+    api_integrations = [item for page in api_gateway_client.get_paginator('get_integrations').paginate(
+        ApiId=api_gateway['ApiId']
+    ) for item in page['Items']]
 
     status.update("Creating Brave HTTP proxy integration")
     brave_integration_uri = "https://api.search.brave.com/res/v1/web/search"
@@ -1424,10 +1958,9 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
     )
 
     status.update(f"Fetching available API routes")
-    api_routes = api_gateway_client.get_routes(
-        ApiId=api_gateway['ApiId'],
-        MaxResults='5',
-    )['Items']
+    api_routes = [item for page in api_gateway_client.get_paginator('get_routes').paginate(
+        ApiId=api_gateway['ApiId']
+    ) for item in page['Items']]
 
     brave_route_name = "GET /brave"
     status.update(f"Creating {brave_route_name} api route")
@@ -1501,8 +2034,8 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
             AutoDeploy=True
         )
         console.print(f"[green]Deployment stage created, HTTP STATUS CODE: {response['ResponseMetadata']['HTTPStatusCode']}.")
-    except api_gateway_client.exceptions.ConflictException as error:
-        console.print(f"[yellow]Deployment stage already created, HTTP STATUS CODE: {response['ResponseMetadata']['HTTPStatusCode']}.")
+    except api_gateway_client.exceptions.ConflictException:
+        console.print("[yellow]Deployment stage already created.")
     response = api_gateway_client.get_stage(
         ApiId=api_gateway['ApiId'],
         StageName="$default",
@@ -1998,7 +2531,8 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
     worker_configuration = configure_workers(
         setup_session.client('cognito-identity'), iam_client,
         aws_region, aws_account_id, aws_private_bucket, aws_deploy_bucket, aws_dataset_bucket,
-        task_name, batch_name, table_acl_name, table_data_name, iam_path, resume_invoke_arn
+        task_name, batch_name, table_acl_name, table_data_name, iam_path, resume_invoke_arn,
+        shared_installation=resume.installation if resume and resume.shared else None
     )
     serialize_json(folder_aws_generated_path, 'cognito_workers.json', worker_configuration)
     console.print('[green]Cognito worker access configured for this task/batch.')
@@ -2148,6 +2682,8 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
         )
         if response['Actions'] or response.get('NextToken'):
             console.print("[yellow]Existing budget actions are kept as configured. Review their targets for the new worker role.")
+        elif resume and resume.shared:
+            console.print("[yellow]No automatic IAM budget action was created for the shared worker role.")
         else:
             budget_users = [config_user_name, mturk_user_name]
             configure_worker_budget(
@@ -2190,11 +2726,21 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
 
     status.start()
     status.update('Configuring administrator authentication')
-    admin_configuration = configure_administrators(
-        setup_session.client('cognito-idp'), setup_session.client('cognito-identity'), iam_client,
-        aws_region, aws_account_id, aws_private_bucket, task_name, batch_name,
-        table_acl_name, table_data_name, table_logging_name, admin_user, admin_password, iam_path
-    )
+    if generator_setup:
+        admin_configuration = configure_generator(
+            setup_session, aws_region, aws_account_id, aws_private_bucket, task_name, batch_name,
+            generator_setup, api_gateway['ApiId'],
+            (f'https://{cloudfront_endpoint}', f'https://{aws_deploy_bucket}.s3.{aws_region}.amazonaws.com',
+             'http://localhost:4200', 'http://127.0.0.1:4200'),
+            admin_user, admin_password, iam_path, resume
+        )
+        admin_configuration['generator_api_endpoint'] = f"{api_stage_endpoint}{admin_configuration['generator_path']}"
+    else:
+        admin_configuration = configure_administrators(
+            setup_session.client('cognito-idp'), setup_session.client('cognito-identity'), iam_client,
+            aws_region, aws_account_id, aws_private_bucket, task_name, batch_name,
+            table_acl_name, table_data_name, table_logging_name, admin_user, admin_password, iam_path
+        )
     serialize_json(folder_aws_generated_path, 'cognito_administrators.json', admin_configuration)
     console.print('[green]Cognito administrator login configured. Existing account passwords were not changed.')
 
@@ -2226,8 +2772,9 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
         "worker_resume_endpoint": worker_resume_endpoint,
         "cognito_user_pool_id": admin_configuration['cognito_user_pool_id'],
         "cognito_client_id": admin_configuration['cognito_client_id'],
-        "cognito_identity_pool_id": admin_configuration['cognito_identity_pool_id'],
-        "prolific_completion_code": prolific_completion_code if prolific_completion_code else 'false',
+        "cognito_identity_pool_id": admin_configuration.get('cognito_identity_pool_id', ''),
+        "generator_api_endpoint": admin_configuration.get('generator_api_endpoint', ''),
+        "prolific_completion_code": prolific_completion_code if not resume and prolific_completion_code else 'false',
         "brave_api_key": brave_api_key,
         "google_api_key": google_api_key,
         "google_cx": google_cx,
@@ -2286,8 +2833,9 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
         "worker_resume_endpoint": worker_resume_endpoint,
         "cognito_user_pool_id": admin_configuration['cognito_user_pool_id'],
         "cognito_client_id": admin_configuration['cognito_client_id'],
-        "cognito_identity_pool_id": admin_configuration['cognito_identity_pool_id'],
-        "prolific_completion_code": prolific_completion_code if prolific_completion_code else 'false',
+        "cognito_identity_pool_id": admin_configuration.get('cognito_identity_pool_id', ''),
+        "generator_api_endpoint": admin_configuration.get('generator_api_endpoint', ''),
+        "prolific_completion_code": prolific_completion_code if not resume and prolific_completion_code else 'false',
         "brave_api_key": brave_api_key,
         "pubmed_api_key": pubmed_api_key,
         "google_api_key": google_api_key,
@@ -3042,34 +3590,28 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
         status.start()
         status.update("Checking Prolific study existence")
 
-        study_list_resp = requests.get(
-            "https://api.prolific.com/api/v1/studies/",
-            headers=headers,
-        )
+        study_url = "https://api.prolific.com/api/v1/studies/"
+        study_matches = []
+        seen_study_pages = set()
+        while study_url:
+            parsed = urlparse(study_url)
+            if (parsed.scheme, parsed.netloc, parsed.path) != ('https', 'api.prolific.com', '/api/v1/studies/'):
+                raise RuntimeError("Unexpected Prolific study list URL.")
+            if study_url in seen_study_pages:
+                raise RuntimeError("Prolific repeated a page of the study list.")
+            seen_study_pages.add(study_url)
+            response = requests.get(study_url, headers=headers, timeout=30)
+            response.raise_for_status()
+            page = response.json()
+            study_matches.extend(study for study in page.get("results", [])
+                                 if study.get("internal_name") == f"{task_name}_{batch_name}")
+            study_url = page.get("next")
 
-        if not study_list_resp.ok:
-            console.print(
-                f"[red]Failed to list studies: {study_list_resp.status_code}[/red]"
-            )
-            console.print(study_list_resp.text)
-            raise SystemExit(1)
-
-        study_list = study_list_resp.json().get("results", [])
-
-        study_current = None
-        for study_data in study_list:
-            if study_data.get("internal_name") == f"{task_name}_{batch_name}":
-                study_current = study_data
-                console.print(
-                    "Prolific study detected. "
-                    f"ID: [blue]{study_current['id']}[/blue], "
-                    f"Name (Internal): [green]{study_current['internal_name']}[/green]"
-                )
-                console.print(
-                    "[yellow]Existing Prolific study found; "
-                    "no update performed by init script.[/yellow]"
-                )
-                break
+        if len(study_matches) > 1:
+            raise RuntimeError("Multiple Prolific studies match the task and batch.")
+        study_current = next(iter(study_matches), None)
+        if study_current:
+            console.print(f"Existing Prolific study found: [blue]{study_current['id']}[/blue]. Settings kept.")
 
         if study_current is None:
             status.update("Creating Prolific study")
@@ -3087,16 +3629,7 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
                 + "&platform=prolific"
             )
 
-            prolific_completion_code_env = os.getenv("prolific_completion_code")
-            if prolific_completion_code_env:
-                completion_code = prolific_completion_code_env
-            else:
-                completion_code = (
-                    f"{task_name}_{batch_name}_OK"
-                    .replace("-", "")
-                    .replace(" ", "")
-                    .upper()
-                )
+            completion_code = prolific_completion_code or token_hex(8).upper()
 
             study_data = {
                 "name": task_title if task_title else task_name,
@@ -3132,7 +3665,8 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
             )
 
             if response.status_code == 201:
-                study = response.json()
+                study_current = response.json()
+                study = study_current
                 study_id = study.get("id")
                 study_name = study.get("name") or study.get("internal_name", "<unknown>")
                 study_status = study.get("status", "<unknown>")
@@ -3171,7 +3705,21 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
 
                 except ValueError:
                     console.print(response.text)
+                response.raise_for_status()
+                raise RuntimeError("Prolific did not return a newly created study.")
 
+        if resume:
+            study_response = requests.get(
+                f"https://api.prolific.com/api/v1/studies/{study_current['id']}/", headers=headers, timeout=30
+            )
+            study_response.raise_for_status()
+            codes = [item["code"] for item in study_response.json().get("completion_codes", [])
+                     if item.get("code_type") == "COMPLETED" and item.get("code")]
+            if prolific_completion_code:
+                codes = [code for code in codes if code == prolific_completion_code]
+            if len(codes) != 1:
+                raise RuntimeError("Set prolific_completion_code to one completed code from this Prolific study.")
+            configure_prolific_completion(setup_dynamodb, resume, codes[0])
 
     console.rule(
         f"{step_index} - Task [cyan underline]{task_name}[/cyan underline]/[yellow underline]{batch_name}[/yellow underline] build"

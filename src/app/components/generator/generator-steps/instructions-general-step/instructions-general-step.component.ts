@@ -31,7 +31,7 @@ export class InstructionsGeneralStep implements OnInit {
 
     configurationSerialized: string
 
-    @Output() formEmitter: EventEmitter<UntypedFormGroup>;
+    @Output() formEmitter = new EventEmitter<UntypedFormGroup>();
 
     constructor(
         configService: ConfigService,
@@ -50,14 +50,13 @@ export class InstructionsGeneralStep implements OnInit {
         this.formStep = this._formBuilder.group({
             instructions: this._formBuilder.array([])
         });
-        this.formEmitter = new EventEmitter<UntypedFormGroup>();
     }
 
     public async ngOnInit() {
         this.dataStored = []
         this.instructions().clear({emitEvent: false})
 
-        let serializedInstructions = Object.keys(localStorage).filter((key) => key.startsWith(`instruction-general-`))
+        let serializedInstructions = this.localStorageService.keys().filter((key) => key.startsWith(`instruction-general-`))
         if (serializedInstructions.length > 0) {
             serializedInstructions.forEach(key => {
                 let index = key.split("-")[2]
@@ -107,7 +106,7 @@ export class InstructionsGeneralStep implements OnInit {
     /* JSON Output */
 
     serializeConfiguration() {
-        let serializedInstructions = Object.keys(localStorage).filter((key) => key.startsWith(`instruction-general-`))
+        let serializedInstructions = this.localStorageService.keys().filter((key) => key.startsWith(`instruction-general-`))
         if (serializedInstructions.length > 0) serializedInstructions.forEach(key => this.localStorageService.removeItem(key))
         let instructionsJSON = JSON?.parse(JSON?.stringify(this.formStep?.get(`instructions`).value));
         instructionsJSON.forEach((instruction, instructionIndex) => {

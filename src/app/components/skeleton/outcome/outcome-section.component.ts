@@ -25,6 +25,7 @@ type StatusKey =
     | 'TASK_OVERBOOKING'
     | 'TASK_TIME_EXPIRED'
     | 'TASK_COMPLETED_BY_OTHERS'
+    | 'TASK_ENROLLMENT_PAUSED'
     | 'WORKER_RETURNING_BLOCK'
     | 'WORKER_BLACKLIST_CURRENT'
     | 'WORKER_BLACKLIST_PREVIOUS'
@@ -83,6 +84,7 @@ export class OutcomeSectionComponent implements OnInit {
     /** Submission tokens (source of truth lives in parent). */
     @Input() tokenInput = '';
     @Input() tokenOutput = '';
+    @Input() prolificCompletionCode?: string;
 
     /* ------------------------------------------------------
        Outputs (to parent)
@@ -180,10 +182,16 @@ export class OutcomeSectionComponent implements OnInit {
     /**
      * Prolific completion: open the completion URL with the configured code.
      */
+    get prolificCode(): string | false {
+        const env = this.configService.environment;
+        const code = env.worker_resume_endpoint ? this.prolificCompletionCode : env.prolific_completion_code;
+        return typeof code === 'string' && code ? code : false;
+    }
+
     public completeTask(): void {
-        const code = this.configService?.environment?.prolific_completion_code;
+        const code = this.prolificCode;
         if (!code) return;
-        window.open(`https://app.prolific.com/submissions/complete?cc=${code}`, '_blank');
+        window.open(`https://app.prolific.com/submissions/complete?cc=${encodeURIComponent(code)}`, '_blank', 'noopener');
     }
 
     /**

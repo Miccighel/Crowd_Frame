@@ -56,6 +56,7 @@ export class ElementPointwiseComponent implements OnInit {
     @ViewChild('container', {static: true}) container!: ElementRef;
 
     /* #################### EMITTERS #################### */
+    @Output() videoCompleted = new EventEmitter<string>();
     @Output() followingAssessmentAllowedEmitter: EventEmitter<FollowingAssessmentState>;
 
     constructor(
@@ -92,44 +93,6 @@ export class ElementPointwiseComponent implements OnInit {
             .some(attr =>
                 this.task.checkCurrentTaskType(this.task.documents[documentIndex], attr.show)
             );
-    }
-
-    public youtubeEmbedUrl(source: unknown): string | null {
-        if (typeof source !== 'string') return null;
-        let url: URL;
-        try {
-            url = new URL(source.startsWith('//') ? 'https:' + source : source);
-        } catch {
-            return null;
-        }
-        if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
-
-        const shortLink = ['youtu.be', 'www.youtu.be'].includes(url.hostname);
-        const privacyEnhanced = ['youtube-nocookie.com', 'www.youtube-nocookie.com'].includes(url.hostname);
-        const youtubeLink = ['youtube.com', 'www.youtube.com', 'm.youtube.com'].includes(url.hostname);
-        if (!youtubeLink && !shortLink && !privacyEnhanced) return null;
-
-        const path = url.pathname.replace(/\/$/, '');
-        const origin = privacyEnhanced ? 'https://www.youtube-nocookie.com' : 'https://www.youtube.com';
-        if (!shortLink && /^\/embed(?:\/[\w-]+)?$/.test(path)) {
-            return origin + path + url.search + url.hash;
-        }
-        if (privacyEnhanced) return null;
-
-        let videoId: string | null | undefined;
-        if (shortLink) videoId = /^\/([\w-]+)$/.exec(path)?.[1];
-        else if (path === '/watch') videoId = url.searchParams.get('v');
-        else videoId = /^\/shorts\/([\w-]+)$/.exec(path)?.[1];
-        if (!videoId || !/^[\w-]+$/.test(videoId)) return null;
-
-        const embedUrl = new URL(origin + '/embed/' + videoId);
-        const start = url.searchParams.get('start') || url.searchParams.get('t') ||
-            new URLSearchParams(url.hash.slice(1)).get('t') || '';
-        const parts = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/.exec(start);
-        const seconds = /^\d+$/.test(start) ? Number(start) :
-            Number(parts?.[1] ?? 0) * 3600 + Number(parts?.[2] ?? 0) * 60 + Number(parts?.[3] ?? 0);
-        if (seconds > 0 && Number.isSafeInteger(seconds)) embedUrl.searchParams.set('start', String(seconds));
-        return embedUrl.href;
     }
 
     public onVideoMetadataLoadedFromChild(event: {

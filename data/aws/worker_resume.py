@@ -5,6 +5,7 @@ import math
 import os
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 from email.utils import formatdate, parsedate_to_datetime
 from functools import cache
 from ipaddress import ip_address
@@ -16,6 +17,7 @@ from botocore.exceptions import ClientError
 
 
 ROUTE = 'POST /worker/{batch}'
+SHARED_ROUTE = 'POST /worker-shared/{batch}'
 TOKEN = re.compile(r'[a-f0-9]{64}')
 MUTABLE_ACL = ('paid', 'in_progress', 'try_current', 'try_left', 'position_current', 'status_code')
 serialize = TypeSerializer().serialize
@@ -149,6 +151,14 @@ class Participation:
             return '503'
         return None
 
+    def admission_key(self):
+        return {'key': 'ADMISSION#' + self.batch['key'].removeprefix('BATCH#')}
+
+    def admissions_paused(self):
+        if not self.batch.get('shared_workers'):
+            return False
+        return (self.get(self.table, self.admission_key()) or {}).get('paused') is True
+
     def start(self, key, client, params, ip, user_agent):
         if (not isinstance(params, dict) or len(params) > 100
                 or any(not isinstance(value, str) or len(name) > 120 or len(value) > 4096
@@ -160,6 +170,9 @@ class Participation:
         owner = f"WORKER#{self.batch['key']}#{digest(identifier)}"
         if self.get(self.table, {'key': owner}):
             raise WorkerError(409, 'personal_link')
+
+        if self.admissions_paused():
+            return {'state': 'blocked', 'status': '403'}
 
         settings = self.config('task.json')
         duration = float(settings['time_assessment']) * 3600
@@ -231,19 +244,29 @@ class Participation:
             put(self.table, session),
             put(self.acl, acl, new_acl, {'#unit': 'unit_id'})
         ]
+        if self.batch.get('shared_workers'):
+            operations.append({'ConditionCheck': {
+                'TableName': self.table, 'Key': attributes(self.admission_key()),
+                'ConditionExpression': 'attribute_not_exists(paused) OR paused = :open',
+                'ExpressionAttributeValues': attributes({':open': False})
+            }})
         for row in expired:
             condition, names, values = match_acl(row)
             operations.append(put(self.acl, {**row, 'in_progress': 'false', 'time_expired': 'true',
                                              'time_removal': arrived, 'status_code': '400'},
                                   condition, names, values))
         if not self.transact(operations):
+            if self.admissions_paused():
+                return {'state': 'blocked', 'status': '403'}
             raise WorkerError(409, 'retry_request')
         return self.view(session, acl)
 
     def load(self, key):
         session = self.get(self.table, {'key': key})
-        if not session or session['batch_key'] != self.batch['key']:
+        if not session:
             return None, None
+        if session['batch_key'] != self.batch['key']:
+            raise WorkerError(404, 'invalid_link')
         if self.now >= session['deadline']:
             raise WorkerError(410, 'expired')
         acl = self.get(self.acl, acl_key(session))
@@ -260,7 +283,72 @@ class Participation:
             state = 'retry'
         else:
             state = 'active' if acl['in_progress'] == 'true' else 'failed'
-        return {'state': state, 'acl': acl, 'allowed': int(session['allowed']), 'sequence': int(session['sequence'])}
+        worker_acl = dict(acl)
+        worker_acl.pop('token_output', None)
+        return {'state': state, 'acl': worker_acl, 'allowed': int(session['allowed']), 'sequence': int(session['sequence'])}
+
+    def completion_token(self, session, acl):
+        if acl['paid'] != 'true' or acl['in_progress'] != 'false' or not acl.get('time_completion'):
+            raise WorkerError(409, 'stale')
+        result = {'token_output': acl['token_output']}
+        scope = self.batch['key'].removeprefix('BATCH#')
+        prolific = self.get(self.table, {'key': f'PROLIFIC#{scope}'})
+        if prolific:
+            self.verify_prolific_completion(session, acl)
+            result['prolific_completion_code'] = prolific['code']
+        return result
+
+    def verify_prolific_completion(self, session, acl):
+        required_documents = set(range(len(self.assigned_hit(session)['documents'])))
+        saved_documents = set()
+        finishes = set()
+        passed_checks = set()
+        after = None
+        while True:
+            page = self.records(session, after)
+            for record in page['records']:
+                element = record.get('element')
+                action = record.get('action')
+                if element == 'document' and action in ('Back', 'Next', 'Finish'):
+                    saved_documents.add(int(record['index']))
+                if record['try'] != acl['try_current']:
+                    continue
+                sequence = int(record['sequence_number'])
+                if element in ('document', 'questionnaire') and action == 'Finish':
+                    finishes.add(sequence)
+                elif element == 'checks':
+                    checks = json.loads(record['data']).get('checks') or {}
+                    gold = checks.get('goldChecks')
+                    if (checks.get('globalOutcome') is True and checks.get('globalFormValidity') is True
+                            and checks.get('timeSpentCheck') is True
+                            and isinstance(gold, list) and all(check is True for check in gold)):
+                        passed_checks.add(sequence)
+            after = page['after']
+            if after is None:
+                break
+        # A retry can reuse a response saved in an earlier attempt.
+        if not required_documents.issubset(saved_documents) or not any(
+                sequence + 1 in passed_checks for sequence in finishes):
+            raise WorkerError(409, 'stale')
+
+    def assigned_hit(self, session):
+        for hit in self.config('hits.json'):
+            if hit['unit_id'] == session['unit_id']:
+                return {key: value for key, value in hit.items() if key != 'token_output'}
+        raise WorkerError(404, 'invalid_link')
+
+    def setup(self, session, acl):
+        if self.view(session, acl)['state'] not in ('active', 'retry'):
+            raise WorkerError(409, 'stale')
+        filenames = ('task.json', 'instructions_general.json', 'search_engine.json',
+                     'questionnaires.json', 'instructions_evaluation.json', 'dimensions.json')
+        # Fetch the worker configuration together with the assigned HIT.
+        with ThreadPoolExecutor(max_workers=7) as executor:
+            hit = executor.submit(self.assigned_hit, session)
+            settings, general, search, questionnaires, evaluation, dimensions = executor.map(self.config, filenames)
+            return {'hit': hit.result(), 'task_settings': settings, 'general_instructions': general,
+                    'search_engine_settings': search, 'questionnaires': questionnaires,
+                    'evaluation_instructions': evaluation, 'dimensions': dimensions}
 
     def change(self, session, acl, changes, *, client=None, sequence=None, records=()):
         next_session = {**session, 'revision': session['revision'] + 1}
@@ -306,7 +394,15 @@ class Participation:
             ExpressionAttributeValues=attributes({':identifier': session['identifier'], ':prefix': prefix}),
             **arguments
         )
-        return {'records': [read_item(item) for item in page['Items']],
+        records = [read_item(item) for item in page['Items']]
+        for record in records:
+            if record.get('element') == 'data':
+                data = json.loads(record['data'])
+                for fields in (data.get('task'), (data.get('worker') or {}).get('paramsFetched')):
+                    if isinstance(fields, dict):
+                        fields.pop('token_output', None)
+                record['data'] = json.dumps(data, ensure_ascii=False, separators=(',', ':'))
+        return {'records': records,
                 'after': page.get('LastEvaluatedKey', {}).get('sequence', {}).get('S')}
 
     def save(self, session, acl, request):
@@ -387,7 +483,8 @@ def handler(event, _context):
     try:
         scope = (event.get('pathParameters') or {}).get('batch', '')
         context = event['requestContext']
-        if event.get('routeKey') != ROUTE or not re.fullmatch(r'[a-f0-9]{32}', scope):
+        route = event.get('routeKey')
+        if route not in (ROUTE, SHARED_ROUTE) or not re.fullmatch(r'[a-f0-9]{32}', scope):
             raise WorkerError(404, 'invalid_link')
         table = os.environ['RESUME_TABLE']
         db = aws_client('dynamodb')
@@ -396,7 +493,8 @@ def handler(event, _context):
         if not batch.get('Item'):
             raise WorkerError(404, 'invalid_link')
         batch = read_item(batch['Item'])
-        if not principal.startswith(batch['principal']):
+        shared = batch.get('shared_workers') is True
+        if shared != (route == SHARED_ROUTE) or not principal.startswith(batch['principal']):
             raise WorkerError(403, 'forbidden')
         body = event.get('body') or ''
         if event.get('isBase64Encoded'):
@@ -423,6 +521,12 @@ def handler(event, _context):
             result = participation.open(session, acl, client)
         elif client != session['client']:
             raise WorkerError(409, 'stale')
+        elif operation == 'completion_token':
+            result = participation.completion_token(session, acl)
+        elif operation == 'setup' and shared:
+            result = participation.setup(session, acl)
+        elif operation == 'hit':
+            result = participation.assigned_hit(session)
         elif operation == 'records':
             result = participation.records(session, request.get('after'))
         elif operation in ('save', 'snapshot', 'comment', 'retry'):

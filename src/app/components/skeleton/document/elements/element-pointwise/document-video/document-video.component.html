@@ -20,8 +20,8 @@
         (canplay)="onCanPlay()"
         (play)="isPlaying = true"
         (pause)="isPlaying = false"
+        (ended)="onEnded(videoElement)"
         (contextmenu)="$event.preventDefault()"
-        style="max-width: 100%; display: block;"
       >
         <source [src]="src" type="video/mp4"/>
 

@@ -4,13 +4,21 @@ import time
 from base64 import b64encode
 from io import BytesIO
 from pathlib import Path
+from typing import NamedTuple
 from zipfile import ZipFile, ZipInfo
 
 from boto3.dynamodb.types import TypeDeserializer, TypeSerializer
 from botocore.exceptions import ClientError
 
 from administrators import find_named, require_settings
-from workers import worker_scope
+from workers import shared_worker_role, worker_scope
+
+
+class ResumeBatch(NamedTuple):
+    table: str
+    installation: str
+    scope: str
+    shared: bool
 
 
 def resume_table_options(region, account, table, installation, scope):
@@ -60,8 +68,9 @@ def register_resume_batch(db, iam, region, account, bucket, task, batch, acl, da
     digest = worker_scope(bucket, task, batch)
     scope = digest[:32]
     role = f'CrowdFrameWorkers-{region}-{digest[:12]}'
-    expected = {'key': f'BATCH#{scope}', 'task': task, 'batch': batch, 'prefix': prefix, 'acl': acl, 'data': data,
-                'principal': f'arn:aws:sts::{account}:assumed-role/{role}/'}
+    expected = {'key': f'BATCH#{scope}', 'task': task, 'batch': batch, 'prefix': prefix, 'acl': acl, 'data': data}
+    shared_principal = f'arn:aws:sts::{account}:assumed-role/{shared_worker_role(region, installation)}/'
+    dedicated_principal = f'arn:aws:sts::{account}:assumed-role/{role}/'
     schema = [{'AttributeName': 'key', 'KeyType': 'HASH'}]
     options = resume_table_options(region, account, table, installation, 'installation')
     description = describe_table(db, table)
@@ -70,11 +79,13 @@ def register_resume_batch(db, iam, region, account, bucket, task, batch, acl, da
         response = db.get_item(TableName=table, Key={'key': {'S': expected['key']}}, ConsistentRead=True)
         if 'Item' in response:
             saved = {key: TypeDeserializer().deserialize(value) for key, value in response['Item'].items()}
-            require_settings(saved, expected, prefix)
+            shared = saved.get('shared_workers') is True
+            principal = shared_principal if shared else dedicated_principal
+            require_settings(saved, {**expected, 'principal': principal}, prefix)
             if not supported:
                 raise RuntimeError(f'{prefix}: worker resume requires a task with steps.')
             verify_resume_table(db, table, options)
-            return table, installation, scope
+            return ResumeBatch(table, installation, scope, shared)
     if not supported or describe_table(db, acl) or describe_table(db, data):
         return None
     try:
@@ -92,6 +103,7 @@ def register_resume_batch(db, iam, region, account, bucket, task, batch, acl, da
         except db.exceptions.ResourceInUseException:
             pass
     verify_resume_table(db, table, options)
+    expected.update(principal=shared_principal, shared_workers=True)
     try:
         db.put_item(TableName=table, Item={key: TypeSerializer().serialize(value)
                                          for key, value in {**expected, 'revision': 0}.items()},
@@ -100,10 +112,15 @@ def register_resume_batch(db, iam, region, account, bucket, task, batch, acl, da
         response = db.get_item(TableName=table, Key={'key': {'S': expected['key']}}, ConsistentRead=True)
         require_settings({key: TypeDeserializer().deserialize(value) for key, value in response.get('Item', {}).items()},
                          expected, prefix)
-    return table, installation, scope
+    return ResumeBatch(table, installation, scope, True)
 
 
-def configure_resume_role(iam, region, account, table, installation, bucket, function, iam_path):
+def configure_prolific_completion(db, resume, code):
+    # Keep the code separate from the batch record replaced during enrollment.
+    db.put_item(TableName=resume.table, Item={'key': {'S': f'PROLIFIC#{resume.scope}'}, 'code': {'S': code}})
+
+
+def configure_resume_role(iam, region, account, table, installation, bucket, function, iam_path, shared):
     name = f'CrowdFrameWorkerResume-{region}-{installation}'
     policy_name = 'CrowdFrameWorkerResume'
     trust = {'Version': '2012-10-17', 'Statement': [
@@ -124,6 +141,18 @@ def configure_resume_role(iam, region, account, table, installation, bucket, fun
         {'Effect': 'Allow', 'Action': ['logs:CreateLogGroup', 'logs:CreateLogStream', 'logs:PutLogEvents'],
          'Resource': f'arn:aws:logs:{region}:{account}:log-group:/aws/lambda/{function}:*'}
     ]}
+    previous_shared_policy = {**policy, 'Statement': [*policy['Statement'], {
+        'Effect': 'Allow', 'Action': 's3:GetObject',
+        'Resource': [f'arn:aws:s3:::{bucket}/*/Task/{name}' for name in (
+            'instructions_general.json', 'instructions_evaluation.json', 'search_engine.json',
+            'questionnaires.json', 'dimensions.json'
+        )]
+    }]}
+    shared_policy = {**policy, 'Statement': [*previous_shared_policy['Statement'], {
+        'Effect': 'Allow', 'Action': 'dynamodb:ConditionCheckItem', 'Resource': f'{dynamodb}{table}',
+        'Condition': {'ForAllValues:StringLike': {'dynamodb:LeadingKeys': ['ADMISSION#*']},
+                      'Null': {'dynamodb:LeadingKeys': 'false'}}
+    }]}
     try:
         role = iam.get_role(RoleName=name)['Role']
     except iam.exceptions.NoSuchEntityException:
@@ -135,31 +164,40 @@ def configure_resume_role(iam, region, account, table, installation, bucket, fun
         raise RuntimeError(f'{name}: unexpected inline policies.')
     try:
         existing = iam.get_role_policy(RoleName=name, PolicyName=policy_name)['PolicyDocument']
-        if existing != policy:
+        if shared and existing in (policy, previous_shared_policy):
+            iam.put_role_policy(RoleName=name, PolicyName=policy_name, PolicyDocument=json.dumps(shared_policy))
+        elif existing not in (policy, previous_shared_policy, shared_policy):
             raise RuntimeError(f'{name}: permissions differ. Review them before retrying.')
     except iam.exceptions.NoSuchEntityException:
-        iam.put_role_policy(RoleName=name, PolicyName=policy_name, PolicyDocument=json.dumps(policy))
+        iam.put_role_policy(RoleName=name, PolicyName=policy_name,
+                            PolicyDocument=json.dumps(shared_policy if shared else policy))
     return role['Arn']
 
 
 def configure_resume_route(session, region, account, bucket, resume, api_id, origins, iam_path):
-    table, installation, scope = resume
+    table, installation, scope, shared = resume
     function = f'Crowd_Frame-WorkerResume-{installation}'
     iam = session.client('iam')
     client = session.client('lambda')
     api = session.client('apigatewayv2')
-    role = configure_resume_role(iam, region, account, table, installation, bucket, function, iam_path)
-
     package = BytesIO()
     with ZipFile(package, 'w') as archive:
         source = Path(__file__).parent / 'aws' / 'worker_resume.py'
         archive.writestr(ZipInfo(source.name), source.read_bytes())
     code = package.getvalue()
-    expected = {'Role': role, 'Runtime': 'python3.13', 'Handler': 'worker_resume.handler', 'Timeout': 25,
-                'Environment': {'Variables': {'RESUME_TABLE': table, 'TASK_BUCKET': bucket}}}
+    version = {'CodeSha256': b64encode(hashlib.sha256(code).digest()).decode(),
+               'State': 'Active', 'LastUpdateStatus': 'Successful'}
     try:
         config = client.get_function_configuration(FunctionName=function)
     except client.exceptions.ResourceNotFoundException:
+        config = None
+    if config:
+        # Stop on code drift before widening the existing execution policy.
+        require_settings(config, version, function)
+    role = configure_resume_role(iam, region, account, table, installation, bucket, function, iam_path, shared)
+    expected = {'Role': role, 'Runtime': 'python3.13', 'Handler': 'worker_resume.handler', 'Timeout': 25,
+                'Environment': {'Variables': {'RESUME_TABLE': table, 'TASK_BUCKET': bucket}}}
+    if config is None:
         # The execution role may take a moment to propagate after creation.
         for attempt in range(15):
             try:
@@ -171,12 +209,12 @@ def configure_resume_route(session, region, account, bucket, resume, api_id, ori
                 time.sleep(2)
         client.get_waiter('function_active_v2').wait(FunctionName=function)
         config = client.get_function_configuration(FunctionName=function)
-    require_settings(config, {**expected, 'CodeSha256': b64encode(hashlib.sha256(code).digest()).decode(),
-                              'State': 'Active', 'LastUpdateStatus': 'Successful'}, function)
+    require_settings(config, {**expected, **version}, function)
 
     arn = config['FunctionArn']
-    source_arn = f'arn:aws:execute-api:{region}:{account}:{api_id}/$default/POST/worker/*'
-    sid = f'WorkerResume-{api_id}'
+    path = 'worker-shared' if shared else 'worker'
+    source_arn = f'arn:aws:execute-api:{region}:{account}:{api_id}/$default/POST/{path}/*'
+    sid = f'WorkerResumeShared-{api_id}' if shared else f'WorkerResume-{api_id}'
     try:
         client.add_permission(FunctionName=function, StatementId=sid, Action='lambda:InvokeFunction',
                               Principal='apigateway.amazonaws.com', SourceArn=source_arn, SourceAccount=account)
@@ -194,7 +232,7 @@ def configure_resume_route(session, region, account, bucket, resume, api_id, ori
         require_settings(integration, required, function)
     else:
         integration = api.create_integration(ApiId=api_id, IntegrationUri=arn, TimeoutInMillis=26_000, **required)
-    route = 'POST /worker/{batch}'
+    route = f'POST /{path}/{{batch}}'
     current = find_named(api, 'get_routes', 'Items', 'RouteKey', route, ApiId=api_id)
     required = {'Target': f"integrations/{integration['IntegrationId']}", 'AuthorizationType': 'AWS_IAM'}
     if current:
@@ -212,4 +250,4 @@ def configure_resume_route(session, region, account, bucket, resume, api_id, ori
     }
     if any(cors.get(key) != value for key, value in required.items()):
         api.update_api(ApiId=api_id, CorsConfiguration={**cors, **required})
-    return f'/worker/{scope}', f'arn:aws:execute-api:{region}:{account}:{api_id}/$default/POST/worker/{scope}'
+    return f'/{path}/{scope}', source_arn if shared else source_arn.removesuffix('*') + scope

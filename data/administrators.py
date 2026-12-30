@@ -37,17 +37,7 @@ def validate_administrator_settings(username, password, task_name, batch_name):
     return prefix
 
 
-def configure_administrators(idp, identity, iam, region, account_id, bucket, task_name, batch_name,
-                             table_acl_name, table_data_name, table_logging_name, username, password, iam_path):
-    # Keep the administrator account and write permissions scoped to this task/batch.
-    prefix = validate_administrator_settings(username, password, task_name, batch_name)
-    suffix = hashlib.sha256(f'{bucket}/{prefix}'.encode()).hexdigest()[:12]
-    pool_name = f'Crowd_Frame-Administrators-{suffix}'
-    client_name = 'Crowd_Frame-Admin'
-    role_name = f'CrowdFrameAdministrators-{region}-{suffix}'
-    policy_name = 'CrowdFrameAdministration'
-    group_name = 'administrators'
-
+def configure_administrator_pool(idp, pool_name, client_name):
     user_pool = find_named(idp, 'list_user_pools', 'UserPools', 'Name', pool_name, MaxResults=60)
     pool_settings = {
         'AdminCreateUserConfig': {'AllowAdminCreateUserOnly': True},
@@ -95,6 +85,38 @@ def configure_administrators(idp, identity, iam, region, account_id, bucket, tas
             UserPoolId=pool_id, ClientName=client_name, GenerateSecret=False, **client_settings
         )['UserPoolClient']
     client_id = client['ClientId']
+    return pool_id, client_id
+
+
+def ensure_administrator_user(idp, pool_id, username, password):
+    try:
+        user = idp.admin_get_user(UserPoolId=pool_id, Username=username)
+    except ClientError as error:
+        if error.response['Error']['Code'] != 'UserNotFoundException':
+            raise
+        user = idp.admin_create_user(UserPoolId=pool_id, Username=username,
+                                     TemporaryPassword=password, MessageAction='SUPPRESS')['User']
+    if not user.get('Enabled', True):
+        raise RuntimeError(f'{username}: the administrator account is disabled. Review it before retrying.')
+    if user['UserStatus'] == 'FORCE_CHANGE_PASSWORD':
+        idp.admin_set_user_password(UserPoolId=pool_id, Username=username, Password=password, Permanent=True)
+    elif user['UserStatus'] != 'CONFIRMED':
+        raise RuntimeError(f'{username}: unexpected account status {user["UserStatus"]}. Review it before retrying.')
+    return user
+
+
+def configure_administrators(idp, identity, iam, region, account_id, bucket, task_name, batch_name,
+                             table_acl_name, table_data_name, table_logging_name, username, password, iam_path):
+    # Keep the administrator account and write permissions scoped to this task/batch.
+    prefix = validate_administrator_settings(username, password, task_name, batch_name)
+    suffix = hashlib.sha256(f'{bucket}/{prefix}'.encode()).hexdigest()[:12]
+    pool_name = f'Crowd_Frame-Administrators-{suffix}'
+    client_name = 'Crowd_Frame-Admin'
+    role_name = f'CrowdFrameAdministrators-{region}-{suffix}'
+    policy_name = 'CrowdFrameAdministration'
+    group_name = 'administrators'
+
+    pool_id, client_id = configure_administrator_pool(idp, pool_name, client_name)
     provider = f'cognito-idp.{region}.amazonaws.com/{pool_id}'
 
     identity_pool = find_named(identity, 'list_identity_pools', 'IdentityPools', 'IdentityPoolName', pool_name,
@@ -193,19 +215,7 @@ def configure_administrators(idp, identity, iam, region, account_id, bucket, tas
         if error.response['Error']['Code'] != 'ResourceNotFoundException':
             raise
         idp.create_group(UserPoolId=pool_id, GroupName=group_name)
-    try:
-        user = idp.admin_get_user(UserPoolId=pool_id, Username=username)
-    except ClientError as error:
-        if error.response['Error']['Code'] != 'UserNotFoundException':
-            raise
-        user = idp.admin_create_user(UserPoolId=pool_id, Username=username,
-                                     TemporaryPassword=password, MessageAction='SUPPRESS')['User']
-    if not user.get('Enabled', True):
-        raise RuntimeError(f'{username}: the administrator account is disabled. Review it before retrying.')
-    if user['UserStatus'] == 'FORCE_CHANGE_PASSWORD':
-        idp.admin_set_user_password(UserPoolId=pool_id, Username=username, Password=password, Permanent=True)
-    elif user['UserStatus'] != 'CONFIRMED':
-        raise RuntimeError(f'{username}: unexpected account status {user["UserStatus"]}. Review it before retrying.')
+    ensure_administrator_user(idp, pool_id, username, password)
     # Existing accounts keep their password; init.py only ensures group membership.
     idp.admin_add_user_to_group(UserPoolId=pool_id, Username=username, GroupName=group_name)
 

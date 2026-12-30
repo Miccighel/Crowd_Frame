@@ -177,7 +177,9 @@
                                                                 <input
                                                                     matSliderThumb
                                                                     formControlName="{{ dimension.name + '_value' + controlSuffix }}"
-                                                                    (change)="task.storeDimensionValue($event, documentIndex, dimension.index, postAssessmentIndex, false)">
+                                                                    [attr.aria-label]="dimension.name_pretty || dimension.name"
+                                                                    [attr.aria-valuetext]="videoTimestampVisualization(assessmentForm.controls[dimension.name + '_value' + controlSuffix].value ?? 0)"
+                                                                    (change)="task.storeDimensionValue($event, documentIndex, dimension.index, postAssessmentIndex, false); seekVideoTimestamp($event)">
                                                             </mat-slider>
 
                                                             <span>Value: {{ videoTimestampVisualization(assessmentForm.controls[dimension.name + '_value' + controlSuffix].value ?? 0) }}</span>

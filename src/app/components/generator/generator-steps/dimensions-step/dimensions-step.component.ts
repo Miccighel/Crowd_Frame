@@ -69,7 +69,7 @@ export class DimensionsStepComponent implements OnInit {
 
     configurationSerialized = "";
 
-    @Output() formEmitter: EventEmitter<UntypedFormGroup>;
+    @Output() formEmitter = new EventEmitter<UntypedFormGroup>();
 
     constructor(
         localStorageService: LocalStorageService,
@@ -88,12 +88,11 @@ export class DimensionsStepComponent implements OnInit {
         this.formStep = this._formBuilder.group({
             dimensions: this._formBuilder.array([]),
         });
-        this.formEmitter = new EventEmitter<UntypedFormGroup>();
     }
 
     public async ngOnInit() {
         this.dataStored = [];
-        const serializedDimensions = Object.keys(localStorage).filter((key) =>
+        const serializedDimensions = this.localStorageService.keys().filter((key) =>
             key.startsWith("dimension-")
         );
 
@@ -488,7 +487,7 @@ export class DimensionsStepComponent implements OnInit {
 
     /* JSON Output */
     serializeConfiguration() {
-        const serializedDimensions = Object.keys(localStorage).filter((key) =>
+        const serializedDimensions = this.localStorageService.keys().filter((key) =>
             key.startsWith("dimension-")
         );
         if (serializedDimensions.length > 0)

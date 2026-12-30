@@ -75,7 +75,8 @@
                         #pointwiseComponent
                         [worker]="worker"
                         [documentIndex]="documentIndex"
-                        [postAssessment]="false">
+                        [postAssessment]="false"
+                        (videoCompleted)="completeVideo($event)">
                     </app-element-pointwise>
                 }
                 @if (task.settings.annotator) {
@@ -116,6 +117,7 @@
                         [worker]="worker"
                         [documentIndex]="documentIndex"
                         [postAssessment]="true"
+                        (videoCompleted)="completeVideo($event)"
                         [postAssessmentIndex]="k + 1"
                         [canContinueAssessment]="canContinueAssessment(k)"
                         [followingAssessmentAllowed]="task.followingAssessmentAllowed[documentIndex][k]"
@@ -134,6 +136,10 @@
                         [followingAssessmentAllowed]="task.followingAssessmentAllowed[documentIndex][k]">
                     </app-dimension>
                 }
+            }
+
+            @if (!videosComplete()) {
+                <p role="status" i18n>Watch each video in full to continue. If you skipped a section, replay it from the start.</p>
             }
 
             <!-- navigation buttons -->

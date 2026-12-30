@@ -73,6 +73,7 @@ import {JustificationFieldComponent} from "./components/skeleton/document/dimens
 import {SectionService} from './services/section.service';
 import {ActionLogger} from './services/action-logger.service';
 import {WorkerAuthService} from './services/aws/worker-auth.service';
+import {ConfigService} from './services/config.service';
 
 function initActionLogger(actionLogger: ActionLogger): () => Observable<any> {
     return () =>
@@ -162,6 +163,7 @@ function initActionLogger(actionLogger: ActionLogger): () => Observable<any> {
             if (url.pathname === new URL('admin', baseUrl).pathname ||
                 (url.pathname === baseUrl.pathname && url.searchParams.get('admin') === 'true')) return Promise.resolve();
             inject(WorkerAuthService).initialize();
+            if (inject(ConfigService).usesWorkerSetup) return Promise.resolve();
             const initializerFn = initActionLogger(inject(ActionLogger));
             return initializerFn();
         }),

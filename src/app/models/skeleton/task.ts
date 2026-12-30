@@ -53,6 +53,8 @@ export class Task {
 
     /* Array of documents */
     documents: Array<Document>;
+    requiredVideos: string[][];
+    completedVideos: Set<string>[];
     documentsPairwiseSelection: Array<Array<boolean>>;
 
     /* Array of task instructions. Each object represents a paragraph with an optional caption made of steps */
@@ -380,6 +382,24 @@ export class Task {
             this.countdownsExpired[index] = startSeconds > 0 && record?.loadCountdownExpired() === true;
             this.countdownExpiredTimestamp[index] = startSeconds > 0 ? record?.loadCountdownExpiredTimestamp() ?? -1 : -1;
             this.overtime[index] = startSeconds > 0 ? record?.loadOvertime() ?? 0 : 0;
+        }
+
+        /* Only the native player reports which parts of the video were played. */
+        this.requiredVideos = this.documents.map((document, index) => {
+            if (!this.settings.require_video_completion || this.settings.modality !== 'pointwise' ||
+                this.settings.annotator || (this.hasCountdown(index) && this.settings.countdown_behavior === 'hide_attributes')) return [];
+            return this.getVideoAttributes(index)
+                .filter(attribute => !this.youtubeEmbedUrl(document[attribute.name]))
+                .map(attribute => attribute.name);
+        });
+        this.completedVideos = this.mostRecentDataRecordsForDocuments.map(record =>
+            new Set(record?.tryCurrent === this.tryCurrent ? record.data.videos_completed : [])
+        );
+
+        if (this.requiredVideos.some(names => names.length)) {
+            this.instructionsGeneral.push(new BaseInstruction(this.instructionsGeneralAmount++, {
+                text: $localize`:@@videoPlaybackInstruction:Watch each video from start to finish before continuing. You can pause and replay it. Skipping to the end does not count.`
+            }));
         }
 
         /* Gold documents detection */
@@ -1110,6 +1130,44 @@ export class Task {
         return count;
     }
 
+    public youtubeEmbedUrl(source: unknown): string | null {
+        if (typeof source !== 'string') return null;
+        let url: URL;
+        try {
+            url = new URL(source.startsWith('//') ? 'https:' + source : source);
+        } catch {
+            return null;
+        }
+        if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+
+        const shortLink = ['youtu.be', 'www.youtu.be'].includes(url.hostname);
+        const privacyEnhanced = ['youtube-nocookie.com', 'www.youtube-nocookie.com'].includes(url.hostname);
+        const youtubeLink = ['youtube.com', 'www.youtube.com', 'm.youtube.com'].includes(url.hostname);
+        if (!youtubeLink && !shortLink && !privacyEnhanced) return null;
+
+        const path = url.pathname.replace(/\/$/, '');
+        const origin = privacyEnhanced ? 'https://www.youtube-nocookie.com' : 'https://www.youtube.com';
+        if (!shortLink && /^\/embed(?:\/[\w-]+)?$/.test(path)) {
+            return origin + path + url.search + url.hash;
+        }
+        if (privacyEnhanced) return null;
+
+        let videoId: string | null | undefined;
+        if (shortLink) videoId = /^\/([\w-]+)$/.exec(path)?.[1];
+        else if (path === '/watch') videoId = url.searchParams.get('v');
+        else videoId = /^\/shorts\/([\w-]+)$/.exec(path)?.[1];
+        if (!videoId || !/^[\w-]+$/.test(videoId)) return null;
+
+        const embedUrl = new URL(origin + '/embed/' + videoId);
+        const start = url.searchParams.get('start') || url.searchParams.get('t') ||
+            new URLSearchParams(url.hash.slice(1)).get('t') || '';
+        const parts = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/.exec(start);
+        const seconds = /^\d+$/.test(start) ? Number(start) :
+            Number(parts?.[1] ?? 0) * 3600 + Number(parts?.[2] ?? 0) * 60 + Number(parts?.[3] ?? 0);
+        if (seconds > 0 && Number.isSafeInteger(seconds)) embedUrl.searchParams.set('start', String(seconds));
+        return embedUrl.href;
+    }
+
     public getVideoAttributes(documentIndex: number) {
         const document = this.documents[documentIndex];
         return this.settings.attributesMain.filter(attribute => {
@@ -1457,6 +1515,7 @@ export class Task {
 
             /* Answers at this event. */
             answers: documentAnswers,                       /* initial assessment answers */
+            ...(this.requiredVideos[documentIndex].length ? {videos_completed: [...this.completedVideos[documentIndex]]} : {}),
             additional_answers: additionalAnswers ?? {},    /* post-assessment answers (if any) */
 
             /* Free-form notes collected by annotators (if your flow uses them). */
@@ -1558,36 +1617,6 @@ export class Task {
     public isAssessmentLocked(documentIndex: number): boolean {
         return this.settings.countdown_behavior === 'disable_forms' && this.isCountdownExpired(documentIndex);
     }
-
-    /* ------------------------------------------------------
-     * Countdown payload builder (thin wrapper).
-     *
-     * Builds a "countdown_update" record:
-     *  - action is always "Update"
-     *  - countdown is a snapshot of seconds left
-     *  - countdown_time_text is taken from Task.countdownLastText
-     *  - update_type = "countdown_update" so downstream parsers can distinguish it
-     * ------------------------------------------------------ */
-    public buildCountdownUpdatePayload(
-        elementMeta: any,
-        baseAnswers: Record<string, any>,
-        additionalAnswers: Record<string, any> = {},
-        timeLeftSeconds: number
-    ): Record<string, any> {
-        const payload = this.buildTaskDocumentPayload(
-            elementMeta,
-            baseAnswers,
-            additionalAnswers,
-            timeLeftSeconds,  /* numeric seconds left at this event */
-            "Update"
-        );
-
-        /* Tag this as a countdown-specific update. */
-        payload["update_type"] = "countdown_update";
-
-        return payload;
-    }
-
 
     public getCountdownSeconds(documentIndex: number): number {
         if (!this.settings.countdownEnabled) return 0;

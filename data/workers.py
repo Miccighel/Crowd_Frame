@@ -19,7 +19,7 @@ def worker_scope(bucket, task_name, batch_name):
 
 
 def build_worker_policy(region, account_id, bucket, deploy_bucket, dataset_bucket, task_name, batch_name,
-                        table_acl_name, table_data_name, resume_invoke_arn=None):
+                        table_acl_name, table_data_name, resume_invoke_arn=None, *, protect_hits=True):
     prefix = validate_worker_settings(task_name, batch_name, table_acl_name, table_data_name)
     tables = [table_acl_name, table_data_name]
     table_arn = f'arn:aws:dynamodb:{region}:{account_id}:table/'
@@ -58,17 +58,34 @@ def build_worker_policy(region, account_id, bucket, deploy_bucket, dataset_bucke
         statements = [statement for statement in statements if statement['Sid'] not in legacy_access]
         statements.append({'Sid': 'WorkerParticipation', 'Effect': 'Allow',
                            'Action': 'execute-api:Invoke', 'Resource': resume_invoke_arn})
+        if protect_hits:
+            statements.append({'Sid': 'ProtectCompletionTokens', 'Effect': 'Deny',
+                               'Action': ['s3:GetObject', 's3:GetObjectVersion'],
+                               'Resource': f'arn:aws:s3:::{bucket}/{prefix}Task/hits.json'})
     return {'Version': '2012-10-17', 'Statement': statements}
 
 
+def shared_worker_role(region, installation):
+    return f'CrowdFrameSharedWorkers-{region}-{installation}'
+
+
 def configure_workers(identity, iam, region, account_id, bucket, deploy_bucket, dataset_bucket, task_name,
-                      batch_name, table_acl_name, table_data_name, iam_path, resume_invoke_arn=None):
-    # Each batch has a separate guest pool and role; historical ACL checks remain read-only.
-    role_policy = build_worker_policy(region, account_id, bucket, deploy_bucket, dataset_bucket, task_name,
-                                     batch_name, table_acl_name, table_data_name, resume_invoke_arn)
-    suffix = worker_scope(bucket, task_name, batch_name)[:12]
-    pool_name = f'Crowd_Frame-Workers-{suffix}'
-    role_name = f'CrowdFrameWorkers-{region}-{suffix}'
+                      batch_name, table_acl_name, table_data_name, iam_path, resume_invoke_arn=None,
+                      *, shared_installation=None):
+    if shared_installation:
+        if not resume_invoke_arn or not resume_invoke_arn.endswith('/POST/worker-shared/*'):
+            raise ValueError('The shared worker role requires the shared participation route.')
+        pool_name = f'Crowd_Frame-SharedWorkers-{shared_installation}'
+        role_name = shared_worker_role(region, shared_installation)
+        role_policy = {'Version': '2012-10-17', 'Statement': [
+            {'Effect': 'Allow', 'Action': 'execute-api:Invoke', 'Resource': resume_invoke_arn}
+        ]}
+    else:
+        suffix = worker_scope(bucket, task_name, batch_name)[:12]
+        pool_name = f'Crowd_Frame-Workers-{suffix}'
+        role_name = f'CrowdFrameWorkers-{region}-{suffix}'
+        role_policy = build_worker_policy(region, account_id, bucket, deploy_bucket, dataset_bucket, task_name,
+                                          batch_name, table_acl_name, table_data_name, resume_invoke_arn)
     policy_name = 'CrowdFrameParticipation'
     settings = {'AllowUnauthenticatedIdentities': True, 'AllowClassicFlow': False}
     pool = find_named(identity, 'list_identity_pools', 'IdentityPools', 'IdentityPoolName', pool_name, MaxResults=60)
@@ -112,7 +129,14 @@ def configure_workers(identity, iam, region, account_id, bucket, deploy_bucket, 
     try:
         existing = iam.get_role_policy(RoleName=role_name, PolicyName=policy_name)['PolicyDocument']
         if existing != role_policy:
-            raise RuntimeError(f'{role_name}: permissions differ. Review them before retrying.')
+            if shared_installation:
+                raise RuntimeError(f'{role_name}: permissions differ. Review them before retrying.')
+            previous = build_worker_policy(region, account_id, bucket, deploy_bucket, dataset_bucket, task_name,
+                                           batch_name, table_acl_name, table_data_name, resume_invoke_arn,
+                                           protect_hits=False)
+            if not resume_invoke_arn or existing != previous:
+                raise RuntimeError(f'{role_name}: permissions differ. Review them before retrying.')
+            iam.put_role_policy(RoleName=role_name, PolicyName=policy_name, PolicyDocument=json.dumps(role_policy))
     except ClientError as error:
         if error.response['Error']['Code'] != 'NoSuchEntity':
             raise

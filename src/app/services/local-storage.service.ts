@@ -6,22 +6,33 @@ import { Injectable } from '@angular/core';
 
 export class LocalStorageService {
 
-  constructor() { }
+  private memory?: Map<string, string>;
+
+  public useMemory(): void {
+    this.memory = new Map();
+  }
+
+  public keys(): string[] {
+    return this.memory ? [...this.memory.keys()] : Object.keys(localStorage);
+  }
 
   public setItem(key: string, value: string) {
-    localStorage.setItem(key, value);
+    if (this.memory) this.memory.set(key, value);
+    else localStorage.setItem(key, value);
   }
 
   public getItem(key: string){
-    return localStorage.getItem(key)
+    return this.memory ? this.memory.get(key) ?? null : localStorage.getItem(key);
   }
 
   public removeItem(key:string) {
-    localStorage.removeItem(key);
+    if (this.memory) this.memory.delete(key);
+    else localStorage.removeItem(key);
   }
 
   public clear(){
-    localStorage.clear();
+    if (this.memory) this.memory.clear();
+    else localStorage.clear();
   }
 
 }

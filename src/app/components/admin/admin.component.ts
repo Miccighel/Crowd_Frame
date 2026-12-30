@@ -85,16 +85,16 @@ interface StorageState {
     nextToken?: string;
 }
 
-/* Health mismatch row (unchanged) */
+/* Health mismatch row */
 interface MismatchRow {
     unitId: string;
-    aclTokenInput: string;
-    aclTokenOutput: string;
-    newTokenInput: string;
-    newTokenOutput: string;
+    aclTokenInput?: string;
+    aclTokenOutput?: string;
+    newTokenInput?: string;
+    newTokenOutput?: string;
     recommend: 'adopt' | 'release' | 'none';
-    selected: boolean;
-    rawAclItem: any;
+    selected?: boolean;
+    rawAclItem?: any;
 }
 
 @Component({
@@ -117,9 +117,14 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
     loginGranted = false;
     loginPending = false;
     loginError = '';
+    admissionsPaused?: boolean;
+    admissionsPending = false;
 
     /* Sidebar + content */
     activePanel: Panel = 'acl';                /* default to ACL */
+    get sharedAdministrator(): boolean {
+        return !!this.configService.environment.generator_api_endpoint;
+    }
     mount = {generator: false};               /* lazy-mount generator tab */
     private readonly ADMIN_LOADER_ID = 'admin';
     private authSubscription?: Subscription;
@@ -128,6 +133,7 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
     /* ───────────────────────────── Health state ──────────────────────────── */
 
     deploymentMismatches: MismatchRow[] = [];
+    healthChecked = false;
     isScanning = false;
 
     /* ───────────────────────────── ACL table ─────────────────────────────── */
@@ -287,8 +293,8 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
             this.loginGranted = true;
             this.loginAttempted = true;
             this.showToast($localize`:@@adminLoginSuccess:Login successful. Welcome back, ${username}:username:.`, 5000);
-            this.activePanel = 'acl';
-            this.reloadAcl();
+            this.setActivePanel(this.sharedAdministrator ? 'generator' : 'acl');
+            if (this.sharedAdministrator) void this.updateAdmissions();
         } catch (error: any) {
             this.loginAttempted = true;
             this.loginError = ['NotAuthorizedException', 'UserNotFoundException'].includes(error?.name)
@@ -312,6 +318,30 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
         await this.auth.signOut();
     }
 
+    async updateAdmissions(paused?: boolean): Promise<void> {
+        const request = this.configService.environment.generator_request;
+        if (!this.loginGranted || !request || this.admissionsPending) return;
+        const sessionIsCurrent = this.captureSession();
+        this.admissionsPending = true;
+        this.cdr.markForCheck();
+        try {
+            const scope = this.configService.deployedBatch;
+            const state = await request(paused === undefined
+                ? {operation: 'admissions', ...scope}
+                : {operation: 'set_admissions', ...scope, paused}) as {available: boolean; paused?: boolean};
+            if (sessionIsCurrent()) this.admissionsPaused = state.available ? state.paused : undefined;
+        } catch {
+            if (sessionIsCurrent()) {
+                this.showToast($localize`:@@admissionsRequestFailed:Could not check or update enrollment.`, 4000);
+            }
+        } finally {
+            if (sessionIsCurrent()) {
+                this.admissionsPending = false;
+                this.cdr.markForCheck();
+            }
+        }
+    }
+
     private captureSession(): () => boolean {
         const sessionId = this.configService.environment.aws_credentials_id;
         return () => this.loginGranted && !this.destroyed &&
@@ -320,6 +350,8 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
 
     private clearWorkspace(): void {
         this.loginGranted = false;
+        this.admissionsPaused = undefined;
+        this.admissionsPending = false;
         this.mount.generator = false;
         this.configService.resetTaskNames();
         this.aclTable.items = this.aclTable.view = [];
@@ -338,6 +370,7 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
         this.storageState.error = undefined;
         this.storageState.filter = '';
         this.deploymentMismatches = [];
+        this.healthChecked = false;
         this.isScanning = false;
         this.overlay.stopLoader(this.ADMIN_LOADER_ID);
         this.selectedDataIds.clear();
@@ -418,7 +451,7 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
     }
 
     async deleteAclRow(row: SimpleRow): Promise<void> {
-        if (!this.loginGranted) return;
+        if (this.sharedAdministrator || !this.loginGranted) return;
 
         const unitId = readStr(row.raw, 'unit_id') ?? 'unknown';
         const identifier = readStr(row.raw, 'identifier') ?? 'unknown';
@@ -558,7 +591,7 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
     }
 
     async loadAllDataGlobal(): Promise<void> {
-        if (!this.loginGranted || this.dataTable.loading) return;
+        if (this.sharedAdministrator || !this.loginGranted || this.dataTable.loading) return;
 
         const ok = confirm(
             'Scan all DATA records in the table?\n\nThis may fetch a large number of items.'
@@ -687,7 +720,7 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
     }
 
     async deleteDataRow(row: SimpleRow): Promise<void> {
-        if (!this.loginGranted) return;
+        if (this.sharedAdministrator || !this.loginGranted) return;
 
         const identifier = readStr(row.raw, 'identifier') ?? 'unknown';
         const sequence = readStr(row.raw, 'sequence') ?? 'unknown';
@@ -727,7 +760,7 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
     }
 
     async deleteSelectedData(): Promise<void> {
-        if (!this.loginGranted || this.selectedDataIds.size === 0) return;
+        if (this.sharedAdministrator || !this.loginGranted || this.selectedDataIds.size === 0) return;
 
         const identifier = this.dataTable.identifier || 'current selection';
         const total = this.selectedDataIds.size;
@@ -934,7 +967,7 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
     }
 
     async deleteSelectedStorage(): Promise<void> {
-        if (!this.loginGranted) return;
+        if (!this.loginGranted || this.sharedAdministrator) return;
         const keys = this.storageState.items.filter(r => r.selected).map(r => r.key);
         if (keys.length === 0) return;
 
@@ -989,12 +1022,24 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
 
         const sessionIsCurrent = this.captureSession();
         this.isScanning = true;
+        this.healthChecked = false;
         this.deploymentMismatches = [];
         this.cdr.markForCheck();
         this.overlay.startLoader(this.ADMIN_LOADER_ID);
 
         try {
             const env = this.configService.environment;
+
+            if (env.generator_request) {
+                const mismatches = await env.generator_request({
+                    operation: 'health', task: env.taskName, batch: env.batchName
+                }) as MismatchRow[];
+                if (sessionIsCurrent()) {
+                    this.deploymentMismatches = mismatches;
+                    this.healthChecked = true;
+                }
+                return;
+            }
 
             /* 1) Current public IP */
             const currentPublicIp = await this.resolvePublicIp();
@@ -1051,6 +1096,7 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
             }
 
             this.deploymentMismatches = mismatchRows;
+            this.healthChecked = true;
             this.cdr.markForCheck();
         } catch (error) {
             if (!sessionIsCurrent()) return;
@@ -1066,7 +1112,7 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
     }
 
     async applySelectedFixes(): Promise<void> {
-        if (!this.loginGranted) return;
+        if (!this.loginGranted || this.sharedAdministrator) return;
 
         const selectedRows = this.deploymentMismatches.filter(r => r.selected && r.recommend !== 'none');
         if (selectedRows.length === 0) {

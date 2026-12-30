@@ -40,6 +40,7 @@
         [messages]="this.task.settings.messages"
         [tokenInput]="this.task.tokenInput"
         [tokenOutput]="this.task.tokenOutput"
+        [prolificCompletionCode]="prolificCompletionCode"
         (commentEmitter)="storeComment($event)"
         (performReset)="this.performReset()">
     </app-outcome-section>

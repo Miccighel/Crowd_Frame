@@ -75,29 +75,29 @@
 
       <!-- Sidebar tabs: ACL (default), DATA, Storage, Health, Generator -->
       <mat-nav-list>
-        <a mat-list-item (click)="setActivePanel('acl')" [class.active]="activePanel === 'acl'">
-          <mat-icon matListItemIcon>lock</mat-icon>
-          <div matListItemTitle>ACL</div>
-          <div matListItemLine>Access control records</div>
-        </a>
+            <a mat-list-item (click)="setActivePanel('acl')" [class.active]="activePanel === 'acl'">
+              <mat-icon matListItemIcon>lock</mat-icon>
+              <div matListItemTitle>ACL</div>
+              <div matListItemLine>Access control records</div>
+            </a>
 
-        <a mat-list-item (click)="setActivePanel('data')" [class.active]="activePanel === 'data'">
-          <mat-icon matListItemIcon>table_chart</mat-icon>
-          <div matListItemTitle>Data</div>
-          <div matListItemLine>Worker records</div>
-        </a>
+            <a mat-list-item (click)="setActivePanel('data')" [class.active]="activePanel === 'data'">
+              <mat-icon matListItemIcon>table_chart</mat-icon>
+              <div matListItemTitle>Data</div>
+              <div matListItemLine>Worker records</div>
+            </a>
 
-        <a mat-list-item (click)="setActivePanel('storage')" [class.active]="activePanel === 'storage'">
-          <mat-icon matListItemIcon>cloud_lock</mat-icon>
-          <div matListItemTitle>Private bucket</div>
-          <div matListItemLine>Browse &amp; delete</div>
-        </a>
+            <a mat-list-item (click)="setActivePanel('storage')" [class.active]="activePanel === 'storage'">
+              <mat-icon matListItemIcon>cloud_lock</mat-icon>
+              <div matListItemTitle>Private bucket</div>
+              <div matListItemLine>Batch files</div>
+            </a>
 
-        <a mat-list-item (click)="setActivePanel('health')" [class.active]="activePanel === 'health'">
-          <mat-icon matListItemIcon>rule_settings</mat-icon>
-          <div matListItemTitle>ACL and HIT token check</div>
-          <div matListItemLine>ACL ↔ HIT tokens</div>
-        </a>
+            <a mat-list-item (click)="setActivePanel('health')" [class.active]="activePanel === 'health'">
+              <mat-icon matListItemIcon>rule_settings</mat-icon>
+              <div matListItemTitle>ACL and HIT token check</div>
+              <div matListItemLine>ACL ↔ HIT tokens</div>
+            </a>
 
         <a mat-list-item (click)="setActivePanel('generator')" [class.active]="activePanel === 'generator'">
           <mat-icon matListItemIcon>build_circle</mat-icon>
@@ -126,6 +126,25 @@
       </mat-toolbar>
 
       <div class="admin-main">
+        @if (admissionsPaused !== undefined) {
+          <div class="tab-pad">
+            <div class="surface">
+              <div class="actions-row gap-12">
+                @if (admissionsPaused) {
+                  <span i18n="@@admissionsPausedStatus">New enrollments are paused</span>
+                  <button mat-stroked-button (click)="updateAdmissions(false)" [disabled]="admissionsPending">
+                    <mat-icon>play_arrow</mat-icon><span i18n="@@admissionsResume">Resume enrollment</span>
+                  </button>
+                } @else {
+                  <span i18n="@@admissionsOpenStatus">New enrollments are open</span>
+                  <button mat-stroked-button (click)="updateAdmissions(true)" [disabled]="admissionsPending">
+                    <mat-icon>pause</mat-icon><span i18n="@@admissionsPause">Pause enrollment</span>
+                  </button>
+                }
+              </div>
+            </div>
+          </div>
+        }
         <!-- ───────── ACL (simple + details) ───────── -->
         @if (activePanel === 'acl') {
           <div class="tab-pad">
@@ -138,7 +157,7 @@
                 </h2>
                 <p class="section-subtitle">
                   Inspect access control records for this deployment. Use the filter to search by content,
-                  expand rows to see all attributes, copy JSON for debugging, or delete single ACL records
+                  expand rows to see attributes or copy JSON for debugging
                   when you need to clean up inconsistent entries.
                 </p>
               </div>
@@ -200,14 +219,16 @@
                           <button mat-icon-button matTooltip="Copy JSON" (click)="copyRowJson(row)">
                             <mat-icon>content_copy</mat-icon>
                           </button>
-                          <button
-                            mat-icon-button
-                            color="warn"
-                            matTooltip="Delete record"
-                            (click)="deleteAclRow(row)"
-                          >
-                            <mat-icon>delete</mat-icon>
-                          </button>
+                          @if (!sharedAdministrator) {
+                            <button
+                              mat-icon-button
+                              color="warn"
+                              matTooltip="Delete record"
+                              (click)="deleteAclRow(row)"
+                            >
+                              <mat-icon>delete</mat-icon>
+                            </button>
+                          }
                         </td>
                       </tr>
                       @if (isAclExpanded(row.id)) {
@@ -280,12 +301,14 @@
                 </button>
 
                 <!-- Global scan: load all DATA records -->
-                <button
-                  mat-stroked-button
-                  (click)="loadAllDataGlobal()"
-                  [disabled]="dataTable.loading">
-                  <mat-icon>table_view</mat-icon><span>Scan entire table</span>
-                </button>
+                @if (!sharedAdministrator) {
+                  <button
+                    mat-stroked-button
+                    (click)="loadAllDataGlobal()"
+                    [disabled]="dataTable.loading">
+                    <mat-icon>table_view</mat-icon><span>Scan entire table</span>
+                  </button>
+                }
 
                 <span class="flex-spacer"></span>
 
@@ -299,14 +322,16 @@
                 </mat-form-field>
                 <span class="muted count-label">Showing {{ dataTable.view.length }} item(s)</span>
 
-                <button
-                  mat-flat-button
-                  color="warn"
-                  (click)="deleteSelectedData()"
-                  [disabled]="!dataHasSelection() || dataTable.loading">
-                  <mat-icon>delete</mat-icon>
-                  <span>Delete selected</span>
-                </button>
+                @if (!sharedAdministrator) {
+                  <button
+                    mat-flat-button
+                    color="warn"
+                    (click)="deleteSelectedData()"
+                    [disabled]="!dataHasSelection() || dataTable.loading">
+                    <mat-icon>delete</mat-icon>
+                    <span>Delete selected</span>
+                  </button>
+                }
               </div>
 
               <!-- Table -->
@@ -314,12 +339,14 @@
                 <table class="table grid">
                   <thead>
                     <tr>
-                      <th class="left pad">
-                        <mat-checkbox
-                          [checked]="dataAllSelected()"
-                          (change)="dataToggleAll($event.checked)">
-                        </mat-checkbox>
-                      </th>
+                      @if (!sharedAdministrator) {
+                        <th class="left pad">
+                          <mat-checkbox
+                            [checked]="dataAllSelected()"
+                            (change)="dataToggleAll($event.checked)">
+                          </mat-checkbox>
+                        </th>
+                      }
                       <th class="left pad">identifier</th>
                       <th class="left pad">sequence</th>
                       <th class="left pad">time</th>
@@ -329,13 +356,15 @@
                   <tbody>
                     @for (row of dataTable.view; track row.id) {
                       <tr>
-                        <td class="pad">
-                          <mat-checkbox
-                            [checked]="isDataRowSelected(row.id)"
-                            (change)="toggleDataRowSelection(row, $event.checked)"
-                            aria-label="Select data record">
-                          </mat-checkbox>
-                        </td>
+                        @if (!sharedAdministrator) {
+                          <td class="pad">
+                            <mat-checkbox
+                              [checked]="isDataRowSelected(row.id)"
+                              (change)="toggleDataRowSelection(row, $event.checked)"
+                              aria-label="Select data record">
+                            </mat-checkbox>
+                          </td>
+                        }
                         <td class="left pad mono">{{ row.raw['identifier'] ?? '—' }}</td>
                         <td class="left pad mono">{{ row.raw['sequence'] ?? '—' }}</td>
                         <td class="left pad">{{ row.raw['time'] ?? '—' }}</td>
@@ -346,20 +375,22 @@
                           <button mat-icon-button matTooltip="Copy JSON" (click)="copyRowJson(row)">
                             <mat-icon>content_copy</mat-icon>
                           </button>
-                          <button
-                            mat-icon-button
-                            color="warn"
-                            matTooltip="Delete record"
-                            (click)="deleteDataRow(row)"
-                          >
-                            <mat-icon>delete</mat-icon>
-                          </button>
+                          @if (!sharedAdministrator) {
+                            <button
+                              mat-icon-button
+                              color="warn"
+                              matTooltip="Delete record"
+                              (click)="deleteDataRow(row)"
+                            >
+                              <mat-icon>delete</mat-icon>
+                            </button>
+                          }
                         </td>
                       </tr>
                       @if (isDataExpanded(row.id)) {
                         <tr class="expand-row">
                           <!-- DATA has 5 visible columns -->
-                          <td class="pad" colspan="5">
+                          <td class="pad" [attr.colspan]="sharedAdministrator ? 4 : 5">
                             <div class="kv-grid">
                               @for (e of entriesOf(row.raw); track e.key) {
                                 <div class="kv-key mono">{{ e.key }}</div>
@@ -397,9 +428,10 @@
                   <span>Private files</span>
                 </h2>
                 <p class="section-subtitle">
-                  Browse S3 objects under the current task and batch prefix. Use the filter to narrow down keys,
-                  select individual objects or all visible ones, and delete them when required. Only in-scope
-                  objects (under the computed prefix) can be removed.
+                  Review the files in the private bucket for this batch.
+                  @if (!sharedAdministrator) {
+                    Select files to delete them.
+                  }
                 </p>
               </div>
 
@@ -423,13 +455,14 @@
                   <input matInput [ngModel]="storageState.filter" (ngModelChange)="onStorageFilterChanged($event)" placeholder="Type to filter…">
                 </mat-form-field>
 
-                <button mat-flat-button color="warn"
-                  (click)="deleteSelectedStorage()
-"
-                  [disabled]="!storageHasSelection() || storageState.isLoading">
-                  <mat-icon>delete</mat-icon>
-                  <span>Delete selected</span>
-                </button>
+                @if (!sharedAdministrator) {
+                  <button mat-flat-button color="warn"
+                    (click)="deleteSelectedStorage()"
+                    [disabled]="!storageHasSelection() || storageState.isLoading">
+                    <mat-icon>delete</mat-icon>
+                    <span>Delete selected</span>
+                  </button>
+                }
               </div>
 
               <!-- Table -->
@@ -437,9 +470,11 @@
                 <table class="table grid">
                   <thead>
                     <tr>
-                      <th class="left pad">
-                        <mat-checkbox [checked]="storageAllSelected()" (change)="storageToggleAll($event.checked)"></mat-checkbox>
-                      </th>
+                      @if (!sharedAdministrator) {
+                        <th class="left pad">
+                          <mat-checkbox [checked]="storageAllSelected()" (change)="storageToggleAll($event.checked)"></mat-checkbox>
+                        </th>
+                      }
                       <th class="left pad" (click)="toggleStorageSort('key')">
                         <div class="th-inner">Key <mat-icon class="sort-icon">unfold_more</mat-icon></div>
                       </th>
@@ -453,7 +488,9 @@
                   <tbody>
                     @for (row of storageState.view; track row.id) {
                       <tr>
-                        <td class="pad"><mat-checkbox [(ngModel)]="row.selected" aria-label="Select object"></mat-checkbox></td>
+                        @if (!sharedAdministrator) {
+                          <td class="pad"><mat-checkbox [(ngModel)]="row.selected" aria-label="Select object"></mat-checkbox></td>
+                        }
                         <td class="left pad mono"><span class="ellipsis col-data">{{ row.key }}</span></td>
                         <td class="right pad">{{ row.size | number }} B</td>
                         <td class="left pad">{{ row.lastModified || '—' }}</td>
@@ -488,9 +525,10 @@
                   <span>ACL and HIT token check</span>
                 </h2>
                 <p class="section-subtitle">
-                  Compare ACL rows for the current public IP against the tokens defined in <code>hits.json</code>.
-                  Run a scan to detect mismatches, then apply the recommended actions (Adopt / Release) to
-                  synchronize ACL with the current deployment state.
+                  Check whether assignments for your current public IP match <code>hits.json</code>.
+                  @if (!sharedAdministrator) {
+                    Review the recommended actions before applying fixes.
+                  }
                 </p>
               </div>
 
@@ -503,21 +541,25 @@
 
                 <span class="flex-spacer"></span>
 
-                <button mat-flat-button color="accent"
-                  (click)="applySelectedFixes()"
-                  [disabled]="deploymentMismatches.length === 0">
-                  <mat-icon>done_all</mat-icon>
-                  <span>Apply selected fixes</span>
-                </button>
+                @if (!sharedAdministrator) {
+                  <button mat-flat-button color="accent"
+                    (click)="applySelectedFixes()"
+                    [disabled]="deploymentMismatches.length === 0">
+                    <mat-icon>done_all</mat-icon>
+                    <span>Apply selected fixes</span>
+                  </button>
+                }
               </div>
 
               <div class="legend">
                 <mat-chip-set>
-                  <mat-chip selected color="primary">Adopt</mat-chip>
-                  <mat-chip selected color="warn">Release</mat-chip>
+                  @if (!sharedAdministrator) {
+                    <mat-chip selected color="primary">Adopt</mat-chip>
+                    <mat-chip selected color="warn">Release</mat-chip>
+                  }
                 </mat-chip-set>
-                @if (deploymentMismatches.length === 0) {
-                  <span class="hint">No mismatches detected yet.</span>
+                @if (healthChecked && deploymentMismatches.length === 0) {
+                  <span class="hint">No mismatches found.</span>
                 }
               </div>
 
@@ -526,30 +568,50 @@
                   <table class="table">
                     <thead>
                       <tr>
-                        <th class="left pad">Select</th>
+                        @if (!sharedAdministrator) {
+                          <th class="left pad">Select</th>
+                        }
                         <th class="left">Unit</th>
-                        <th class="left pad">ACL token_in</th>
-                        <th class="left">ACL token_out</th>
-                        <th class="left pad">New token_in</th>
-                        <th class="left">New token_out</th>
-                        <th class="right pad">Action</th>
+                        @if (!sharedAdministrator) {
+                          <th class="left pad">ACL token_in</th>
+                        }
+                        @if (!sharedAdministrator) {
+                          <th class="left">ACL token_out</th>
+                        }
+                        @if (!sharedAdministrator) {
+                          <th class="left pad">New token_in</th>
+                        }
+                        @if (!sharedAdministrator) {
+                          <th class="left">New token_out</th>
+                        }
+                        <th class="right pad">{{ sharedAdministrator ? 'Finding' : 'Action' }}</th>
                       </tr>
                     </thead>
                     <tbody>
-                      @for (row of deploymentMismatches; track row.unitId) {
+                      @for (row of deploymentMismatches; track $index) {
                         <tr>
-                          <td class="pad">
-                            <mat-checkbox [(ngModel)]="row.selected" aria-label="Select row"></mat-checkbox>
-                          </td>
+                          @if (!sharedAdministrator) {
+                            <td class="pad">
+                              <mat-checkbox [(ngModel)]="row.selected" aria-label="Select row"></mat-checkbox>
+                            </td>
+                          }
                           <td class="mono">{{ row.unitId }}</td>
-                          <td class="mono pad">{{ row.aclTokenInput }}</td>
-                          <td class="mono">{{ row.aclTokenOutput }}</td>
-                          <td class="mono pad">{{ row.newTokenInput || '—' }}</td>
-                          <td class="mono">{{ row.newTokenOutput || '—' }}</td>
+                          @if (!sharedAdministrator) {
+                            <td class="mono pad">{{ row.aclTokenInput }}</td>
+                          }
+                          @if (!sharedAdministrator) {
+                            <td class="mono">{{ row.aclTokenOutput }}</td>
+                          }
+                          @if (!sharedAdministrator) {
+                            <td class="mono pad">{{ row.newTokenInput || '—' }}</td>
+                          }
+                          @if (!sharedAdministrator) {
+                            <td class="mono">{{ row.newTokenOutput || '—' }}</td>
+                          }
                           <td class="right pad">
                             <mat-chip-set>
-                              @if (row.recommend === 'adopt') { <mat-chip color="primary" selected>Adopt</mat-chip> }
-                              @if (row.recommend === 'release') { <mat-chip color="warn" selected>Release</mat-chip> }
+                              @if (row.recommend === 'adopt') { <mat-chip color="primary" selected>{{ sharedAdministrator ? 'Tokens differ' : 'Adopt' }}</mat-chip> }
+                              @if (row.recommend === 'release') { <mat-chip color="warn" selected>{{ sharedAdministrator ? 'HIT missing' : 'Release' }}</mat-chip> }
                               @if (row.recommend === 'none') { <mat-chip>None</mat-chip> }
                             </mat-chip-set>
                           </td>

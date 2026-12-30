@@ -43,6 +43,7 @@ type BatchesCache = { ts: number; tree: TaskNode[] };
     templateUrl: './generator.component.html',
     styleUrls: ['./generator.component.scss'],
     changeDetection: ChangeDetectionStrategy.OnPush,
+    providers: [LocalStorageService],
     standalone: false
 })
 export class GeneratorComponent implements OnDestroy {
@@ -86,6 +87,9 @@ export class GeneratorComponent implements OnDestroy {
         private readonly localStorageService: LocalStorageService,
         private readonly ngZone: NgZone
     ) {
+        /* A shared administrator session must not reuse another user's draft. */
+        if (this.configService.environment.generator_request) this.localStorageService.useMemory();
+
         /* Keep originals for restore */
         this.configService.environment['taskNameInitial'] = this.configService.environment['taskName'];
         this.configService.environment['batchNameInitial'] = this.configService.environment['batchName'];
@@ -118,6 +122,14 @@ export class GeneratorComponent implements OnDestroy {
 
     batchesTreeInitialization = false;
     configurationReloading = false;
+
+    get configurationReady(): boolean {
+        if (!this.configService.environment.generator_request) return true;
+        return [this.questionnaireStepForm, this.dimensionsStepForm, this.generalInstructionsStepForm,
+            this.evaluationInstructionsStepForm, this.searchEngineStepForm, this.taskSettingsStepForm,
+            this.workerChecksStepForm].every(Boolean);
+    }
+
     public showBatchesToolbar = true;
 
     /** filter input */
@@ -195,7 +207,7 @@ export class GeneratorComponent implements OnDestroy {
     private clearConfigurationCache(): void {
         const keys = ['task-settings', 'hits', 'instructions-evaluation', 'search-engine-settings', 'worker-settings'];
         const prefixes = ['questionnaire-', 'dimension-', 'instruction-general-'];
-        Object.keys(localStorage)
+        this.localStorageService.keys()
             .filter(key => keys.includes(key) || prefixes.some(prefix => key.startsWith(prefix)))
             .forEach(key => this.localStorageService.removeItem(key));
     }
@@ -338,7 +350,7 @@ export class GeneratorComponent implements OnDestroy {
 
     /* ---------------------------------- Clone / Restore ---------------------------------- */
     async clonePreviousBatch(data: any) {
-        if (this.configurationReloading) return;
+        if (this.configurationReloading || !this.configurationReady) return;
         try {
             const selected = data?.value ?? '';
             let taskName: string | null = null;

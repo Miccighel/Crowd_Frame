@@ -135,7 +135,7 @@ export class QuestionnaireStepComponent implements OnInit {
     configurationSerialized = "";
 
     /* Emitter to notify the parent stepper */
-    @Output() formEmitter: EventEmitter<UntypedFormGroup>;
+    @Output() formEmitter = new EventEmitter<UntypedFormGroup>();
 
     constructor(
         localStorageService: LocalStorageService,
@@ -151,14 +151,13 @@ export class QuestionnaireStepComponent implements OnInit {
             questionnaires: this.formBuilder.array([]),
         });
 
-        this.formEmitter = new EventEmitter<UntypedFormGroup>();
     }
 
     public async ngOnInit() {
         this.persistedQuestionnaires = [];
         this.questionnairesArray().clear({emitEvent: false});
         /* Load from LocalStorage if present; otherwise bootstrap from S3. */
-        const questionnaireKeys = Object.keys(localStorage).filter((key) =>
+        const questionnaireKeys = this.localStorageService.keys().filter((key) =>
             key.startsWith("questionnaire-")
         );
 
@@ -400,7 +399,7 @@ export class QuestionnaireStepComponent implements OnInit {
     /* ------------------------- Serialization ------------------------- */
     serializeConfiguration(): void {
         /* Clear persisted items so LocalStorage mirrors the form. */
-        const questionnaireKeys = Object.keys(localStorage).filter((key) =>
+        const questionnaireKeys = this.localStorageService.keys().filter((key) =>
             key.startsWith("questionnaire-")
         );
         questionnaireKeys.forEach((key) => this.localStorageService.removeItem(key));

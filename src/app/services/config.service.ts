@@ -20,7 +20,17 @@ export interface AwsAccess {
   aws_credentials?: AwsCredentialProvider;
   aws_credentials_id?: string;
   aws_credentials_context?: 'worker' | 'admin';
+  generator_request?: (payload: GeneratorRequest) => Promise<unknown>;
 }
+
+export type GeneratorRequest =
+  | {operation: 'list'}
+  | {operation: 'admissions'; task: string; batch: string}
+  | {operation: 'set_admissions'; task: string; batch: string; paused: boolean}
+  | {operation: 'storage' | 'health'; task: string; batch: string; cursor?: string}
+  | {operation: 'acl_records' | 'data_records'; task: string; batch: string;
+     identifier?: string; cursor?: Record<string, unknown> | null}
+  | {operation: 'read' | 'write'; task: string; batch: string; filename: string; data?: unknown};
 
 @Injectable({
   providedIn: 'root'
@@ -38,9 +48,19 @@ export class ConfigService {
     cognito_identity_pool_id?: string;
     cognito_worker_identity_pool_id?: string;
     worker_resume_endpoint?: string;
+    generator_api_endpoint?: string;
   } = {
     ...environment,
     configuration_local: this.configurationLocal
+  }
+
+  get usesWorkerSetup(): boolean {
+    const env = this.environment;
+    return !env.configuration_local && /\/worker-shared\/[a-f0-9]{32}$/.test(env.worker_resume_endpoint ?? '');
+  }
+
+  get deployedBatch(): {task: string; batch: string} {
+    return {task: environment.taskName, batch: environment.batchName};
   }
 
   resetTaskNames(): void {

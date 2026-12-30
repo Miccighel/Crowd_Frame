@@ -31,6 +31,8 @@ import {Upload} from '@aws-sdk/lib-storage';
 /* ---------- Local debug JSON (default imports) ---------- */
 import localRawDimensions from '../../../../data/build/task/dimensions.json';
 import localRawHits from '../../../../data/build/task/hits.json';
+
+declare const CROWD_FRAME_INCLUDE_LOCAL_HITS: boolean;
 import localRawInstructionsDimensions from '../../../../data/build/task/instructions_evaluation.json';
 import localRawQuestionnaires from '../../../../data/build/task/questionnaires.json';
 import localRawTaskSettings from '../../../../data/build/task/task.json';
@@ -117,8 +119,19 @@ export class S3Service {
 
     /* ---------- BASIC CRUD ---------- */
 
+    private generatorObject(key: string) {
+        const [task, batch, directory, filename, extra] = key.split('/');
+        if (!task || !batch || directory !== 'Task' || !filename || extra !== undefined) {
+            throw new Error('Invalid Generator configuration path.');
+        }
+        return {task, batch, filename};
+    }
+
     /** Download & JSON-parse a file from S3 (generic type-friendly) */
     async download<T = any>(cfg: S3Config, key: string): Promise<T> {
+        if (cfg.generator_request) {
+            return await cfg.generator_request({operation: 'read', ...this.generatorObject(key)}) as T;
+        }
         const s3 = this.buildClient(cfg);
         const {Body}: GetObjectCommandOutput = await s3.send(
             new GetObjectCommand({
@@ -141,6 +154,11 @@ export class S3Service {
 
     /** Multipart-aware upload (uses @aws-sdk/lib-storage) */
     async upload(cfg: S3Config, key: string, payload: unknown) {
+        if (cfg.generator_request) {
+            const data = typeof payload === 'string' ? JSON.parse(payload) : payload;
+            await cfg.generator_request({operation: 'write', ...this.generatorObject(key), data});
+            return {};
+        }
         const s3 = this.buildClient(cfg);
         const uploader = new Upload({
             client: s3,
@@ -170,6 +188,12 @@ export class S3Service {
     private foldersCache = new Map<string, { ts: number; prefixes: Array<{ Prefix: string }> }>();
 
     async listFolders(cfg: S3Config, prefix: string = ''): Promise<Array<{ Prefix: string }>> {
+        if (cfg.generator_request) {
+            const batches = await cfg.generator_request({operation: 'list'}) as string[];
+            const folders = prefix ? batches.filter(batch => batch.startsWith(prefix)).map(batch => `${batch}/`)
+                : batches.map(batch => `${batch.split('/')[0]}/`);
+            return Array.from(new Set(folders), Prefix => ({Prefix}));
+        }
         const s3 = this.buildClient(cfg);
         const cacheKey = `${cfg.bucket}|${this.credentialsKey(cfg)}|${prefix}`;
 
@@ -236,7 +260,7 @@ export class S3Service {
 
     downloadHits(cfg: S3Config): Hit[] | Promise<Hit[]> {
         const file = `${this.getFolder(cfg)}Task/hits.json`;
-        return cfg.configuration_local ? localRawHits : this.download<Hit[]>(cfg, file);
+        return CROWD_FRAME_INCLUDE_LOCAL_HITS && cfg.configuration_local ? localRawHits : this.download<Hit[]>(cfg, file);
     }
 
     downloadGeneralInstructions(cfg: S3Config) {
@@ -350,6 +374,11 @@ export class S3Service {
         cfg: S3Config,
         opts: { prefix?: string; continuationToken?: string; maxKeys?: number } = {}
     ): Promise<ListObjectsV2CommandOutput> {
+        if (cfg.generator_request) {
+            return await cfg.generator_request({
+                operation: 'storage', task: cfg.taskName, batch: cfg.batchName, cursor: opts.continuationToken
+            }) as ListObjectsV2CommandOutput;
+        }
         if (cfg.configuration_local) {
             // Local dev: return an empty, well-shaped result
             return {

@@ -33,7 +33,7 @@ import {ActionLogger} from "../../services/action-logger.service";
 import {SectionService} from "../../services/section.service";
 import {StatusCodes} from "../../services/section.service";
 import {DynamoDBService} from "../../services/aws/dynamodb.service";
-import {ParticipationError, WorkerParticipation, WorkerParticipationService} from "../../services/aws/worker-participation.service";
+import {ParticipationError, WorkerParticipation, WorkerParticipationService, type WorkerSetup} from "../../services/aws/worker-participation.service";
 import {UtilsService} from "../../services/utils.service";
 import {DebugService} from "../../services/debug.service";
 import {LocalStorageService} from "../../services/local-storage.service";
@@ -41,6 +41,8 @@ import {NgxUiLoaderService} from "ngx-ui-loader";
 
 /* Models */
 import {Task} from "../../models/skeleton/task";
+import {TaskSettings} from "../../models/skeleton/task-settings";
+import {SearchEngineSettings} from "../../models/search-engine/search-engine-settings";
 import type {DataRecord, SavedDataRecord} from "../../models/skeleton/data-record";
 import {Worker, type WorkerUrlParameters} from "../../models/worker/worker";
 import {WorkerSettings, type WorkerSettingsConfig} from "../../models/worker/worker-settings";
@@ -121,13 +123,16 @@ export class SkeletonComponent implements OnInit, OnDestroy {
     participationError?: {message: string; reload: boolean};
 
     navigationPending = false;
+    prolificCompletionCode?: string;
     private readonly reachedSteps = new Set<number>();
     private stepperEvents?: AbortController;
+    private stepperHost?: HTMLElement;
     private _stepper?: MatStepper;
 
     @ViewChild('stepper', {read: ElementRef})
     set stepperElement(ref: ElementRef<HTMLElement> | undefined) {
         this.stepperEvents?.abort();
+        this.stepperHost = ref?.nativeElement;
         if (!ref) return;
         this.stepperEvents = new AbortController();
         const element = ref.nativeElement;
@@ -799,8 +804,8 @@ export class SkeletonComponent implements OnInit, OnDestroy {
             this.applyParticipation(view);
             if (view.state === 'paid' || view.state === 'failed') {
                 this.task.tokenInput = view.acl['token_input'];
-                this.task.tokenOutput = view.acl['token_output'];
                 if (view.state === 'paid') {
+                    await this.loadCompletionToken();
                     this.worker.setParameter('status_code', StatusCodes.TASK_ALREADY_COMPLETED);
                     this.sectionService.taskAlreadyCompleted = true;
                 } else {
@@ -808,6 +813,16 @@ export class SkeletonComponent implements OnInit, OnDestroy {
                 }
                 this.unlockTask(false);
                 return;
+            }
+
+            const setup = this.configService.usesWorkerSetup ? await this.participation.setup() : undefined;
+            if (setup) {
+                this.task.settings = new TaskSettings(setup.task_settings);
+                this.task.initializeInstructionsGeneral(setup.general_instructions);
+                this.task.searchEngineSettings = new SearchEngineSettings(setup.search_engine_settings);
+                this.actionLogger.opt = this.task.settings.logger_options;
+                this.actionLogger.isActive = this.task.settings.logger_enable;
+                this.actionLogger.endpoint = this.task.settings.logger_server_endpoint || '';
             }
 
             if (this.task.settings.logger_enable) {
@@ -819,12 +834,18 @@ export class SkeletonComponent implements OnInit, OnDestroy {
             this.task.storeDataRecords(await this.participation.records(view.acl['unit_id']), true);
             /* Keep the stored attempt and next sequence even between attempts. */
             this.applyParticipation(view);
-            await this.performTaskSetup();
+            await this.performTaskSetup(setup);
             if (view.state === 'retry') this.showRetryOutcome();
             this.unlockTask(true);
         } catch (error) {
             this.showParticipationError(error);
         }
+    }
+
+    private async loadCompletionToken(): Promise<void> {
+        const result = await this.participation.completionToken();
+        this.task.tokenOutput = result.token_output;
+        this.prolificCompletionCode = result.prolific_completion_code;
     }
 
     private applyParticipation(view: WorkerParticipation) {
@@ -1119,8 +1140,12 @@ export class SkeletonComponent implements OnInit, OnDestroy {
             8000
         );
 
-        /* Start the timer for the very first element */
-        this.task.timestampsStart[this.worker.getPositionCurrent()].push(Math.round(Date.now() / 1000));
+        /* A saved video or countdown may already have an open visit. */
+        const position = this.worker.getPositionCurrent();
+        const starts = this.task.timestampsStart[position];
+        if (starts.length === this.task.timestampsEnd[position].length) {
+            starts.push(Date.now() / 1000);
+        }
     }
 
     /*
@@ -1134,18 +1159,16 @@ export class SkeletonComponent implements OnInit, OnDestroy {
      *  - Static assets (questionnaires/instructions/dimensions) are fetched in parallel.
      *  - Arrays are preallocated to reduce churn. Semantics are preserved.
      */
-    public async performTaskSetup() {
+    public async performTaskSetup(setup?: WorkerSetup) {
         /* The token input has been already validated, this is just to be sure */
 
         this.sectionService.taskStarted = true;
 
-        /* The hits stored on Amazon S3 are retrieved */
         const env = this.configService.environment;
-        const hits = await this.S3Service.downloadHits(env);
-
-        /* Scan each entry for the token input → now direct find by unit_id */
         const unitId = this.worker.getParameter('unit_id');
-        const currentHit = hits.find(hit => hit.unit_id === unitId);
+        const currentHit = setup ? {...setup.hit, token_output: ''} : this.participation.enabled
+            ? await this.participation.assignedHit()
+            : (await this.S3Service.downloadHits(env)).find(hit => hit.unit_id === unitId);
 
         if (!currentHit) {
             /* Defensive guard: assignment became stale or corrupted.
@@ -1178,11 +1201,13 @@ export class SkeletonComponent implements OnInit, OnDestroy {
         this.resultsRetrievedForms = new Array<Array<Object>>(this.task.documentsAmount);
 
         /* Static assets are read in parallel. */
-        const [questionnaires, instructions, dimensions] = await Promise.all([
-            this.S3Service.downloadQuestionnaires(env),
-            this.S3Service.downloadEvaluationInstructions(env),
-            this.S3Service.downloadDimensions(env)
-        ]);
+        const [questionnaires, instructions, dimensions] = setup
+            ? [setup.questionnaires, setup.evaluation_instructions, setup.dimensions] as const
+            : await Promise.all([
+                this.S3Service.downloadQuestionnaires(env),
+                this.S3Service.downloadEvaluationInstructions(env),
+                this.S3Service.downloadDimensions(env)
+            ]);
         this.task.initializeQuestionnaires(questionnaires);
 
         /* A form for each questionnaire is initialized */
@@ -1375,6 +1400,7 @@ export class SkeletonComponent implements OnInit, OnDestroy {
             this.sectionService.taskStarted = true;
             this.reachedSteps.clear();
             this.reachedSteps.add(jumpIndex);
+            this.task.completedVideos.forEach(videos => videos.clear());
 
             /* Restore the stepper before selecting the saved position. */
             this.changeDetector.detectChanges();
@@ -1662,16 +1688,21 @@ export class SkeletonComponent implements OnInit, OnDestroy {
         }
 
         const qualityChecks = finish ? this.performQualityChecks() : null;
-        const successful = !!qualityChecks?.globalOutcome;
+        let successful = !!qualityChecks?.globalOutcome;
         const position = finish && !successful ? this.computeJumpIndex() : destination;
         if (records.length) records[0]['info']['position'] = position;
         if (finish) records.push(this.task.buildQualityChecksPayload(qualityChecks));
 
         if (this.worker.identifier != null && records.length) {
             if (this.participation.enabled) {
-                this.applyParticipation(await this.participation.write('save', {
+                const view = await this.participation.write('save', {
                     records, position, attempt: this.task.tryCurrent, ...(finish ? {successful} : {})
-                }));
+                });
+                this.applyParticipation(view);
+                if (finish) {
+                    successful = view.state === 'paid';
+                    if (successful) await this.loadCompletionToken();
+                }
             } else {
                 for (const record of records) {
                     await this.dynamoDBService.insertDataRecord(env, this.worker, this.task, record);
@@ -1705,6 +1736,13 @@ export class SkeletonComponent implements OnInit, OnDestroy {
         this.reachedSteps.add(destination);
         this.task.timestampsStart[destination].push(Date.now() / 1000);
         this.selectTaskStep(destination);
+        if (destination !== completedElement) {
+            requestAnimationFrame(() => {
+                if (this.stepper?.selectedIndex === destination) {
+                    this.stepperHost?.scrollIntoView({block: 'start', behavior: 'instant'});
+                }
+            });
+        }
 
         const next = this.task.getElementIndex(destination);
         const title = env.taskTitle !== 'none' ? env.taskTitle : env.taskName;

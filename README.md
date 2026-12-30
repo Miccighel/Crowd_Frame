@@ -212,7 +212,7 @@ Use **Enable event logging** in the Generator's **Task Settings** or the `logger
 | `budget_limit` | Monthly cost target in USD for the shared `crowdsourcing-tasks` budget. The amount is applied when the budget is created. | Setup | Positive amount, such as `5.00` |
 | `mail_contact` | Contact email for AWS budget notifications. | Creating an AWS budget action | Valid email address |
 
-When it creates a budget action, `init.py` configures AWS Budgets to apply `AWSDenyAll` to `config-user`, `mturk-user` and the batch's worker role when actual costs reach 95% of the budget. The script keeps existing actions as configured. Review the budget and its IAM targets in AWS Budgets when you deploy a new batch. [AWS Budget Actions](https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-controls.html)
+Review the shared monthly budget and configure notifications in AWS Budgets. Use **Pause enrollment** to stop new assignments for a particular batch that uses shared worker access. [AWS Budget Actions](https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-controls.html) · [Admin Dashboard](#admin-dashboard)
 
 ### Prolific Settings
 
@@ -220,7 +220,7 @@ When it creates a budget action, `init.py` configures AWS Budgets to apply `AWSD
 |:---------|:------------|:--------------|:--------------------|
 | `prolific_api_token` | Token used to access the Prolific Researcher API. | Setup with `platform=prolific` or fetching new Prolific reports | Prolific Researcher API token |
 | `prolific_project_id` | Project for the draft study. | Prolific setup if the API provides no current project | Prolific project ID. Defaults to the researcher's `current_project_id` when available. |
-| `prolific_completion_code` | Code used by the app's **Complete** button. | Using **Complete** to submit a Prolific code | Completion code from the Prolific study |
+| `prolific_completion_code` | Prolific completion code. Leave it empty to generate a code for a new draft with personal links or use the only completed code in an existing study. | Optional for personal links. Required for completion without personal links. | Completion code from the Prolific study |
 
 ### Download Settings
 
@@ -313,9 +313,15 @@ For an existing batch, use its exact name and start from its current S3 files. B
 3. Use **General Instructions** to explain the task before it starts.
 4. Use **Evaluation Instructions** to guide workers during the task.
 5. Choose a provider in **Search Engine** and add domain filters if needed. [Search Provider API Keys](#search-provider-api-keys)
-6. Set **Assessment mode**, **Maximum attempts**, **Task time limit (hours)** (`time_assessment`) and annotation options in **Task Settings**. Use **Choose a HIT file** to choose a HITs JSON file. A document has a countdown when the base duration plus its extra time is greater than zero. With **Disable Forms**, the countdown locks assessment inputs at zero. Participants can continue if their answers are valid. [HITs Allocation](#hits-allocation)
+6. Set **Assessment mode**, **Maximum attempts**, **Task time limit (hours)** (`time_assessment`) and annotation options in **Task Settings**. Use **Choose a HIT file** to choose a HITs JSON file. A document has a countdown when the base duration plus its extra time is greater than zero. With **Disable Forms**, the countdown locks assessment inputs at zero. Participants can continue if their answers are valid. See [HITs Allocation](#hits-allocation) and [Video Playback](#video-playback).
 7. Set access rules in **Worker Checks**. You can allow or block worker IDs and use participation in previous batches in those checks.
 8. Review the configuration in **Summary** and select **Upload configuration**. Check **Upload Result**, then open the worker page to verify the updated configuration.
+
+#### Video Playback
+
+To require workers to finish a video before moving on in a pointwise task, turn on **Require full video playback** in **Task Settings**. This option is off by default. In `task.json`, set `"require_video_completion": true` and mark each video attribute with `"is_video": true`.
+
+The browser checks which sections workers have played and lets them continue after they finish each visible video file. It saves playback completion for the current attempt so workers can resume from their personal link. The requirement applies to native video files in pointwise tasks. YouTube embeds, annotator mode and timed steps that hide the content at expiry fall outside its scope.
 
 ### Configuration Files
 
@@ -334,27 +340,17 @@ The published configuration lives under `<task_name>/<batch_name>/Task/` in the 
 
 ### Administrator Authentication
 
-`init.py` creates or reuses a Cognito Lite user pool, a private identity pool and an IAM role for each task and batch. The setup AWS profile needs permission to provision Cognito and manage IAM roles and policies.
-
-Members of the `administrators` group receive temporary AWS credentials. The role can read across the private bucket so the Generator can reuse existing configurations. It can upload or delete objects for its own batch, manage its ACL and Data tables and read its Logger table.
-
-The build contains public Cognito identifiers. The browser keeps login tokens and temporary AWS credentials in memory for the active session and renews them as needed. Select **Sign out** to end the session.
-
-To reset an existing administrator's password, use the Cognito console. Rerunning `init.py` preserves the password for a confirmed account. Changing `admin_user` creates or reuses another account alongside existing accounts. Manage those accounts in Cognito. Cognito replaces the former `Generator/admin.json` login.
+The dashboard uses a Cognito user pool and Generator API shared by batches in the same AWS region and private bucket. `init.py` grants the administrator in `admin_user` access to the batch. When adding another batch for an existing account, enter that account's password in `admin_password`. Reset administrator passwords from the Cognito console.
 
 ### Worker Access
 
-Workers open the task URL as Cognito guests. Each task and batch has its own guest identity pool and IAM role. The app uses the public pool ID to obtain temporary AWS credentials and renews them as needed, both locally and when deployed.
+Workers open the task URL as Cognito guests. Stepper batches support personal links and share a guest identity pool, IAM role and private resume table within the same AWS region and private bucket. The worker API checks the batch and session, loads the assigned HIT and its configuration, and saves answers and position in the DynamoDB ACL and Data tables.
 
-New batches created with a stepper support personal links. Workers can select **Copy personal link** and open the link on another browser or device to continue from the last saved step. The assignment, attempt number, answers, recorded times and original deadline carry over. Keep the link private. Opening it in another tab transfers saving to that tab.
+Workers can select **Copy personal link** and open the link in another browser or on another device. Their assignment, attempt number, answers, recorded times and original deadline carry over. Keep the link private. Opening it in another tab transfers saving to that tab.
 
-Use HTTPS for the deployed worker app. To test on localhost, use the AWS environment generated for your test batch. Use a fresh batch for tests that need to start from scratch and allow enough time with `time_assessment`. Deleting an ACL record revokes its personal link and removes that access entry. [Local Development](#local-development)
+Use HTTPS for the deployed worker app. To test on localhost, use the AWS environment generated for your test batch. Use a separate batch for tests that need to start from scratch and allow enough time with `time_assessment`. Deleting an ACL record revokes its personal link and removes that access entry. [Local Development](#local-development)
 
-For batches with personal links, the guest role reads the task files and calls the worker API. The API grants access to one participation and saves its answers and position together in the existing DynamoDB ACL and Data tables. These batches share one private resume table per private bucket in the AWS region.
-
-Existing batches without personal links and batches created in conversational mode use the earlier worker flow. Set `modality` to `conversational` in `task.json` before the first deployment of a conversational batch. In the earlier worker flow, clearing the ACL resets access. Downloads across batches use the researcher profiles. [Task Results](#task-results)
-
-`init.py` preserves the existing shared worker user and policy. Rebuild and verify the apps that still need to run before restricting shared access.
+Conversational tasks use a separate worker flow. Set `modality` to `conversational` in `task.json` before deployment. Clearing the ACL for a conversational task resets access. Downloads across batches use the researcher profiles. [Task Results](#task-results)
 
 ## HITs Allocation
 
@@ -537,7 +533,7 @@ Use Docker with Compose, `curl` and Python 3. Compose uses the solver image spec
 
 ## Quality Checks
 
-A task passes its final quality checks when the forms are valid, the time requirement is met and every gold check passes. A gold check compares a worker's answers or notes with an expected result you define. Mark the documents with `GOLD` and turn on **Gold Dimension** to pass the selected answers to the checker. The generated checker passes every gold document until you add your own rule.
+A task passes its final quality checks when the forms are valid, the time requirement is met and every gold check passes. A gold check compares a worker's answers or notes with an expected result you define. Mark the documents with `GOLD` and turn on **Gold Dimension** to pass the selected answers to the checker. The generated checker passes every gold document until you add your own rule. The browser evaluates these rules. For Prolific batches with personal links, WorkerResume checks the saved completion records and the reported quality results before returning the completion code.
 
 1. In `hits.json`, mark the documents you want to check. The app detects the uppercase text `GOLD` anywhere in a document ID. Use a prefix such as `GOLD-D2` and reserve it for documents you want to check. [HITs File](#hits-file)
 2. In **Dimensions**, turn on **Gold Dimension** for each dimension you want to check. If you edit `dimensions.json` directly, set `"gold": true` on those dimensions.
@@ -594,10 +590,10 @@ Choose how to recruit workers before you run `init.py`. Set `platform` in `data/
 
 ### Prolific
 
-1. Set `platform=prolific` and `prolific_api_token` in `data/.env`. Set `prolific_project_id` if you want to choose the project or if the API provides no current project. Set `prolific_completion_code` to the code you want to use, or to the existing code if the study is already set up. [Prolific Settings](#prolific-settings)
+1. Set `platform=prolific` and `prolific_api_token` in `data/.env`. Set `prolific_project_id` if you want to choose the project or if the API provides no current project. For a new draft with personal links, leave `prolific_completion_code` empty to generate a fresh code. Use a fresh code when replacing a draft whose previous frontend contained the old code. [Prolific Settings](#prolific-settings)
 2. Run `python init.py` from the `data` folder. It looks for the exact internal study name `<task_name>_<batch_name>`. If it finds the study, it leaves its settings as they are. Otherwise it creates a draft with the task URL, general instructions and one recruitment place per HIT. Check the study ID printed by the script.
-3. If you omitted the completion code for a new draft, copy the code printed by `init.py` into `prolific_completion_code` and rerun `init.py` before recruiting. This puts the same code in the app, where the **Complete** button uses it to return workers to Prolific. The generated code for `Science-Demo` and `Pilot-1` is `SCIENCEDEMO_PILOT1_OK`.
-4. Open the study in Prolific. Check the audience, places, estimated duration, reward and completion action. A draft created by `init.py` sets the completion code to approve submissions automatically. Preview the study to verify the participant ID and the **Complete** link. Publish the study from Prolific when ready. [Previewing Your Study](https://researcher-help.prolific.com/en/articles/445131-previewing-your-study)
+3. For a batch with personal links, `init.py` stores the completion code in the private batch registry. If you omit the code, it generates one for a new draft or uses the only completed code in an existing study. If the study has several completed codes, set `prolific_completion_code` to the one you want to use. The worker can use **Continue to Prolific** after completion, including after reloading the outcome. For a batch without personal links, set `prolific_completion_code` in `data/.env` and rerun `init.py` before recruiting.
+4. Open the study in Prolific. Check the audience, places, estimated duration, reward and completion action. A draft created by `init.py` sets the completion code to approve submissions automatically. Preview the study to verify the participant ID and the **Continue to Prolific** link. Publish the study from Prolific when ready. [Previewing Your Study](https://researcher-help.prolific.com/en/articles/445131-previewing-your-study)
 
 If you create the draft yourself in Prolific, use the internal name `<task_name>_<batch_name>` so the downloader can match the study to the batch. Use **External Study Link** with URL parameters and check that the preview link passes the participant ID as `workerID`. The API draft uses these parameters.
 
@@ -605,7 +601,7 @@ If you create the draft yourself in Prolific, use the internal name `<task_name>
 https://<deploy_bucket>.s3.<region>.amazonaws.com/<task_name>/<batch_name>/index.html?workerID={{%PROLIFIC_PID%}}&studyID={{%STUDY_ID%}}&sessionID={{%SESSION_ID%}}&platform=prolific
 ```
 
-For the completion path, use the redirect URL for the same code as `prolific_completion_code`.
+For a manually configured completion redirect, use the code from the study. If you set `prolific_completion_code`, use the same code in both places.
 
 ```text
 https://app.prolific.com/submissions/complete?cc=<COMPLETION_CODE>
@@ -617,15 +613,13 @@ https://app.prolific.com/submissions/complete?cc=<COMPLETION_CODE>
 
 Open the `admin` page in the batch folder. If your task URL ends in `index.html`, replace that part with `admin`. Sign in with the batch's Cognito administrator account. [Administrator Authentication](#administrator-authentication)
 
-Existing deployments can use `?admin=true` until they are republished.
+- **Generator** opens when you sign in with shared administrator access. You can edit and upload a configuration for the current batch or copy one from a batch you can read. Copying a configuration from a batch you can only read generates fresh HIT tokens. Access to worker records requires a separate permission. Drafts close with the Generator session. [Generator](#generator)
+- **ACL** shows worker access and HIT assignments. Select **Details** to inspect a record or **Copy JSON** to copy it. [Worker Access](#worker-access)
+- **Data** shows worker records. Enter a **Worker ID** and choose **Load first page** or **Load all for this worker**.
+- **Private bucket** lists the S3 objects for the task and batch. Use the filter to narrow the list by object key.
+- **ACL and HIT token check** compares assignments for your current public IP with `hits.json`. Use **Scan now** to find missing HITs or token mismatches.
 
-- **ACL** is the default view. Review worker access and HIT assignments. Select **Details** to inspect a record or **Copy JSON** to copy it. You can delete individual access records. [Worker Access](#worker-access)
-- **Data** shows worker records. Enter a **Worker ID** and choose **Load first page** for the first page or **Load all for this worker** for all records for that worker. **Scan entire table** reads the batch's full Data table. You can inspect, copy or delete records.
-- **Private bucket** lists the S3 objects for the current task and batch. Filter by object key and use **Delete selected** to remove objects.
-- **ACL and HIT token check** checks ACL entries for your current public IP against `hits.json`. Use **Scan now** to find discrepancies. Review the rows before choosing **Apply selected fixes**. **Adopt** updates the stored tokens. **Release** ends the assignment for a missing HIT and records the removal time.
-- **Generator** lets you edit or reuse a task configuration and upload it for the current batch. [Generator](#generator)
-
-In **Data** and **Private bucket**, selections stay active when you change the filter. The dashboard asks for confirmation before deleting records or objects.
+With shared administrator access, ACL, Data, Private bucket and Health are read-only views. For batches with shared worker access, **Pause enrollment** stops new assignments and **Resume enrollment** reopens them. Workers with an existing assignment can continue or reopen it through their personal link. Manage recruitment separately on your crowdsourcing platform.
 
 ## Task Results
 
@@ -691,8 +685,6 @@ Set `enable_crawling=true` to fetch the URLs saved in `workers_urls.csv`. The do
 - `Crawling/Source/<UUID>_source.<ext>` holds the response body when it was saved. The extension depends on the response type, for example `.html` or `.pdf`.
 
 ### Analysis CSV Files
-
-If you are upgrading from 2.x, check the columns and joins in your analysis scripts before using CSV files from 3.0. [Changes before upgrading](CHANGELOG.md#before-upgrading)
 
 Start with `workers_acl.csv` for the assignments and `workers_answers.csv` or `workers_questionnaire.csv` for the responses. Files and columns depend on what the task recorded.
 
@@ -790,7 +782,7 @@ The Python check should print `True`. On Windows, if the Python error mentions `
 ### A Worker Cannot Continue
 
 1. Check that the worker is opening the correct batch. For batches with personal links, ask the worker to reopen their own link to continue from the last saved step. [Worker Access](#worker-access)
-2. Open the **ACL** view for the same batch and check the worker's assignment, status and remaining attempts. If the problem started after updating `hits.json`, use **ACL and HIT token check** to compare the ACL entries for your current public IP with the deployed HITs. Review the proposed changes before applying them. [Admin Dashboard](#admin-dashboard)
+2. Open the **ACL** view for the same batch and check the worker's assignment, status and remaining attempts. If the problem started after updating `hits.json`, use **ACL and HIT token check** to compare the ACL entries for your current public IP with the deployed HITs. [Admin Dashboard](#admin-dashboard)
 3. If you need a clean run for testing, create a new batch. A new batch gives you separate assignments and leaves the existing study data available.
 
 ## Local Development
