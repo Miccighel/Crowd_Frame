@@ -123,7 +123,7 @@ See the [changelog](CHANGELOG.md) for release notes and changes to existing work
    https://<deploy_bucket>.s3.<region>.amazonaws.com/<task_name>/<batch_name>/index.html
    ```
 
-   `init.py` waits for CloudFront to clear the batch cache, then shows the task URL under **CloudFront Endpoint**. Add `admin` to that URL to open the [admin dashboard](#admin-dashboard).
+   `init.py` clears the batch cache on CloudFront when the public files change or a previous invalidation did not finish. It shows the task URL under **CloudFront Endpoint**. Add `admin` to that URL to open the [admin dashboard](#admin-dashboard).
 
    ```text
    https://<cloudfront_domain>/<task_name>/<batch_name>/

@@ -4814,70 +4814,78 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
     )
 
     console.print("[white on purple bold]Angular Application[/white on purple bold]")
-    upload(
-        f"{folder_tasks_batch_deploy_path}scripts.js",
-        aws_deploy_bucket,
-        f"{s3_deploy_path}scripts.js",
-        "Javascript Assets",
-        "text/javascript",
-        "public-read",
-    )
-    upload(
-        f"{folder_tasks_batch_deploy_path}styles.css",
-        aws_deploy_bucket,
-        f"{s3_deploy_path}styles.css",
-        "CSS Styles",
-        "text/css",
-        "public-read",
-    )
+    deploy_folder = Path(folder_tasks_batch_deploy_path)
+    public_files = [
+        (deploy_folder / "scripts.js", "scripts.js", "Javascript Assets", "text/javascript"),
+        (deploy_folder / "styles.css", "styles.css", "CSS Styles", "text/css"),
+    ]
     for relative_path in static_asset_paths:
-        asset_file = Path(folder_tasks_batch_deploy_path) / relative_path
-        asset_key = relative_path.as_posix()
-        upload(
-            str(asset_file),
-            aws_deploy_bucket,
-            f"{s3_deploy_path}{asset_key}",
-            "Static Assets",
-            mimetypes.guess_type(asset_file.name)[0] or "application/octet-stream",
-            "public-read",
+        public_files.append((
+            deploy_folder / relative_path, relative_path.as_posix(), "Static Assets",
+            mimetypes.guess_type(relative_path.name)[0] or "application/octet-stream",
+        ))
+    public_files.extend((
+        (deploy_folder / "index.html", "index.html", "Task Homepage", "text/html"),
+        # Serve the Angular admin route directly on static hosting.
+        (deploy_folder / "index.html", "admin", "Admin Homepage", "text/html"),
+    ))
+
+    distribution_id = distribution["Id"]
+    files = {}
+    for path, key, _, content_type in public_files:
+        with path.open("rb") as fh:
+            files[key] = {"sha256": hashlib.file_digest(fh, "sha256").hexdigest(), "content_type": content_type}
+    complete_deploy = {"distribution": distribution_id, "bucket": aws_deploy_bucket, "files": files}
+    deploy_state_key = f"{s3_deploy_path}.cloudfront-deploy.json"
+    try:
+        deploy_state = s3_client.get_object(Bucket=aws_private_bucket, Key=deploy_state_key)
+    except s3_client.exceptions.NoSuchKey:
+        deploy_state = None
+
+    last_deploy = None
+    if deploy_state:
+        with deploy_state["Body"] as body:
+            try:
+                last_deploy = json.load(body)
+            except ValueError:
+                pass
+
+    invalidate = last_deploy != complete_deploy
+    if invalidate:
+        # Mark the batch as pending before replacing any public file. A retry
+        # must invalidate even if it restores the last published set of files.
+        invalidation_reference = token_hex(16)
+        pending = s3_client.put_object(
+            Bucket=aws_private_bucket, Key=deploy_state_key,
+            Body=json.dumps({"pending": invalidation_reference}).encode("utf-8"),
+            ContentType="application/json",
+            **({"IfMatch": deploy_state["ETag"]} if deploy_state else {"IfNoneMatch": "*"}),
         )
 
-    upload(
-        f"{folder_tasks_batch_deploy_path}index.html",
-        aws_deploy_bucket,
-        f"{s3_deploy_path}index.html",
-        "Task Homepage",
-        "text/html",
-        "public-read",
-    )
-    # Serve the Angular admin route directly on static hosting.
-    upload(
-        f"{folder_tasks_batch_deploy_path}index.html",
-        aws_deploy_bucket,
-        f"{s3_deploy_path}admin",
-        "Admin Homepage",
-        "text/html",
-        "public-read",
-    )
+    for path, key, title, content_type in public_files:
+        upload(str(path), aws_deploy_bucket, f"{s3_deploy_path}{key}", title, content_type, "public-read")
 
-    console.rule(f"{step_index} - Invalidating Contents on CloudFront distribution")
-    step_index = step_index + 1
-
-    # Invalidate the published batch, including both forms of its directory URL.
-    invalidation_items = [f"/{s3_deploy_path.rstrip('/')}", f"/{s3_deploy_path}*"]
-    paths = {"Quantity": len(invalidation_items), "Items": invalidation_items}
-    distribution_id = distribution["Id"]
-    invalidation = cloudfront_client.create_invalidation(
-        DistributionId=distribution_id,
-        InvalidationBatch={
-            "Paths": paths,
-            "CallerReference": str(time.time()),
-        },
-    )
-    status.update("Waiting for CloudFront invalidation")
-    cloudfront_client.get_waiter("invalidation_completed").wait(
-        DistributionId=distribution_id, Id=invalidation["Invalidation"]["Id"]
-    )
+    if invalidate:
+        console.rule(f"{step_index} - Invalidating Contents on CloudFront distribution")
+        step_index += 1
+        # Cover the batch directory URL and all files under that directory.
+        invalidation_items = [f"/{s3_deploy_path.rstrip('/')}", f"/{s3_deploy_path}*"]
+        invalidation = cloudfront_client.create_invalidation(
+            DistributionId=distribution_id,
+            InvalidationBatch={
+                "Paths": {"Quantity": len(invalidation_items), "Items": invalidation_items},
+                "CallerReference": invalidation_reference,
+            },
+        )
+        status.update("Waiting for CloudFront invalidation")
+        cloudfront_client.get_waiter("invalidation_completed").wait(
+            DistributionId=distribution_id, Id=invalidation["Invalidation"]["Id"]
+        )
+        s3_client.put_object(
+            Bucket=aws_private_bucket, Key=deploy_state_key,
+            Body=json.dumps(complete_deploy).encode("utf-8"), ContentType="application/json",
+            IfMatch=pending["ETag"],
+        )
 
     console.rule(f"{step_index} - Public Links")
     step_index = step_index + 1
