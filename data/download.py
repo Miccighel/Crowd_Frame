@@ -8,7 +8,6 @@ import hashlib
 import ipaddress
 import json
 import os
-import pprint
 import re
 import shutil
 import sys
@@ -41,7 +40,7 @@ from aiohttp import (
     ServerDisconnectedError,
     TooManyRedirects,
 )
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 from dotenv import load_dotenv
 from pytz import timezone
 from rich.columns import Columns
@@ -69,7 +68,6 @@ pd.options.mode.chained_assignment = None
 warnings.simplefilter(action='ignore', category=pd.errors.PerformanceWarning)
 
 console = Console()
-pp = pprint.PrettyPrinter(indent=4)
 
 # ------------------------------------------------------------------
 # Resolve project roots (do not depend on the current working dir)
@@ -158,8 +156,16 @@ export_dir = Path(export_workspace.name)
 export_data_dir = export_dir / 'Data'
 export_resources_dir = export_dir / 'Resources'
 export_models_dir = export_dir / 'Dataframe'
+result_csv_rows = {}
+reused_reports = []
 export_data_dir.mkdir()
 export_models_dir.mkdir()
+
+
+def write_result_csv(dataframe, path):
+    dataframe.to_csv(path, index=False)
+    result_csv_rows[Path(path)] = len(dataframe)
+
 
 # Keep original variable names as strings to minimize downstream edits
 folder_result_path = f"{result_root}/"
@@ -320,7 +326,16 @@ for current_batch_name in task_batch_names:
             if not destination_path.exists():
                 console.print(f"Source: [cyan on white]{file_key}[/cyan on white], Destination: [cyan on white]{destination_path}[/cyan on white]")
                 staged_batch_config_dir.mkdir(parents=True, exist_ok=True)
-                s3.download_file(aws_private_bucket, file_key, str(staged_batch_config_dir / file_name))
+                try:
+                    s3.download_file(aws_private_bucket, file_key, str(staged_batch_config_dir / file_name))
+                except (ClientError, BotoCoreError, OSError) as error:
+                    code = error.response['Error']['Code'] if isinstance(error, ClientError) else type(error).__name__
+                    console.print(
+                        f"Configuration download failed for batch {current_batch_name}: "
+                        f"s3://{aws_private_bucket}/{file_key} -> {destination_path} ({code}).",
+                        style="red", markup=False,
+                    )
+                    raise
     elif current_batch_name in local_batch_configs:
         for path in local_batch_configs[current_batch_name].glob('*.json'):
             destination_path = batch_config_dir / path.name
@@ -638,6 +653,15 @@ def fetch_ip_data(worker_file_stem, worker_ip, properties_fetched=None):
     return data, properties_moved
 
 
+def dynamo_pages(operation, table_name, **parameters):
+    try:
+        yield from dynamo_db.get_paginator(operation).paginate(TableName=table_name, **parameters)
+    except (ClientError, BotoCoreError) as error:
+        code = error.response['Error']['Code'] if isinstance(error, ClientError) else type(error).__name__
+        console.print(f"DynamoDB {operation} failed for table {table_name} ({code}).", style="red", markup=False)
+        raise
+
+
 console.rule(f"{step_index} - Fetching Workers Snapshots")
 step_index = step_index + 1
 
@@ -646,9 +670,8 @@ worker_ip_addresses = {}
 worker_ip_batches = {}
 worker_user_agents = {}
 worker_user_agents_batches = {}
-paginator = dynamo_db.get_paginator('scan')
 for table_acl in task_acl_tables:
-    for page in paginator.paginate(TableName=table_acl, Select='ALL_ATTRIBUTES'):
+    for page in dynamo_pages('scan', table_acl, Select='ALL_ATTRIBUTES'):
         for item in page['Items']:
             worker_id = item['identifier']['S']
             ip_address = item['ip_address']['S']
@@ -710,9 +733,8 @@ missing_data_tables = selected_data_tables.difference(task_data_tables)
 def fetch_worker_logs(worker_id, log_data_source):
     logs = []
     if log_data_source:
-        paginator = dynamo_db.get_paginator('query')
-        for page in paginator.paginate(
-            TableName=log_data_source,
+        for page in dynamo_pages(
+            'query', log_data_source,
             KeyConditionExpression="worker = :worker",
             ExpressionAttributeValues={
                 ":worker": {'S': worker_id}
@@ -893,8 +915,6 @@ def write_worker_snapshot(path, snapshots):
 
 
 worker_counter = 0
-worker_snapshots_with_data_counter = 0
-worker_snapshots_without_data_counter = 0
 worker_properties_unhandled = []
 with console.status(f"Workers Amount: {len(worker_identifiers)}", spinner="aesthetic") as status:
     status.start()
@@ -941,9 +961,8 @@ with console.status(f"Workers Amount: {len(worker_identifiers)}", spinner="aesth
             for table_name in task_data_tables:
                 worker_data[table_name] = []
             for table_name in task_data_tables:
-                paginator = dynamo_db.get_paginator('query')
-                for page in paginator.paginate(
-                    TableName=table_name,
+                for page in dynamo_pages(
+                    'query', table_name,
                     KeyConditionExpression="identifier = :worker",
                     ExpressionAttributeValues={
                         ":worker": {'S': worker_id}
@@ -1244,25 +1263,6 @@ if len(worker_properties_unhandled) > 0:
     for property_key in properties_unhandled:
         console.print(f"Property name: [orange]{property_key}")
 
-with console.status(f"Checking worker snapshots download", spinner="aesthetic") as status:
-    status.start()
-    workers_snapshots_paths = glob(f"{data_path}/*")
-    for worker_snapshots_path in workers_snapshots_paths:
-        worker_snapshots = read_json(worker_snapshots_path)
-        for worker_snapshot in worker_snapshots:
-            if worker_snapshot['data_items'] > 0:
-                worker_snapshots_with_data_counter = worker_snapshots_with_data_counter + 1
-            else:
-                worker_snapshots_without_data_counter = worker_snapshots_without_data_counter + 1
-        status.update(f"Checked worker snapshots: {(worker_snapshots_with_data_counter + worker_snapshots_without_data_counter)}")
-
-console.print(f"Snapshots with data items fetched: {worker_snapshots_with_data_counter}")
-console.print(f"Snapshots without data items fetched: {worker_snapshots_without_data_counter}")
-console.print(f"Snapshots with data items fetched: {worker_snapshots_with_data_counter}")
-console.print(f"Snapshots fetched total amount: {(worker_snapshots_with_data_counter + worker_snapshots_without_data_counter)}")
-console.print(f"Workers Snapshots prepared for path: [cyan on white]{data_dir}")
-
-
 def read_staged_worker_snapshot(worker_id):
     worker_file_stem = worker_file_stems.get(worker_id)
     if worker_file_stem is None:
@@ -1288,10 +1288,13 @@ def find_snapshot_for_record(acl_record, include_empty=False):
                     snapshot['task']['batch_name'] == acl_record['batch_name'] and \
                     snapshot['task']['unit_id'] == acl_record['unit_id']:
                     return snapshot
-            except KeyError:
-                pp.pprint(worker_id)
-                ##pp.pprint(acl_record)
-                assert False
+            except KeyError as error:
+                console.print(
+                    f"Worker snapshot from {snapshot.get('source_data', '<unknown table>')} "
+                    f"is missing field {error}.",
+                    style="red", markup=False,
+                )
+                raise
 
 
 console.rule(f"{step_index} - Fetching Workers ACL")
@@ -1302,9 +1305,8 @@ if worker_identifiers:
     console.print(f"Checking worker presence in tables: {len(task_acl_tables)}")
 
     workers_participations = {}
-    paginator = dynamo_db.get_paginator('scan')
     for table_acl in tqdm(task_acl_tables):
-        for page in paginator.paginate(TableName=table_acl, Select='ALL_ATTRIBUTES'):
+        for page in dynamo_pages('scan', table_acl, Select='ALL_ATTRIBUTES'):
             if len(page['Items']) > 0:
                 for item in page['Items']:
                     worker_id = item['identifier']['S']
@@ -1451,7 +1453,7 @@ if worker_identifiers:
         df_acl.drop(empty_cols, axis=1, inplace=True)
         if 'time_arrival_parsed' in df_acl:
             df_acl.sort_values(by='time_arrival_parsed', inplace=True)
-        df_acl.to_csv(df_acl_path, index=False)
+        write_result_csv(df_acl, df_acl_path)
         console.print(f"Dataframe shape: {df_acl.shape}")
         console.print(f"Workers info dataframe serialized at path: [cyan on white]{models_dir / Path(df_acl_path).name}")
 
@@ -1593,7 +1595,7 @@ if 'mturk' in platforms:
 
     if rows:
         hit_df = pd.concat([hit_df, pd.DataFrame(rows)], ignore_index=True)
-    hit_df.to_csv(df_mturk_data_path, index=False)
+    write_result_csv(hit_df, df_mturk_data_path)
     console.print(f"MTurk HITs data serialized at path: [cyan on white]{models_dir / df_mturk_data_path.name}")
 
 if 'prolific' in platforms:
@@ -1901,7 +1903,7 @@ if 'prolific' in platforms:
         console.print(f"Submissions found for the current task: [green]{submissions_counter}[/green]")
         console.print(f"Dataframe shape: {df_prolific_study_data.shape}")
         if df_prolific_study_data.shape[0] > 0:
-            df_prolific_study_data.to_csv(df_prolific_study_data_path, index=False)
+            write_result_csv(df_prolific_study_data, df_prolific_study_data_path)
             console.print(f"Prolific study dataframe serialized at path: [cyan on black]{models_dir / Path(df_prolific_study_data_path).name}")
         else:
             console.print(f"Dataframe study shape: {df_prolific_study_data.shape}")
@@ -1910,6 +1912,7 @@ if 'prolific' in platforms:
     else:
 
         console.print(f"Reusing the Prolific study report at path: [cyan on black]{saved_study_path}")
+        reused_reports.append(saved_study_path)
 
     if not reuse_prolific_reports:
 
@@ -2006,7 +2009,7 @@ if 'prolific' in platforms:
                         df_prolific_demo_data = pd.concat([df_prolific_demo_data, pd.DataFrame([row])], ignore_index=True)
 
         if df_prolific_demo_data.shape[0] > 0:
-            df_prolific_demo_data.to_csv(df_prolific_demographic_data_path, index=False)
+            write_result_csv(df_prolific_demo_data, df_prolific_demographic_data_path)
             console.print(f"Prolific demographic dataframe serialized at path: [cyan on black]{models_dir / Path(df_prolific_demographic_data_path).name}")
         else:
             console.print(f"Dataframe shape: {df_prolific_demo_data.shape}")
@@ -2019,6 +2022,7 @@ if 'prolific' in platforms:
 
     else:
         console.print(f"Reusing the Prolific demographic report at path: [cyan on black]{saved_demographic_path}")
+        reused_reports.append(saved_demographic_path)
 
 console.rule(f"{step_index} - Building [cyan on white]workers_ip_addresses[/cyan on white] Dataframe")
 step_index = step_index + 1
@@ -2070,7 +2074,7 @@ if not df_acl.empty:
 
     if len(df_ip) > 0:
         df_ip.sort_values(by=['worker_id', 'batch_name', 'time_submit_parsed'], inplace=True)
-        df_ip.to_csv(df_ip_path, index=False)
+        write_result_csv(df_ip, df_ip_path)
         console.print(f"Dataframe shape: {df_ip.shape}")
         console.print(f"Workers IP addresses dataframe serialized at path: [cyan on white]{models_dir / Path(df_ip_path).name}")
 
@@ -2119,7 +2123,7 @@ if not df_acl.empty:
 
     if len(df_ua) > 0:
         df_ua.sort_values(by=['worker_id', 'batch_name', 'time_submit_parsed'], inplace=True)
-        df_ua.to_csv(df_uag_path, index=False)
+        write_result_csv(df_ua, df_uag_path)
         console.print(f"Dataframe shape: {df_ua.shape}")
         console.print(f"Workers user agents dataframe serialized at path: [cyan on white]{models_dir / Path(df_uag_path).name}")
 
@@ -2192,7 +2196,7 @@ if not df_acl.empty:
             console.print(f"Dropping unused columns: [yellow]{', '.join(empty_cols)}")
         df_comm.drop(empty_cols, axis=1, inplace=True)
         df_comm["paid"] = df_comm["paid"].replace({0.0: False, 1.0: True}).astype("boolean")
-        df_comm.to_csv(df_comm_path, index=False)
+        write_result_csv(df_comm, df_comm_path)
         console.print(f"Dataframe shape: {df_comm.shape}")
         console.print(f"Workers comments dataframe serialized at path: [cyan on white]{models_dir / Path(df_comm_path).name}")
     else:
@@ -2525,7 +2529,7 @@ if not df_acl.empty:
             df_quest["question_attribute_showDetail"] = df_quest["question_attribute_showDetail"].replace({0.0: False, 1.0: True})
             df_quest["question_attribute_showDetail"] = df_quest["question_attribute_showDetail"].astype(bool)
     if seen_questionnaire_attempts:
-        df_quest.to_csv(df_quest_path, index=False)
+        write_result_csv(df_quest, df_quest_path)
         console.print(f"Dataframe shape: {df_quest.shape}")
         console.print(f"Workers questionnaire dataframe serialized at path: [cyan on white]{models_dir / Path(df_quest_path).name}")
     else:
@@ -2637,7 +2641,7 @@ if not df_acl.empty:
     if df_docs.shape[0] > 0:
         empty_cols = [col for col in df_docs.columns if df_docs[col].isnull().all()]
         df_docs.drop(empty_cols, axis=1, inplace=True)
-        df_docs.to_csv(df_docs_path, index=False)
+        write_result_csv(df_docs, df_docs_path)
         console.print(f"Dataframe shape: {df_docs.shape}")
         console.print(f"Documents dataframe serialized at path: [cyan on white]{models_dir / Path(df_docs_path).name}")
     else:
@@ -3206,7 +3210,7 @@ if not df_acl.empty:
             df_answ['pairwise_selected_index'] = df_answ['pairwise_selected_index'].astype('Int64')
         df_answ["accesses"] = df_answ["accesses"].astype(int)
         df_answ = drop_duplicate_export_rows(df_answ, df_answ.columns)
-        df_answ.to_csv(df_data_path, index=False)
+        write_result_csv(df_answ, df_data_path)
         console.print(f"Dataframe shape: {df_answ.shape}")
         console.print(f"Workers data dataframe serialized at path: [cyan on white]{models_dir / Path(df_data_path).name}")
     else:
@@ -3360,7 +3364,7 @@ if not df_acl.empty:
         df_notes["note_text_left_length"] = df_notes["note_text_left_length"].astype(int)
         df_notes["note_text_right_length"] = df_notes["note_text_right_length"].astype(int)
         df_notes.drop_duplicates(inplace=True)
-        df_notes.to_csv(df_notes_path, index=False)
+        write_result_csv(df_notes, df_notes_path)
         console.print(f"Dataframe shape: {df_notes.shape}")
         console.print(f"Workers data dataframe serialized at path: [cyan on white]{models_dir / Path(df_notes_path).name}")
     else:
@@ -3544,7 +3548,7 @@ if not df_acl.empty:
         df_dim_sel["try_current"] = df_dim_sel["try_current"].astype(int)
         df_dim_sel = drop_duplicate_export_rows(df_dim_sel, df_dim_sel.columns)
         df_dim_sel = df_dim_sel.sort_values(by=['worker_id', 'selection_timestamp_parsed'])
-        df_dim_sel.to_csv(df_dim_path, index=False)
+        write_result_csv(df_dim_sel, df_dim_path)
         console.print(f"Dataframe shape: {df_dim_sel.shape}")
         console.print(f"Dimension analysis dataframe serialized at path: [cyan on white]{models_dir / Path(df_dim_path).name}")
     else:
@@ -3882,7 +3886,7 @@ if not df_acl.empty:
         df_urls["try_current"] = df_urls["try_current"].astype(int)
         df_urls = drop_duplicate_export_rows(df_urls, df_urls.filter(regex="^param_").columns)
         df_urls = df_urls.sort_values(by=['worker_id', 'query_timestamp_parsed'])
-        df_urls.to_csv(df_url_path, index=False)
+        write_result_csv(df_urls, df_url_path)
         console.print(f"Dataframe shape: {df_urls.shape}")
         console.print(f"Worker urls dataframe serialized at path: [cyan on white]{models_dir / Path(df_url_path).name}")
     else:
@@ -4111,9 +4115,11 @@ if not df_acl.empty:
                                 df_logs_part['log_section'] = np.nan
                             row['log_section'] = log_details['section']
                         else:
-                            print(data_log['type'])
-                            print(log_details)
-                            assert False
+                            raise ValueError(
+                                f"Unsupported worker log type {data_log['type']!r} in "
+                                f"{worker_snapshot.get('source_log') or '<unknown table>'} "
+                                f"for batch {acl_record['batch_name']!r}, event {event_id!r}."
+                            )
                     df_logs_part.loc[len(df_logs_part)] = row
 
             if len(df_logs_part) > 0:
@@ -4144,7 +4150,7 @@ if not df_acl.empty:
         for column in ['time_client', 'sequence', 'time_server']:
             dataframe[column] = pd.to_numeric(dataframe[column])
         dataframe.sort_values(by=['worker_id', 'time_client', 'sequence', 'time_server'], ascending=True, kind='stable', inplace=True)
-        dataframe.to_csv(df_log_path, index=False)
+        write_result_csv(dataframe, df_log_path)
         shutil.make_archive(str(export_models_dir / 'Logs-Partial'), 'zip', df_log_partial_folder_path)
         console.print(f"Log data found: [green]{len(dataframe)}")
         console.print(f"Dataframe shape: {dataframe.shape}")
@@ -4373,7 +4379,7 @@ if enable_crawling:
                 console.print(f"Dropping unused columns: [yellow]{', '.join(empty_cols)}")
             df_crawl.drop(empty_cols, axis=1, inplace=True)
             df_crawl.drop_duplicates(inplace=True)
-            df_crawl.to_csv(df_crawl_path, index=False)
+            write_result_csv(df_crawl, df_crawl_path)
             console.print(f"Pages correctly crawled: [green]{len(df_crawl_correct)}/{unique_urls_amount}[/green] [cyan]({(len(df_crawl_correct) / unique_urls_amount) * 100}%)")
             console.print(f"Dataframe shape: {df_crawl.shape}")
             console.print(f"Worker crawling dataframe serialized at path: [cyan on white]{models_dir / Path(df_crawl_path).name}")
@@ -4406,6 +4412,8 @@ def publish_results(files):
             if staged is not None and staged.is_file():
                 staged.replace(destination)
     except BaseException:
+        failed_destination = destination
+        console.print(f"Could not publish result: {failed_destination}", style="red", markup=False)
         try:
             for destination, backup, had_previous in reversed(replaced):
                 if backup.exists() or backup.is_symlink():
@@ -4415,6 +4423,7 @@ def publish_results(files):
         except OSError:
             console.print(f"[red]Could not restore all previous results. Backup: {backup_dir}[/red]")
         else:
+            console.print("Previous results restored.", style="yellow")
             shutil.rmtree(backup_dir)
         raise
     shutil.rmtree(backup_dir)
@@ -4422,6 +4431,8 @@ def publish_results(files):
 
 # Merge refreshed batches into the saved snapshots once the CSVs are ready.
 files_to_publish = {path: None for path in worker_files_to_move}
+snapshots_with_data = 0
+snapshots_without_data = 0
 for staged_snapshot in export_data_dir.glob('*.json'):
     saved_snapshot = data_dir / staged_snapshot.name
     previous_snapshot = previous_worker_snapshots.get(staged_snapshot.name)
@@ -4431,7 +4442,11 @@ for staged_snapshot in export_data_dir.glob('*.json'):
             if snapshot.get('source_data') not in selected_data_tables:
                 snapshot['source_path'] = saved_snapshot.relative_to(DATA_DIR).as_posix()
                 other_batches.append(snapshot)
-    write_worker_snapshot(staged_snapshot, other_batches + read_json(staged_snapshot))
+    refreshed = read_json(staged_snapshot)
+    with_data = sum(int(snapshot['data_items']) > 0 for snapshot in refreshed)
+    snapshots_with_data += with_data
+    snapshots_without_data += len(refreshed) - with_data
+    write_worker_snapshot(staged_snapshot, other_batches + refreshed)
     files_to_publish[saved_snapshot] = staged_snapshot
 for staged_resource in export_resources_dir.iterdir():
     files_to_publish[resources_dir / staged_resource.name] = staged_resource
@@ -4450,4 +4465,20 @@ for staged_result in sorted(result_files):
 publish_results(files_to_publish)
 export_workspace.cleanup()
 download_lock.close()
+console.rule(f"{step_index} - Download Summary")
+console.print(f"Processed batches: {', '.join(task_batch_names)}", markup=False)
+if missing_data_tables:
+    console.print(
+        f"Reused saved snapshots where available for missing Data tables: {', '.join(sorted(missing_data_tables))}",
+        markup=False,
+    )
+console.print(
+    f"Snapshots published for the selected batches: {snapshots_with_data + snapshots_without_data} "
+    f"({snapshots_with_data} with data, {snapshots_without_data} without data)."
+)
+for destination, staged in sorted(files_to_publish.items()):
+    if staged in result_csv_rows:
+        console.print(f"CSV written: {destination} | Rows: {result_csv_rows[staged]}", markup=False)
+for path in reused_reports:
+    console.print(f"Report reused: {path}", markup=False)
 console.print(f"Results saved at path: [cyan on white]{result_root}")
