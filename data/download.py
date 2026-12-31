@@ -64,7 +64,6 @@ from data.shared import (
 pd.set_option('display.max_columns', None)
 
 warnings.simplefilter(action='ignore', category=FutureWarning)
-pd.options.mode.chained_assignment = None
 warnings.simplefilter(action='ignore', category=pd.errors.PerformanceWarning)
 
 console = Console()
@@ -1450,9 +1449,9 @@ if worker_identifiers:
         empty_cols = [col for col in df_acl.columns if col != 'paid' and df_acl[col].isnull().all()]
         if len(empty_cols) > 0:
             console.print(f"Dropping unused columns: [yellow]{', '.join(empty_cols)}")
-        df_acl.drop(empty_cols, axis=1, inplace=True)
+        df_acl = df_acl.drop(empty_cols, axis=1)
         if 'time_arrival_parsed' in df_acl:
-            df_acl.sort_values(by='time_arrival_parsed', inplace=True)
+            df_acl = df_acl.sort_values(by='time_arrival_parsed')
         write_result_csv(df_acl, df_acl_path)
         console.print(f"Dataframe shape: {df_acl.shape}")
         console.print(f"Workers info dataframe serialized at path: [cyan on white]{models_dir / Path(df_acl_path).name}")
@@ -2073,7 +2072,7 @@ if not df_acl.empty:
                     df_ip = pd.concat([df_ip, pd.DataFrame([row])])
 
     if len(df_ip) > 0:
-        df_ip.sort_values(by=['worker_id', 'batch_name', 'time_submit_parsed'], inplace=True)
+        df_ip = df_ip.sort_values(by=['worker_id', 'batch_name', 'time_submit_parsed'])
         write_result_csv(df_ip, df_ip_path)
         console.print(f"Dataframe shape: {df_ip.shape}")
         console.print(f"Workers IP addresses dataframe serialized at path: [cyan on white]{models_dir / Path(df_ip_path).name}")
@@ -2122,7 +2121,7 @@ if not df_acl.empty:
                     df_ua = pd.concat([df_ua, pd.DataFrame([row])], ignore_index=True)
 
     if len(df_ua) > 0:
-        df_ua.sort_values(by=['worker_id', 'batch_name', 'time_submit_parsed'], inplace=True)
+        df_ua = df_ua.sort_values(by=['worker_id', 'batch_name', 'time_submit_parsed'])
         write_result_csv(df_ua, df_uag_path)
         console.print(f"Dataframe shape: {df_ua.shape}")
         console.print(f"Workers user agents dataframe serialized at path: [cyan on white]{models_dir / Path(df_uag_path).name}")
@@ -2190,11 +2189,11 @@ if not df_acl.empty:
                         df_comm = pd.concat([df_comm, pd.DataFrame([row])], ignore_index=True)
 
     if df_comm.shape[0] > 0:
-        df_comm.sort_values(by='time_submit_parsed', inplace=True)
+        df_comm = df_comm.sort_values(by='time_submit_parsed')
         empty_cols = [col for col in df_comm.columns if col != 'paid' and df_comm[col].isnull().all()]
         if len(empty_cols) > 0:
             console.print(f"Dropping unused columns: [yellow]{', '.join(empty_cols)}")
-        df_comm.drop(empty_cols, axis=1, inplace=True)
+        df_comm = df_comm.drop(empty_cols, axis=1)
         df_comm["paid"] = df_comm["paid"].replace({0.0: False, 1.0: True}).astype("boolean")
         write_result_csv(df_comm, df_comm_path)
         console.print(f"Dataframe shape: {df_comm.shape}")
@@ -2510,9 +2509,9 @@ if not df_acl.empty:
                             df_quest = pd.concat([df_quest, pd.DataFrame([question_row])], ignore_index=True)
 
     if df_quest.shape[0] > 0:
-        df_quest.sort_values(by=['worker_id', 'time_submit_parsed'], inplace=True)
+        df_quest = df_quest.sort_values(by=['worker_id', 'time_submit_parsed'])
         empty_cols = [col for col in df_quest.columns if col != 'paid' and df_quest[col].isnull().all()]
-        df_quest.drop(empty_cols, axis=1, inplace=True)
+        df_quest = df_quest.drop(empty_cols, axis=1)
         df_quest["paid"] = df_quest["paid"].replace({0.0: False, 1.0: True}).astype("boolean")
         df_quest["try_current"] = df_quest["try_current"].astype(int)
         for column in ('questionnaire_allow_back', 'question_attribute_required'):
@@ -2586,7 +2585,7 @@ if not df_acl.empty:
 
             for column in column_names:
                 if column not in df_docs:
-                    df_docs[column] = np.nan
+                    df_docs[column] = pd.Series(index=df_docs.index, dtype=object)
 
             if len(documents) > 0:
 
@@ -2627,7 +2626,8 @@ if not df_acl.empty:
                         row['unit_ids'] = ':::'.join(unit_ids)
                         row['worker_ids'] = ':::'.join(worker_ids)
 
-                        df_docs.loc[len(df_docs)] = row
+                        document_row = pd.DataFrame([row], columns=df_docs.columns, dtype=object)
+                        df_docs = pd.concat([df_docs, document_row], ignore_index=True)
 
                     else:
 
@@ -2640,7 +2640,7 @@ if not df_acl.empty:
 
     if df_docs.shape[0] > 0:
         empty_cols = [col for col in df_docs.columns if df_docs[col].isnull().all()]
-        df_docs.drop(empty_cols, axis=1, inplace=True)
+        df_docs = df_docs.drop(empty_cols, axis=1)
         write_result_csv(df_docs, df_docs_path)
         console.print(f"Dataframe shape: {df_docs.shape}")
         console.print(f"Documents dataframe serialized at path: [cyan on white]{models_dir / Path(df_docs_path).name}")
@@ -3345,11 +3345,11 @@ if not df_acl.empty:
                                 df_notes = pd.concat([df_notes, pd.DataFrame([row])], ignore_index=True)
 
     if df_notes.shape[0] > 0:
-        df_notes.sort_values(by=['worker_id', 'time_submit_parsed'], inplace=True)
+        df_notes = df_notes.sort_values(by=['worker_id', 'time_submit_parsed'])
         empty_cols = [col for col in df_notes.columns if col != 'paid' and df_notes[col].isnull().all()]
         if len(empty_cols) > 0:
             console.print(f"Dropping unused columns: [yellow]{', '.join(empty_cols)}")
-        df_notes.drop(empty_cols, axis=1, inplace=True)
+        df_notes = df_notes.drop(empty_cols, axis=1)
         df_notes["paid"] = df_notes["paid"].replace({0.0: False, 1.0: True}).astype("boolean")
         df_notes["try_last"] = df_notes["try_last"].astype(int)
         df_notes["try_current"] = df_notes["try_current"].astype(int)
@@ -3363,7 +3363,7 @@ if not df_acl.empty:
         df_notes["note_text_raw_length"] = df_notes["note_text_raw_length"].astype(int)
         df_notes["note_text_left_length"] = df_notes["note_text_left_length"].astype(int)
         df_notes["note_text_right_length"] = df_notes["note_text_right_length"].astype(int)
-        df_notes.drop_duplicates(inplace=True)
+        df_notes = df_notes.drop_duplicates()
         write_result_csv(df_notes, df_notes_path)
         console.print(f"Dataframe shape: {df_notes.shape}")
         console.print(f"Workers data dataframe serialized at path: [cyan on white]{models_dir / Path(df_notes_path).name}")
@@ -4145,11 +4145,11 @@ if not df_acl.empty:
         empty_cols = [col for col in dataframe.columns if col not in ['paid', 'event_id', 'write_attempt', 'last_processed_time'] and dataframe[col].isnull().all()]
         if len(empty_cols) > 0:
             console.print(f"Dropping unused columns: [yellow]{', '.join(empty_cols)}")
-        dataframe.drop(empty_cols, axis=1, inplace=True)
+        dataframe = dataframe.drop(empty_cols, axis=1)
         # Sequence numbers are local to a page load; use client time across reloads.
         for column in ['time_client', 'sequence', 'time_server']:
             dataframe[column] = pd.to_numeric(dataframe[column])
-        dataframe.sort_values(by=['worker_id', 'time_client', 'sequence', 'time_server'], ascending=True, kind='stable', inplace=True)
+        dataframe = dataframe.sort_values(by=['worker_id', 'time_client', 'sequence', 'time_server'], ascending=True, kind='stable')
         write_result_csv(dataframe, df_log_path)
         shutil.make_archive(str(export_models_dir / 'Logs-Partial'), 'zip', df_log_partial_folder_path)
         console.print(f"Log data found: [green]{len(dataframe)}")
@@ -4167,7 +4167,7 @@ if enable_crawling:
     if os.path.exists(df_url_path):
 
         df_url = pd.read_csv(df_url_path)
-        df_url.drop_duplicates(subset='response_url', inplace=True)
+        df_url = df_url.drop_duplicates(subset='response_url')
         unique_urls_amount = len(df_url)
         console.print(f"Unique URLs: [green]{len(df_url)}")
 
@@ -4377,8 +4377,8 @@ if enable_crawling:
             empty_cols = [col for col in df_crawl.columns if df_crawl[col].isnull().all()]
             if len(empty_cols) > 0:
                 console.print(f"Dropping unused columns: [yellow]{', '.join(empty_cols)}")
-            df_crawl.drop(empty_cols, axis=1, inplace=True)
-            df_crawl.drop_duplicates(inplace=True)
+            df_crawl = df_crawl.drop(empty_cols, axis=1)
+            df_crawl = df_crawl.drop_duplicates()
             write_result_csv(df_crawl, df_crawl_path)
             console.print(f"Pages correctly crawled: [green]{len(df_crawl_correct)}/{unique_urls_amount}[/green] [cyan]({(len(df_crawl_correct) / unique_urls_amount) * 100}%)")
             console.print(f"Dataframe shape: {df_crawl.shape}")
