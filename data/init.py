@@ -27,6 +27,8 @@ from python_on_whales import DockerClient
 from datetime import datetime
 from zipfile import ZipFile, ZipInfo, BadZipFile
 from io import BytesIO
+from typing import NamedTuple
+from boto3.dynamodb.types import TypeDeserializer, TypeSerializer
 from pathlib import Path
 from secrets import token_hex
 from urllib.parse import urlparse
@@ -42,11 +44,6 @@ from shared import serialize_json
 from shared import read_json
 from shared import remove_json
 from shared import strtobool
-from administrators import configure_administrators, validate_administrator_settings
-from administrators import configure_administrator_pool, ensure_administrator_user, find_named, require_settings
-from workers import configure_workers, configure_worker_budget, validate_worker_settings
-from worker_resume import configure_prolific_completion, configure_resume_route, register_resume_batch
-from worker_resume import describe_table, resume_table_options, verify_resume_table
 
 warnings.simplefilter(action='ignore', category=FutureWarning)
 
@@ -109,6 +106,677 @@ task_config_filenames = [
 
 
 # Generator Lambda source and shared administrator setup.
+# ------------------------------------------------------------------
+# Cognito administrators
+# ------------------------------------------------------------------
+
+def require_settings(actual, expected, resource):
+    # Shared authentication settings must be reviewed before changing them.
+    for key, value in expected.items():
+        if isinstance(value, dict):
+            require_settings(actual.get(key, {}), value, resource)
+        elif actual.get(key) != value:
+            raise RuntimeError(f'{resource}: {key} differs. Review the existing configuration before retrying.')
+
+
+def find_named(client, operation, result_key, name_key, name, **parameters):
+    matches = []
+    token = None
+    while True:
+        page = getattr(client, operation)(**parameters, **({'NextToken': token} if token else {}))
+        matches.extend(item for item in page[result_key] if item.get(name_key) == name)
+        token = page.get('NextToken')
+        if not token:
+            break
+    if len(matches) > 1:
+        raise RuntimeError(f'Multiple Cognito resources named {name}. Review them before retrying.')
+    return matches[0] if matches else None
+
+
+def validate_administrator_settings(username, password, task_name, batch_name):
+    if not username or len(username) > 128 or any(character.isspace() for character in username):
+        raise ValueError('admin_user must contain 1-128 characters without spaces.')
+    if not password or len(password) < 12 or len(password) > 256 or any(character.isspace() for character in password):
+        raise ValueError('admin_password must contain 12-256 characters without spaces.')
+    prefix = f'{task_name}/{batch_name}/' if batch_name else f'{task_name}/'
+    if any(character in prefix for character in ['*', '?']):
+        raise ValueError('Task and batch names cannot contain IAM wildcard characters.')
+    return prefix
+
+
+def configure_administrator_pool(idp, pool_name, client_name):
+    user_pool = find_named(idp, 'list_user_pools', 'UserPools', 'Name', pool_name, MaxResults=60)
+    pool_settings = {
+        'AdminCreateUserConfig': {'AllowAdminCreateUserOnly': True},
+        'MfaConfiguration': 'OFF',
+        'UsernameConfiguration': {'CaseSensitive': True},
+        'UserPoolTier': 'LITE',
+        'AccountRecoverySetting': {'RecoveryMechanisms': [{'Priority': 1, 'Name': 'admin_only'}]},
+        'Policies': {'PasswordPolicy': {
+            'MinimumLength': 12, 'RequireUppercase': False, 'RequireLowercase': False,
+            'RequireNumbers': False, 'RequireSymbols': False
+        }}
+    }
+    if user_pool:
+        user_pool = idp.describe_user_pool(UserPoolId=user_pool['Id'])['UserPool']
+        require_settings(user_pool, pool_settings, pool_name)
+        if user_pool.get('LambdaConfig') or user_pool.get('UserPoolAddOns', {}).get('AdvancedSecurityMode', 'OFF') != 'OFF':
+            raise RuntimeError(f'{pool_name}: review the existing authentication triggers or add-ons before retrying.')
+    else:
+        user_pool = idp.create_user_pool(
+            PoolName=pool_name, DeletionProtection='ACTIVE',
+            UserPoolTags={'Crowd_Frame': 'administrators'}, **pool_settings
+        )['UserPool']
+    pool_id = user_pool['Id']
+
+    client = find_named(idp, 'list_user_pool_clients', 'UserPoolClients', 'ClientName', client_name,
+                        UserPoolId=pool_id, MaxResults=60)
+    client_settings = {
+        'ExplicitAuthFlows': ['ALLOW_USER_PASSWORD_AUTH', 'ALLOW_REFRESH_TOKEN_AUTH'],
+        'PreventUserExistenceErrors': 'ENABLED',
+        'EnableTokenRevocation': True,
+        'RefreshTokenValidity': 1, 'AccessTokenValidity': 1, 'IdTokenValidity': 1,
+        'TokenValidityUnits': {'RefreshToken': 'days', 'AccessToken': 'hours', 'IdToken': 'hours'}
+    }
+    if client:
+        client = idp.describe_user_pool_client(UserPoolId=pool_id, ClientId=client['ClientId'])['UserPoolClient']
+        client_existing = client.copy()
+        client_existing['ExplicitAuthFlows'] = sorted(client.get('ExplicitAuthFlows', []))
+        client_expected = client_settings.copy()
+        client_expected['ExplicitAuthFlows'] = sorted(client_settings['ExplicitAuthFlows'])
+        require_settings(client_existing, client_expected, client_name)
+        if client.get('ClientSecret') or client.get('AllowedOAuthFlowsUserPoolClient') or client.get('RefreshTokenRotation', {}).get('Feature', 'DISABLED') != 'DISABLED':
+            raise RuntimeError(f'{client_name}: review the client secret, OAuth or refresh rotation settings before retrying.')
+    else:
+        client = idp.create_user_pool_client(
+            UserPoolId=pool_id, ClientName=client_name, GenerateSecret=False, **client_settings
+        )['UserPoolClient']
+    client_id = client['ClientId']
+    return pool_id, client_id
+
+
+def ensure_administrator_user(idp, pool_id, username, password):
+    try:
+        user = idp.admin_get_user(UserPoolId=pool_id, Username=username)
+    except ClientError as error:
+        if error.response['Error']['Code'] != 'UserNotFoundException':
+            raise
+        user = idp.admin_create_user(UserPoolId=pool_id, Username=username,
+                                     TemporaryPassword=password, MessageAction='SUPPRESS')['User']
+    if not user.get('Enabled', True):
+        raise RuntimeError(f'{username}: the administrator account is disabled. Review it before retrying.')
+    if user['UserStatus'] == 'FORCE_CHANGE_PASSWORD':
+        idp.admin_set_user_password(UserPoolId=pool_id, Username=username, Password=password, Permanent=True)
+    elif user['UserStatus'] != 'CONFIRMED':
+        raise RuntimeError(f'{username}: unexpected account status {user["UserStatus"]}. Review it before retrying.')
+    return user
+
+
+def configure_administrators(idp, identity, iam, region, account_id, bucket, task_name, batch_name,
+                             table_acl_name, table_data_name, table_logging_name, username, password, iam_path):
+    # Keep the administrator account and write permissions scoped to this task/batch.
+    prefix = validate_administrator_settings(username, password, task_name, batch_name)
+    suffix = hashlib.sha256(f'{bucket}/{prefix}'.encode()).hexdigest()[:12]
+    pool_name = f'Crowd_Frame-Administrators-{suffix}'
+    client_name = 'Crowd_Frame-Admin'
+    role_name = f'CrowdFrameAdministrators-{region}-{suffix}'
+    policy_name = 'CrowdFrameAdministration'
+    group_name = 'administrators'
+
+    pool_id, client_id = configure_administrator_pool(idp, pool_name, client_name)
+    provider = f'cognito-idp.{region}.amazonaws.com/{pool_id}'
+
+    identity_pool = find_named(identity, 'list_identity_pools', 'IdentityPools', 'IdentityPoolName', pool_name,
+                               MaxResults=60)
+    identity_settings = {
+        'AllowUnauthenticatedIdentities': False,
+        'AllowClassicFlow': False,
+        'CognitoIdentityProviders': [{
+            'ProviderName': provider, 'ClientId': client_id, 'ServerSideTokenCheck': True
+        }]
+    }
+    if identity_pool:
+        identity_pool = identity.describe_identity_pool(IdentityPoolId=identity_pool['IdentityPoolId'])
+        require_settings(identity_pool, identity_settings, pool_name)
+        if any(identity_pool.get(key) for key in ['SupportedLoginProviders', 'DeveloperProviderName', 'OpenIdConnectProviderARNs', 'SamlProviderARNs']):
+            raise RuntimeError(f'{pool_name}: unexpected identity providers. Review them before retrying.')
+    else:
+        identity_pool = identity.create_identity_pool(
+            IdentityPoolName=pool_name, IdentityPoolTags={'Crowd_Frame': 'administrators'}, **identity_settings
+        )
+    identity_id = identity_pool['IdentityPoolId']
+
+    trust_policy = {
+        'Version': '2012-10-17',
+        'Statement': [{
+            'Effect': 'Allow', 'Principal': {'Federated': 'cognito-identity.amazonaws.com'},
+            'Action': 'sts:AssumeRoleWithWebIdentity',
+            'Condition': {
+                'StringEquals': {'cognito-identity.amazonaws.com:aud': identity_id},
+                'ForAnyValue:StringLike': {'cognito-identity.amazonaws.com:amr': 'authenticated'}
+            }
+        }]
+    }
+    role_policy = {
+        'Version': '2012-10-17',
+        'Statement': [
+            {'Sid': 'ListPrivateBucket', 'Effect': 'Allow', 'Action': ['s3:ListBucket'],
+             'Resource': [f'arn:aws:s3:::{bucket}']},
+            {'Sid': 'ReadTaskConfigurations', 'Effect': 'Allow', 'Action': ['s3:GetObject'],
+             'Resource': [f'arn:aws:s3:::{bucket}/*']},
+            {'Sid': 'ManagePrivateObjects', 'Effect': 'Allow',
+             'Action': ['s3:PutObject', 's3:DeleteObject', 's3:AbortMultipartUpload'],
+             'Resource': [f'arn:aws:s3:::{bucket}/{prefix}*']},
+            {'Sid': 'ManageTaskData', 'Effect': 'Allow',
+             'Action': ['dynamodb:DescribeTable', 'dynamodb:GetItem', 'dynamodb:Query', 'dynamodb:Scan',
+                        'dynamodb:PutItem', 'dynamodb:UpdateItem', 'dynamodb:DeleteItem'],
+             'Resource': [resource for table in [table_acl_name, table_data_name, table_logging_name]
+                          for resource in [f'arn:aws:dynamodb:{region}:{account_id}:table/{table}',
+                                           f'arn:aws:dynamodb:{region}:{account_id}:table/{table}/index/*']]},
+            {'Sid': 'ListTaskTables', 'Effect': 'Allow', 'Action': ['dynamodb:ListTables'], 'Resource': '*'},
+            {'Sid': 'DenyLoggerTableWrite', 'Effect': 'Deny',
+             'Action': ['dynamodb:PutItem', 'dynamodb:UpdateItem', 'dynamodb:DeleteItem'],
+             'Resource': [f'arn:aws:dynamodb:{region}:{account_id}:table/{table_logging_name}']}
+        ]
+    }
+    try:
+        role = iam.get_role(RoleName=role_name)['Role']
+        if role['Path'] != iam_path or role['AssumeRolePolicyDocument'] != trust_policy:
+            raise RuntimeError(f'{role_name}: trust policy differs. Review it before retrying.')
+    except ClientError as error:
+        if error.response['Error']['Code'] != 'NoSuchEntity':
+            raise
+        role = iam.create_role(RoleName=role_name, Path=iam_path, MaxSessionDuration=3600,
+                               AssumeRolePolicyDocument=json.dumps(trust_policy))['Role']
+    if iam.list_attached_role_policies(RoleName=role_name)['AttachedPolicies']:
+        raise RuntimeError(f'{role_name}: unexpected managed policies. Review them before retrying.')
+    if any(name != policy_name for name in iam.list_role_policies(RoleName=role_name)['PolicyNames']):
+        raise RuntimeError(f'{role_name}: unexpected inline policies. Review them before retrying.')
+    try:
+        existing_policy = iam.get_role_policy(RoleName=role_name, PolicyName=policy_name)['PolicyDocument']
+        if existing_policy != role_policy:
+            raise RuntimeError(f'{role_name}: permissions differ. Review them before retrying.')
+    except ClientError as error:
+        if error.response['Error']['Code'] != 'NoSuchEntity':
+            raise
+        iam.put_role_policy(RoleName=role_name, PolicyName=policy_name, PolicyDocument=json.dumps(role_policy))
+
+    roles = {'authenticated': role['Arn']}
+    mappings = {f'{provider}:{client_id}': {
+        'Type': 'Rules', 'AmbiguousRoleResolution': 'Deny',
+        'RulesConfiguration': {'Rules': [{
+            'Claim': 'cognito:groups', 'MatchType': 'Contains', 'Value': group_name, 'RoleARN': role['Arn']
+        }]}
+    }}
+    existing_roles = identity.get_identity_pool_roles(IdentityPoolId=identity_id)
+    if existing_roles.get('Roles') or existing_roles.get('RoleMappings'):
+        require_settings(existing_roles, {'Roles': roles, 'RoleMappings': mappings}, pool_name)
+        if existing_roles['Roles'] != roles or existing_roles['RoleMappings'] != mappings:
+            raise RuntimeError(f'{pool_name}: unexpected role mappings. Review them before retrying.')
+    else:
+        identity.set_identity_pool_roles(IdentityPoolId=identity_id, Roles=roles, RoleMappings=mappings)
+
+    try:
+        idp.get_group(UserPoolId=pool_id, GroupName=group_name)
+    except ClientError as error:
+        if error.response['Error']['Code'] != 'ResourceNotFoundException':
+            raise
+        idp.create_group(UserPoolId=pool_id, GroupName=group_name)
+    ensure_administrator_user(idp, pool_id, username, password)
+    # Existing accounts keep their password; init.py only ensures group membership.
+    idp.admin_add_user_to_group(UserPoolId=pool_id, Username=username, GroupName=group_name)
+
+    return {'cognito_user_pool_id': pool_id, 'cognito_client_id': client_id,
+            'cognito_identity_pool_id': identity_id, 'role_arn': role['Arn']}
+
+
+# ------------------------------------------------------------------
+# Cognito workers and budgeting
+# ------------------------------------------------------------------
+
+def validate_worker_settings(task_name, batch_name, table_acl_name, table_data_name):
+    prefix = f'{task_name}/{batch_name}/'
+    if not task_name or not batch_name or any(character in prefix for character in ['*', '?']):
+        raise ValueError('Worker access requires task and batch names without IAM wildcard characters.')
+    if [table_acl_name, table_data_name] != [f'Crowd_Frame-{task_name}_{batch_name}_ACL',
+                                           f'Crowd_Frame-{task_name}_{batch_name}_Data']:
+        raise ValueError('Worker tables must belong to the configured task/batch.')
+    return prefix
+
+
+def worker_scope(bucket, task_name, batch_name):
+    return hashlib.sha256(f'{bucket}/{task_name}/{batch_name}/'.encode()).hexdigest()
+
+
+def build_worker_policy(region, account_id, bucket, deploy_bucket, dataset_bucket, task_name, batch_name,
+                        table_acl_name, table_data_name, resume_invoke_arn=None, *, protect_hits=True):
+    prefix = validate_worker_settings(task_name, batch_name, table_acl_name, table_data_name)
+    tables = [table_acl_name, table_data_name]
+    table_arn = f'arn:aws:dynamodb:{region}:{account_id}:table/'
+    statements = [
+        {'Sid': 'ReadCurrentTask', 'Effect': 'Allow', 'Action': ['s3:GetObject'],
+         'Resource': [f'arn:aws:s3:::{bucket}/{prefix}Task/*']},
+        {'Sid': 'ReadWorkerLists', 'Effect': 'Allow', 'Action': ['s3:GetObject'],
+         'Resource': [f'arn:aws:s3:::{bucket}/*/Task/workers.json']},
+        {'Sid': 'CurrentBatchData', 'Effect': 'Allow',
+         'Action': ['dynamodb:DescribeTable', 'dynamodb:GetItem', 'dynamodb:Query', 'dynamodb:Scan',
+                    'dynamodb:PutItem', 'dynamodb:UpdateItem'],
+         'Resource': [resource for table in tables
+                      for resource in [f'{table_arn}{table}', f'{table_arn}{table}/index/*']]},
+        {'Sid': 'PreviousACLMetadata', 'Effect': 'Allow', 'Action': ['dynamodb:DescribeTable'],
+         'Resource': [f'{table_arn}Crowd_Frame-*_ACL']},
+        {'Sid': 'PreviousParticipation', 'Effect': 'Allow', 'Action': ['dynamodb:Query', 'dynamodb:Scan'],
+         'Resource': [f'{table_arn}Crowd_Frame-*_ACL', f'{table_arn}Crowd_Frame-*_ACL/index/ip_address-index'],
+         'Condition': {'StringEquals': {'dynamodb:Select': 'COUNT'}}},
+        {'Sid': 'ListTables', 'Effect': 'Allow', 'Action': ['dynamodb:ListTables'], 'Resource': '*'},
+        {'Sid': 'DenyTaskWrites', 'Effect': 'Deny',
+         'Action': ['s3:PutObject', 's3:PutObjectAcl', 's3:DeleteObject'],
+         'Resource': [f'arn:aws:s3:::{bucket}/*', f'arn:aws:s3:::{deploy_bucket}/*']},
+        {'Sid': 'DenyDatabaseDelete', 'Effect': 'Deny', 'Action': ['dynamodb:DeleteItem'],
+         'Resource': [f'{table_arn}Crowd_Frame-*']},
+        {'Sid': 'DenyDirectLoggerWrites', 'Effect': 'Deny',
+         'Action': ['dynamodb:PutItem', 'dynamodb:UpdateItem', 'dynamodb:DeleteItem'],
+         'Resource': [f'{table_arn}Crowd_Frame-*_Logger']}
+    ]
+    if dataset_bucket:
+        statements.insert(2, {'Sid': 'ReadSharedDatasets', 'Effect': 'Allow', 'Action': ['s3:GetObject'],
+                              'Resource': [f'arn:aws:s3:::{dataset_bucket}/*']})
+    if resume_invoke_arn:
+        # The resume service owns the ACL/Data operations for this batch.
+        legacy_access = {'ReadWorkerLists', 'CurrentBatchData', 'PreviousACLMetadata', 'PreviousParticipation',
+                         'ListTables'}
+        statements = [statement for statement in statements if statement['Sid'] not in legacy_access]
+        statements.append({'Sid': 'WorkerParticipation', 'Effect': 'Allow',
+                           'Action': 'execute-api:Invoke', 'Resource': resume_invoke_arn})
+        if protect_hits:
+            statements.append({'Sid': 'ProtectCompletionTokens', 'Effect': 'Deny',
+                               'Action': ['s3:GetObject', 's3:GetObjectVersion'],
+                               'Resource': f'arn:aws:s3:::{bucket}/{prefix}Task/hits.json'})
+    return {'Version': '2012-10-17', 'Statement': statements}
+
+
+def shared_worker_role(region, installation):
+    return f'CrowdFrameSharedWorkers-{region}-{installation}'
+
+
+def configure_workers(identity, iam, region, account_id, bucket, deploy_bucket, dataset_bucket, task_name,
+                      batch_name, table_acl_name, table_data_name, iam_path, resume_invoke_arn=None,
+                      *, shared_installation=None):
+    if shared_installation:
+        if not resume_invoke_arn or not resume_invoke_arn.endswith('/POST/worker-shared/*'):
+            raise ValueError('The shared worker role requires the shared participation route.')
+        pool_name = f'Crowd_Frame-SharedWorkers-{shared_installation}'
+        role_name = shared_worker_role(region, shared_installation)
+        role_policy = {'Version': '2012-10-17', 'Statement': [
+            {'Effect': 'Allow', 'Action': 'execute-api:Invoke', 'Resource': resume_invoke_arn}
+        ]}
+    else:
+        suffix = worker_scope(bucket, task_name, batch_name)[:12]
+        pool_name = f'Crowd_Frame-Workers-{suffix}'
+        role_name = f'CrowdFrameWorkers-{region}-{suffix}'
+        role_policy = build_worker_policy(region, account_id, bucket, deploy_bucket, dataset_bucket, task_name,
+                                          batch_name, table_acl_name, table_data_name, resume_invoke_arn)
+    policy_name = 'CrowdFrameParticipation'
+    settings = {'AllowUnauthenticatedIdentities': True, 'AllowClassicFlow': False}
+    pool = find_named(identity, 'list_identity_pools', 'IdentityPools', 'IdentityPoolName', pool_name, MaxResults=60)
+    if pool:
+        pool = identity.describe_identity_pool(IdentityPoolId=pool['IdentityPoolId'])
+        require_settings(pool, settings, pool_name)
+        if any(pool.get(key) for key in ['CognitoIdentityProviders', 'SupportedLoginProviders',
+                                       'DeveloperProviderName', 'OpenIdConnectProviderARNs', 'SamlProviderARNs']):
+            raise RuntimeError(f'{pool_name}: unexpected identity providers. Review them before retrying.')
+    else:
+        pool = identity.create_identity_pool(
+            IdentityPoolName=pool_name, IdentityPoolTags={'Crowd_Frame': 'workers'}, **settings
+        )
+    identity_id = pool['IdentityPoolId']
+    trust_policy = {
+        'Version': '2012-10-17',
+        'Statement': [{
+            'Effect': 'Allow', 'Principal': {'Federated': 'cognito-identity.amazonaws.com'},
+            'Action': 'sts:AssumeRoleWithWebIdentity',
+            'Condition': {
+                'StringEquals': {'cognito-identity.amazonaws.com:aud': identity_id},
+                'ForAnyValue:StringLike': {'cognito-identity.amazonaws.com:amr': 'unauthenticated'}
+            }
+        }]
+    }
+    try:
+        role = iam.get_role(RoleName=role_name)['Role']
+        if role['Path'] != iam_path or role['AssumeRolePolicyDocument'] != trust_policy:
+            raise RuntimeError(f'{role_name}: trust policy differs. Review it before retrying.')
+        if role.get('MaxSessionDuration') != 3600 or role.get('PermissionsBoundary'):
+            raise RuntimeError(f'{role_name}: session duration or permissions boundary differs. Review it before retrying.')
+    except ClientError as error:
+        if error.response['Error']['Code'] != 'NoSuchEntity':
+            raise
+        role = iam.create_role(RoleName=role_name, Path=iam_path, MaxSessionDuration=3600,
+                               AssumeRolePolicyDocument=json.dumps(trust_policy))['Role']
+    if iam.list_attached_role_policies(RoleName=role_name)['AttachedPolicies']:
+        raise RuntimeError(f'{role_name}: unexpected managed policies. Review them before retrying.')
+    if any(name != policy_name for name in iam.list_role_policies(RoleName=role_name)['PolicyNames']):
+        raise RuntimeError(f'{role_name}: unexpected inline policies. Review them before retrying.')
+    try:
+        existing = iam.get_role_policy(RoleName=role_name, PolicyName=policy_name)['PolicyDocument']
+        if existing != role_policy:
+            if shared_installation:
+                raise RuntimeError(f'{role_name}: permissions differ. Review them before retrying.')
+            previous = build_worker_policy(region, account_id, bucket, deploy_bucket, dataset_bucket, task_name,
+                                           batch_name, table_acl_name, table_data_name, resume_invoke_arn,
+                                           protect_hits=False)
+            if not resume_invoke_arn or existing != previous:
+                raise RuntimeError(f'{role_name}: permissions differ. Review them before retrying.')
+            iam.put_role_policy(RoleName=role_name, PolicyName=policy_name, PolicyDocument=json.dumps(role_policy))
+    except ClientError as error:
+        if error.response['Error']['Code'] != 'NoSuchEntity':
+            raise
+        iam.put_role_policy(RoleName=role_name, PolicyName=policy_name, PolicyDocument=json.dumps(role_policy))
+    roles = {'unauthenticated': role['Arn']}
+    existing_roles = identity.get_identity_pool_roles(IdentityPoolId=identity_id)
+    if existing_roles.get('Roles') or existing_roles.get('RoleMappings'):
+        if existing_roles.get('Roles') != roles or existing_roles.get('RoleMappings'):
+            raise RuntimeError(f'{pool_name}: role mappings differ. Review them before retrying.')
+    else:
+        identity.set_identity_pool_roles(IdentityPoolId=identity_id, Roles=roles)
+    return {
+        'cognito_worker_identity_pool_id': identity_id,
+        'worker_role_arn': role['Arn'],
+        'worker_role_name': role_name
+    }
+
+
+def configure_worker_budget(iam, account_id, execution_role_name, worker_role_arn, user_names, iam_path):
+    # A new budget action can apply and reverse the same policy for its IAM targets.
+    policy_name = f'CrowdFrameWorkerBudget-{worker_role_arn.rsplit("-", 1)[-1]}'
+    deny_policy = 'arn:aws:iam::aws:policy/AWSDenyAll'
+    policy = {
+        'Version': '2012-10-17',
+        'Statement': [
+            {'Effect': 'Allow', 'Action': ['iam:AttachRolePolicy', 'iam:DetachRolePolicy'],
+             'Resource': [worker_role_arn],
+             'Condition': {'ArnEquals': {'iam:PolicyARN': deny_policy}}},
+            {'Effect': 'Allow', 'Action': ['iam:DetachUserPolicy'],
+             'Resource': [f'arn:aws:iam::{account_id}:user{iam_path}{name}' for name in user_names],
+             'Condition': {'ArnEquals': {'iam:PolicyARN': deny_policy}}}
+        ]
+    }
+    try:
+        existing = iam.get_role_policy(RoleName=execution_role_name, PolicyName=policy_name)['PolicyDocument']
+        if existing != policy:
+            raise RuntimeError('Worker budget permissions differ. Review them before retrying.')
+    except ClientError as error:
+        if error.response['Error']['Code'] != 'NoSuchEntity':
+            raise
+        iam.put_role_policy(RoleName=execution_role_name, PolicyName=policy_name, PolicyDocument=json.dumps(policy))
+
+
+# ------------------------------------------------------------------
+# Worker sessions and Lambda packages
+# ------------------------------------------------------------------
+
+class ResumeBatch(NamedTuple):
+    table: str
+    installation: str
+    scope: str
+    shared: bool
+
+
+def resume_table_options(region, account, table, installation, scope):
+    arn = f'arn:aws:dynamodb:{region}:{account}:table/{table}'
+    # Older deployments used a shared worker IAM user with wildcard table access.
+    policy = {'Version': '2012-10-17', 'Statement': [
+        {'Sid': 'DenySharedWorker', 'Effect': 'Deny', 'Principal': '*', 'Action': 'dynamodb:*',
+         'Resource': [arn, f'{arn}/index/*'],
+         'Condition': {'ArnLike': {'aws:PrincipalArn': [
+             f'arn:aws:iam::{account}:user/crowd-worker', f'arn:aws:iam::{account}:user/*/crowd-worker'
+         ]}}}
+    ]}
+    return {'ResourcePolicy': json.dumps(policy), 'Tags': [
+        {'Key': 'CrowdFrameResume', 'Value': installation}, {'Key': 'CrowdFrameBatch', 'Value': scope}
+    ]}
+
+
+def describe_table(db, name):
+    try:
+        return db.describe_table(TableName=name)['Table']
+    except db.exceptions.ResourceNotFoundException:
+        return None
+
+
+def verify_resume_table(db, name, options):
+    db.get_waiter('table_exists').wait(TableName=name)
+    arn = db.describe_table(TableName=name)['Table']['TableArn']
+    for attempt in range(12):
+        tags = db.list_tags_of_resource(ResourceArn=arn)['Tags']
+        try:
+            policy = json.loads(db.get_resource_policy(ResourceArn=arn)['Policy'])
+            if policy != json.loads(options['ResourcePolicy']):
+                break
+            if all(tag in tags for tag in options['Tags']):
+                return
+        except (db.exceptions.PolicyNotFoundException, db.exceptions.ResourceNotFoundException):
+            pass
+        if attempt < 11:
+            time.sleep(2)
+    raise RuntimeError(f'{name}: worker resume permissions differ. Review them before retrying.')
+
+
+def register_resume_batch(db, iam, region, account, bucket, task, batch, acl, data, supported):
+    installation = hashlib.sha256(bucket.encode()).hexdigest()[:12]
+    table = f'Crowd_Frame-WorkerResume-{installation}'
+    prefix = f'{task}/{batch}/'
+    digest = worker_scope(bucket, task, batch)
+    scope = digest[:32]
+    role = f'CrowdFrameWorkers-{region}-{digest[:12]}'
+    expected = {'key': f'BATCH#{scope}', 'task': task, 'batch': batch, 'prefix': prefix, 'acl': acl, 'data': data}
+    shared_principal = f'arn:aws:sts::{account}:assumed-role/{shared_worker_role(region, installation)}/'
+    dedicated_principal = f'arn:aws:sts::{account}:assumed-role/{role}/'
+    schema = [{'AttributeName': 'key', 'KeyType': 'HASH'}]
+    options = resume_table_options(region, account, table, installation, 'installation')
+    description = describe_table(db, table)
+    if description:
+        require_settings(description, {'KeySchema': schema}, table)
+        response = db.get_item(TableName=table, Key={'key': {'S': expected['key']}}, ConsistentRead=True)
+        if 'Item' in response:
+            saved = {key: TypeDeserializer().deserialize(value) for key, value in response['Item'].items()}
+            shared = saved.get('shared_workers') is True
+            principal = shared_principal if shared else dedicated_principal
+            require_settings(saved, {**expected, 'principal': principal}, prefix)
+            if not supported:
+                raise RuntimeError(f'{prefix}: worker resume requires a task with steps.')
+            verify_resume_table(db, table, options)
+            return ResumeBatch(table, installation, scope, shared)
+    if not supported or describe_table(db, acl) or describe_table(db, data):
+        return None
+    try:
+        iam.get_role(RoleName=role)
+    except iam.exceptions.NoSuchEntityException:
+        pass
+    else:
+        return None
+
+    # Record the mode before creating ACL/Data so a retry uses the same worker policy.
+    if not description:
+        try:
+            db.create_table(TableName=table, KeySchema=schema, BillingMode='PAY_PER_REQUEST',
+                            AttributeDefinitions=[{'AttributeName': 'key', 'AttributeType': 'S'}], **options)
+        except db.exceptions.ResourceInUseException:
+            pass
+    verify_resume_table(db, table, options)
+    expected.update(principal=shared_principal, shared_workers=True)
+    try:
+        db.put_item(TableName=table, Item={key: TypeSerializer().serialize(value)
+                                         for key, value in {**expected, 'revision': 0}.items()},
+                    ConditionExpression='attribute_not_exists(#key)', ExpressionAttributeNames={'#key': 'key'})
+    except db.exceptions.ConditionalCheckFailedException:
+        response = db.get_item(TableName=table, Key={'key': {'S': expected['key']}}, ConsistentRead=True)
+        require_settings({key: TypeDeserializer().deserialize(value) for key, value in response.get('Item', {}).items()},
+                         expected, prefix)
+    return ResumeBatch(table, installation, scope, True)
+
+
+def configure_prolific_completion(db, resume, code):
+    # Keep the code separate from the batch record replaced during enrollment.
+    db.put_item(TableName=resume.table, Item={'key': {'S': f'PROLIFIC#{resume.scope}'}, 'code': {'S': code}})
+
+
+def configure_resume_role(iam, region, account, table, installation, bucket, function, iam_path, shared):
+    name = f'CrowdFrameWorkerResume-{region}-{installation}'
+    policy_name = 'CrowdFrameWorkerResume'
+    trust = {'Version': '2012-10-17', 'Statement': [
+        {'Effect': 'Allow', 'Principal': {'Service': 'lambda.amazonaws.com'}, 'Action': 'sts:AssumeRole'}
+    ]}
+    dynamodb = f'arn:aws:dynamodb:{region}:{account}:table/'
+    policy = {'Version': '2012-10-17', 'Statement': [
+        {'Effect': 'Allow', 'Action': ['dynamodb:GetItem', 'dynamodb:PutItem'], 'Resource': f'{dynamodb}{table}'},
+        {'Effect': 'Allow', 'Action': ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:Query', 'dynamodb:Scan'],
+         'Resource': [f'{dynamodb}Crowd_Frame-*_ACL', f'{dynamodb}Crowd_Frame-*_Data'],
+         'Condition': {'StringEquals': {'aws:ResourceTag/CrowdFrameResume': installation}}},
+        {'Effect': 'Allow', 'Action': 'dynamodb:DescribeTable', 'Resource': f'{dynamodb}Crowd_Frame-*_ACL'},
+        {'Effect': 'Allow', 'Action': ['dynamodb:Scan', 'dynamodb:Query'],
+         'Resource': [f'{dynamodb}Crowd_Frame-*_ACL', f'{dynamodb}Crowd_Frame-*_ACL/index/ip_address-index'],
+         'Condition': {'StringEquals': {'dynamodb:Select': 'COUNT'}}},
+        {'Effect': 'Allow', 'Action': 's3:GetObject',
+         'Resource': [f'arn:aws:s3:::{bucket}/*/Task/{name}' for name in ('hits.json', 'task.json', 'workers.json')]},
+        {'Effect': 'Allow', 'Action': ['logs:CreateLogGroup', 'logs:CreateLogStream', 'logs:PutLogEvents'],
+         'Resource': f'arn:aws:logs:{region}:{account}:log-group:/aws/lambda/{function}:*'}
+    ]}
+    previous_shared_policy = {**policy, 'Statement': [*policy['Statement'], {
+        'Effect': 'Allow', 'Action': 's3:GetObject',
+        'Resource': [f'arn:aws:s3:::{bucket}/*/Task/{name}' for name in (
+            'instructions_general.json', 'instructions_evaluation.json', 'search_engine.json',
+            'questionnaires.json', 'dimensions.json'
+        )]
+    }]}
+    shared_policy = {**policy, 'Statement': [*previous_shared_policy['Statement'], {
+        'Effect': 'Allow', 'Action': 'dynamodb:ConditionCheckItem', 'Resource': f'{dynamodb}{table}',
+        'Condition': {'ForAllValues:StringLike': {'dynamodb:LeadingKeys': ['ADMISSION#*']},
+                      'Null': {'dynamodb:LeadingKeys': 'false'}}
+    }]}
+    try:
+        role = iam.get_role(RoleName=name)['Role']
+    except iam.exceptions.NoSuchEntityException:
+        role = iam.create_role(RoleName=name, Path=iam_path, AssumeRolePolicyDocument=json.dumps(trust))['Role']
+    require_settings(role, {'Path': iam_path, 'AssumeRolePolicyDocument': trust}, name)
+    if role.get('PermissionsBoundary') or iam.list_attached_role_policies(RoleName=name)['AttachedPolicies']:
+        raise RuntimeError(f'{name}: unexpected role permissions.')
+    if any(name != policy_name for name in iam.list_role_policies(RoleName=name)['PolicyNames']):
+        raise RuntimeError(f'{name}: unexpected inline policies.')
+    try:
+        existing = iam.get_role_policy(RoleName=name, PolicyName=policy_name)['PolicyDocument']
+        if shared and existing in (policy, previous_shared_policy):
+            iam.put_role_policy(RoleName=name, PolicyName=policy_name, PolicyDocument=json.dumps(shared_policy))
+        elif existing not in (policy, previous_shared_policy, shared_policy):
+            raise RuntimeError(f'{name}: permissions differ. Review them before retrying.')
+    except iam.exceptions.NoSuchEntityException:
+        iam.put_role_policy(RoleName=name, PolicyName=policy_name,
+                            PolicyDocument=json.dumps(shared_policy if shared else policy))
+    return role['Arn']
+
+
+def package_lambda_code(filename, source, create_system=3):
+    package = BytesIO()
+    entry = ZipInfo(filename)
+    entry.create_system = create_system  # Keep ZIP metadata independent of the local OS.
+    with ZipFile(package, 'w') as archive:
+        archive.writestr(entry, source)
+    return package.getvalue()
+
+
+def lambda_package_hash(package):
+    return base64.b64encode(hashlib.sha256(package).digest()).decode('ascii')
+
+
+def lambda_source_matches(filename, source, deployed_hash):
+    # Deployments made before fixed ZIP metadata may have used either OS format.
+    source = source.replace(b'\r\n', b'\n')
+    return any(lambda_package_hash(package_lambda_code(filename, content, system)) == deployed_hash
+               for content in (source, source.replace(b'\n', b'\r\n'))
+               for system in (3, 0))
+
+
+def configure_resume_route(session, region, account, bucket, resume, api_id, origins, iam_path):
+    table, installation, scope, shared = resume
+    function = f'Crowd_Frame-WorkerResume-{installation}'
+    iam = session.client('iam')
+    client = session.client('lambda')
+    api = session.client('apigatewayv2')
+    source_path = Path(__file__).parent / 'aws' / 'worker_resume.py'
+    source = source_path.read_bytes().replace(b'\r\n', b'\n')
+    code = package_lambda_code(source_path.name, source)
+    version = {'CodeSha256': lambda_package_hash(code), 'State': 'Active', 'LastUpdateStatus': 'Successful'}
+    try:
+        config = client.get_function_configuration(FunctionName=function)
+    except client.exceptions.ResourceNotFoundException:
+        config = None
+    if config:
+        if lambda_source_matches(source_path.name, source, config.get('CodeSha256')):
+            version['CodeSha256'] = config['CodeSha256']
+        # Stop on code drift before widening the existing execution policy.
+        require_settings(config, version, function)
+    role = configure_resume_role(iam, region, account, table, installation, bucket, function, iam_path, shared)
+    expected = {'Role': role, 'Runtime': 'python3.13', 'Handler': 'worker_resume.handler', 'Timeout': 25,
+                'Environment': {'Variables': {'RESUME_TABLE': table, 'TASK_BUCKET': bucket}}}
+    if config is None:
+        # The execution role may take a moment to propagate after creation.
+        for attempt in range(15):
+            try:
+                client.create_function(FunctionName=function, Code={'ZipFile': code}, **expected)
+                break
+            except client.exceptions.InvalidParameterValueException as error:
+                if attempt == 14 or 'cannot be assumed' not in str(error):
+                    raise
+                time.sleep(2)
+        client.get_waiter('function_active_v2').wait(FunctionName=function)
+        config = client.get_function_configuration(FunctionName=function)
+    require_settings(config, {**expected, **version}, function)
+
+    arn = config['FunctionArn']
+    path = 'worker-shared' if shared else 'worker'
+    source_arn = f'arn:aws:execute-api:{region}:{account}:{api_id}/$default/POST/{path}/*'
+    sid = f'WorkerResumeShared-{api_id}' if shared else f'WorkerResume-{api_id}'
+    try:
+        client.add_permission(FunctionName=function, StatementId=sid, Action='lambda:InvokeFunction',
+                              Principal='apigateway.amazonaws.com', SourceArn=source_arn, SourceAccount=account)
+    except client.exceptions.ResourceConflictException:
+        statements = json.loads(client.get_policy(FunctionName=function)['Policy'])['Statement']
+        permission = next((statement for statement in statements if statement['Sid'] == sid), {})
+        require_settings(permission, {
+            'Effect': 'Allow', 'Action': 'lambda:InvokeFunction', 'Principal': {'Service': 'apigateway.amazonaws.com'},
+            'Condition': {'ArnLike': {'AWS:SourceArn': source_arn}, 'StringEquals': {'AWS:SourceAccount': account}}
+        }, function)
+
+    integration = find_named(api, 'get_integrations', 'Items', 'IntegrationUri', arn, ApiId=api_id)
+    required = {'IntegrationType': 'AWS_PROXY', 'IntegrationMethod': 'POST', 'PayloadFormatVersion': '2.0'}
+    if integration:
+        require_settings(integration, required, function)
+    else:
+        integration = api.create_integration(ApiId=api_id, IntegrationUri=arn, TimeoutInMillis=26_000, **required)
+    route = f'POST /{path}/{{batch}}'
+    current = find_named(api, 'get_routes', 'Items', 'RouteKey', route, ApiId=api_id)
+    required = {'Target': f"integrations/{integration['IntegrationId']}", 'AuthorizationType': 'AWS_IAM'}
+    if current:
+        require_settings(current, required, route)
+    else:
+        api.create_route(ApiId=api_id, RouteKey=route, **required)
+
+    cors = api.get_api(ApiId=api_id).get('CorsConfiguration', {})
+    required = {
+        'AllowOrigins': list(dict.fromkeys(cors.get('AllowOrigins', []) + list(origins))),
+        'AllowHeaders': list(dict.fromkeys(cors.get('AllowHeaders', []) + [
+            'authorization', 'content-type', 'x-amz-content-sha256', 'x-amz-date', 'x-amz-security-token'
+        ])),
+        'AllowMethods': list(dict.fromkeys(cors.get('AllowMethods', []) + ['POST', 'OPTIONS']))
+    }
+    if any(cors.get(key) != value for key, value in required.items()):
+        api.update_api(ApiId=api_id, CorsConfiguration={**cors, **required})
+    return f'/{path}/{scope}', source_arn if shared else source_arn.removesuffix('*') + scope
+
+
+# ------------------------------------------------------------------
+# Generator API
+# ------------------------------------------------------------------
+
 GENERATOR_LAMBDA_SOURCE = r'''"""Generator configuration API for the administrator pilot.
 
 Use an HTTP API JWT authorizer with the administrator user pool. The private
@@ -490,17 +1158,16 @@ def configure_generator_role(iam, region, account, table, function, bucket, iam_
 def configure_generator_lambda(session, region, account, table, installation, bucket, route, iam_path):
     function = f'Crowd_Frame-Generator-{installation}'
     client = session.client('lambda')
-    package = BytesIO()
-    with ZipFile(package, 'w') as archive:
-        archive.writestr(ZipInfo('generator.py'), GENERATOR_LAMBDA_SOURCE.encode())
-    code = package.getvalue()
-    version = {'CodeSha256': base64.b64encode(hashlib.sha256(code).digest()).decode('ascii'),
-               'State': 'Active', 'LastUpdateStatus': 'Successful'}
+    source = GENERATOR_LAMBDA_SOURCE.encode()
+    code = package_lambda_code('generator.py', source)
+    version = {'CodeSha256': lambda_package_hash(code), 'State': 'Active', 'LastUpdateStatus': 'Successful'}
     try:
         config = client.get_function_configuration(FunctionName=function)
     except client.exceptions.ResourceNotFoundException:
         config = None
     if config:
+        if lambda_source_matches('generator.py', source, config.get('CodeSha256')):
+            version['CodeSha256'] = config['CodeSha256']
         require_settings(config, version, function)
     role = configure_generator_role(session.client('iam'), region, account, table, function, bucket, iam_path)
     expected = {'Role': role, 'Handler': 'generator.handler', 'Runtime': 'python3.13', 'Timeout': 25,
@@ -2256,16 +2923,16 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
         function_package_type = 'Zip'
         function_new = False
         with open(f"{folder_aws_path}index.js", 'rb') as f:
-            function_source = f.read()
-        # Keep an unchanged package; file timestamps alone must not trigger an update.
+            function_source = f.read().replace(b'\r\n', b'\n')
+        # Reuse the existing ZIP when the source matches across checkouts.
         try:
             with ZipFile(f"{folder_aws_path}index.zip") as zipf:
-                function_package_current = zipf.namelist() == ['index.js'] and zipf.read('index.js') == function_source
+                function_package_current = (zipf.namelist() == ['index.js']
+                                            and zipf.read('index.js').replace(b'\r\n', b'\n') == function_source)
         except (FileNotFoundError, BadZipFile):
             function_package_current = False
         if not function_package_current:
-            with ZipFile(f"{folder_aws_path}index.zip", 'w') as zipf:
-                zipf.writestr(ZipInfo('index.js'), function_source)
+            Path(folder_aws_path, 'index.zip').write_bytes(package_lambda_code('index.js', function_source))
         with open(f"{folder_aws_path}index.zip", 'rb') as f:
             function_code = f.read()
         try:
@@ -2302,9 +2969,11 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
                 for field, (online, local) in function_configuration_different.items():
                     console.print(f"{field}: online {online}, local {local}.")
                 raise RuntimeError('Review the shared Lambda configuration before retrying. The function was not updated.')
-            function_code_hash = base64.b64encode(hashlib.sha256(function_code).digest()).decode('ascii')
-            function_code_changed = response['CodeSha256'] != function_code_hash
+            function_code_hash = lambda_package_hash(function_code)
+            function_code_changed = (response['CodeSha256'] != function_code_hash
+                                     and not lambda_source_matches('index.js', function_source, response['CodeSha256']))
             function_runtime_changed = response['Runtime'] != function_runtime
+            expected_code_hash = function_code_hash if function_code_changed else response['CodeSha256']
             if function_code_changed or function_runtime_changed:
                 status.stop()
                 console.print(f"[yellow]Function {function_name} in {aws_region} is shared by all tasks in this region.")
@@ -2331,7 +3000,7 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
                     )
                     lambda_update_client.get_waiter('function_updated_v2').wait(FunctionName=function_name)
                     response = lambda_update_client.get_function_configuration(FunctionName=function_name)
-                if response['CodeSha256'] != function_code_hash or response['Runtime'] != function_runtime:
+                if response['CodeSha256'] != expected_code_hash or response['Runtime'] != function_runtime:
                     raise RuntimeError('Lambda update did not match the local code and runtime. Initialization stopped.')
                 console.print('[green]Function updated to the local code and runtime.')
             else:
@@ -3796,6 +4465,8 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
+            encoding='utf-8',
+            errors='replace',
             bufsize=1,
         )
 
