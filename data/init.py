@@ -33,9 +33,10 @@ from pathlib import Path
 from secrets import token_hex
 from urllib.parse import urlparse
 from shutil import copy2
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError, WaiterError
 from dotenv import load_dotenv
 from rich.console import Console
+from rich.markup import escape
 from rich.panel import Panel
 from rich.progress import track
 from dateutil import tz
@@ -4279,9 +4280,7 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
         if len(study_matches) > 1:
             raise RuntimeError("Multiple Prolific studies match the task and batch.")
         study_current = next(iter(study_matches), None)
-        if study_current:
-            console.print(f"Existing Prolific study found: [blue]{study_current['id']}[/blue]. Settings kept.")
-
+        completion_code_source = "reused from the existing study"
         if study_current is None:
             status.update("Creating Prolific study")
 
@@ -4299,6 +4298,7 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
             )
 
             completion_code = prolific_completion_code or token_hex(8).upper()
+            completion_code_source = "reused from configuration" if prolific_completion_code else "generated"
 
             study_data = {
                 "name": task_title if task_title else task_name,
@@ -4335,24 +4335,7 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
 
             if response.status_code == 201:
                 study_current = response.json()
-                study = study_current
-                study_id = study.get("id")
-                study_name = study.get("name") or study.get("internal_name", "<unknown>")
-                study_status = study.get("status", "<unknown>")
-
                 console.print("[green]Study created successfully[/green]")
-                console.print(
-                    f"  ID: [blue]{study_id}[/blue]\n"
-                    f"  Name: [green]{study_name}[/green]\n"
-                    f"  Status: [cyan]{study_status}[/cyan]\n"
-                    f"  Completion Code: [magenta]{completion_code}[/magenta]"
-                )
-
-                if study_id:
-                    console.print(
-                        "  Open in Prolific: "
-                        f"https://app.prolific.com/researcher/studies/{study_id}"
-                    )
 
             else:
                 console.print(
@@ -4365,17 +4348,27 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
                     error_title = error_root.get("title", "<no title>")
                     error_detail = error_root.get("detail")
 
-                    console.print(f"[red]  Error: {error_title}[/red]")
+                    console.print("[red]  Error:[/red]", escape(str(error_title).replace(completion_code, "[redacted]")))
 
                     if error_detail:
-                        console.print(f"[yellow]  Detail: {error_detail}[/yellow]")
+                        console.print("[yellow]  Detail:[/yellow]", escape(str(error_detail).replace(completion_code, "[redacted]")))
                     else:
-                        console.print(f"[yellow]{error_json}[/yellow]")
+                        console.print(escape(str(error_json).replace(completion_code, "[redacted]")))
 
                 except ValueError:
-                    console.print(response.text)
+                    console.print(escape(response.text.replace(completion_code, "[redacted]")))
                 response.raise_for_status()
                 raise RuntimeError("Prolific did not return a newly created study.")
+
+        study_id = study_current["id"]
+        study_name = study_current.get("name") or study_current.get("internal_name", "<unknown>")
+        study_status = study_current.get("status", "<unknown>")
+        study_link = f"https://app.prolific.com/researcher/studies/{study_id}"
+        console.print(
+            f"Prolific study: {escape(str(study_name))} | ID: {study_id} | Status: {study_status}"
+            f" | Completion code: {completion_code_source}"
+        )
+        console.print(f"Open in Prolific: {study_link}")
 
         if resume:
             study_response = requests.get(
@@ -4716,34 +4709,32 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
 
 
     def upload(path: str, bucket: str, key: str, title: str, content_type: str, acl: str | None = None) -> None:
-        panel = Panel(
-            f"Region: [italic white on black]{aws_region}[/italic white on black]\n"
-            f"Bucket: [italic white on black]{bucket}[/italic white on black]\n"
-            f"File: [italic white on black]{path}[/italic white on black]\n"
-            f"Key: [italic white on black]{key}[/italic white on black]\n"
-            f"Path: [italic white on black]s3://{aws_region}/{bucket}/{key}[/italic white on black]\n"
-            f"ACL: {acl}",
-            title=title,
-        )
-        console.print(panel)
+        destination = f"s3://{bucket}/{key}"
+        options = {}
+        if bucket == aws_private_bucket and key.startswith(s3_private_task_path) and content_type == "application/json":
+            options["CacheControl"] = "private, no-cache"
+        elif content_type == "text/html" or key in (f"{s3_deploy_path}scripts.js", f"{s3_deploy_path}styles.css"):
+            options["CacheControl"] = "no-cache"
+        if acl:
+            options["ACL"] = acl
 
-        with open(path, "rb") as fh:
-            cache_options = {}
-            if bucket == aws_private_bucket and key.startswith(s3_private_task_path) and content_type == "application/json":
-                cache_options["CacheControl"] = "private, no-cache"
-            elif content_type == "text/html" or key in (f"{s3_deploy_path}scripts.js", f"{s3_deploy_path}styles.css"):
-                cache_options["CacheControl"] = "no-cache"
-            if acl:
+        try:
+            with open(path, "rb") as fh:
                 response = s3_client.put_object(
-                    Body=fh, Bucket=bucket, Key=key, ContentType=content_type, ACL=acl, **cache_options
+                    Body=fh, Bucket=bucket, Key=key, ContentType=content_type, **options
                 )
-            else:
-                response = s3_client.put_object(
-                    Body=fh, Bucket=bucket, Key=key, ContentType=content_type, **cache_options
-                )
+        except (ClientError, BotoCoreError, OSError) as error:
+            code = error.response["Error"]["Code"] if isinstance(error, ClientError) else type(error).__name__
+            console.print(
+                f"[red]Upload failed[/red] | {escape(title)} | {escape(path)} -> {escape(destination)}"
+                f" | Region: {aws_region} | ACL: {acl} | Error: {code}"
+            )
+            raise
 
         console.print(
-            f"HTTP Status Code: {response['ResponseMetadata']['HTTPStatusCode']}, ETag: {response['ETag']}"
+            f"[green]Uploaded[/green] | {escape(title)} | {escape(path)} -> {escape(destination)}"
+            f" | Region: {aws_region} | ACL: {acl}"
+            f" | HTTP: {response['ResponseMetadata']['HTTPStatusCode']} | ETag: {response['ETag']}"
         )
 
 
@@ -4870,28 +4861,49 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
         step_index += 1
         # Cover the batch directory URL and all files under that directory.
         invalidation_items = [f"/{s3_deploy_path.rstrip('/')}", f"/{s3_deploy_path}*"]
-        invalidation = cloudfront_client.create_invalidation(
-            DistributionId=distribution_id,
-            InvalidationBatch={
-                "Paths": {"Quantity": len(invalidation_items), "Items": invalidation_items},
-                "CallerReference": invalidation_reference,
-            },
-        )
-        status.update("Waiting for CloudFront invalidation")
-        cloudfront_client.get_waiter("invalidation_completed").wait(
-            DistributionId=distribution_id, Id=invalidation["Invalidation"]["Id"]
-        )
+        invalidation_id = None
+        try:
+            invalidation = cloudfront_client.create_invalidation(
+                DistributionId=distribution_id,
+                InvalidationBatch={
+                    "Paths": {"Quantity": len(invalidation_items), "Items": invalidation_items},
+                    "CallerReference": invalidation_reference,
+                },
+            )
+            invalidation_id = invalidation["Invalidation"]["Id"]
+            status.update(f"Waiting for CloudFront invalidation {invalidation_id}")
+            cloudfront_client.get_waiter("invalidation_completed").wait(
+                DistributionId=distribution_id, Id=invalidation_id
+            )
+        except (ClientError, BotoCoreError) as error:
+            if isinstance(error, ClientError):
+                reason = error.response["Error"]["Code"]
+            elif isinstance(error, WaiterError):
+                reason = error.last_response.get("Error", {}).get("Code") or type(error).__name__
+            else:
+                reason = type(error).__name__
+            console.print(
+                f"[red]CloudFront invalidation failed[/red] | Distribution: {distribution_id}"
+                f" | Invalidation: {invalidation_id or 'not created'}"
+                f" | Paths: {escape(', '.join(invalidation_items))} | Error: {reason}"
+            )
+            raise
         s3_client.put_object(
             Bucket=aws_private_bucket, Key=deploy_state_key,
             Body=json.dumps(complete_deploy).encode("utf-8"), ContentType="application/json",
             IfMatch=pending["ETag"],
         )
 
-    console.rule(f"{step_index} - Public Links")
+    status.stop()
+    console.rule(f"{step_index} - Deployment Summary")
     step_index = step_index + 1
-
-    status.start()
-    status.update("Writing")
+    console.print(f"Batch: {escape(task_name)}/{escape(batch_name)}")
+    if invalidate:
+        console.print(f"CloudFront: invalidation {invalidation_id} completed.")
+    else:
+        console.print("CloudFront: public files unchanged. Invalidation skipped.")
+    if platform == "prolific":
+        console.print(f"Prolific study: {study_id} | Status: {study_status} | {study_link}")
 
     console.print("Deploy Bucket Endpoint")
     console.print(
@@ -4906,4 +4918,9 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
     console.print("CloudFront Endpoint")
     console.print(
         f"[bold white on black]https://{cloudfront_endpoint}/{task_name}/{batch_name}/[/bold white on black]"
+    )
+
+    console.print("Admin Endpoint")
+    console.print(
+        f"[bold white on black]https://{cloudfront_endpoint}/{task_name}/{batch_name}/admin[/bold white on black]"
     )
