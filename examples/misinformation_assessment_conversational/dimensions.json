@@ -334,7 +334,7 @@
 		"name": "truthfulness",
 		"name_pretty": "Overall Truthfulness",
 		"description": "Evaluate the overall truthfulness of the statement",
-		"gold": true,
+		"gold": false,
 		"justification": false,
 		"url": false,
 		"scale": {

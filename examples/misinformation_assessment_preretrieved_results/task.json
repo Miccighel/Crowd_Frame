@@ -50,12 +50,6 @@
 			"annotate": false
 		},
 		{
-			"name": "statement_description",
-			"show": [],
-			"required": false,
-			"annotate": false
-		},
-		{
 			"name": "fact_check_ground_truth_value",
 			"show": [],
 			"required": false,
@@ -63,12 +57,6 @@
 		},
 		{
 			"name": "fact_check_ground_truth_label",
-			"show": [],
-			"required": false,
-			"annotate": false
-		},
-		{
-			"name": "fact_check_source",
 			"show": [],
 			"required": false,
 			"annotate": false
@@ -132,7 +120,5 @@
 		}
 	},
 	"server_endpoint": "",
-	"messages": [
-		"You have already started this task without finishing it"
-	]
+	"messages": []
 }

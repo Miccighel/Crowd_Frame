@@ -1,8 +1,8 @@
 [
 	{
 		"unit_id": "unit_0",
-		"token_input": "CVGHGQAZGFV",
-		"token_output": "JELRXTNBWQD",
+		"token_input": "EXAMPLEIN01",
+		"token_output": "EXAMPLEOUT01",
 		"documents_number": 3,
 		"documents": [
 			{

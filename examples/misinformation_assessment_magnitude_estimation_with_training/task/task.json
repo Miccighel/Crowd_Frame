@@ -3,73 +3,19 @@
 	"allowed_tries": 10,
 	"time_assessment": 2,
 	"time_check_amount": 3,
-    "element_labels": {
+	"element_labels": {
 		"main": "Statement",
-		"main_short": "S"
+		"main_short": "S",
+		"training": "Practice",
+		"training_short": "P"
 	},
 	"attributes": [
 		{
-			"name": "id",
-			"show": false,
+			"name": "statement_text",
+			"name_pretty": "Item",
+			"show": true,
 			"annotate": false,
 			"required": false
-		},
-		{
-			"name": "statement_text",
-			"name_pretty": "Statement",
-			"show": [
-				"Main"
-			],
-			"required": false,
-			"annotate": false
-		},
-		{
-			"name": "speaker_name",
-			"name_pretty": "Speaker",
-			"show": [
-				"Main"
-			],
-			"required": false,
-			"annotate": false
-		},
-		{
-			"name": "statement_date",
-			"name_pretty": "Date",
-			"show": [
-				"Main"
-			],
-			"required": false,
-			"annotate": false
-		},
-		{
-			"name": "speaker_party",
-			"show": false,
-			"required": false,
-			"annotate": false
-		},
-		{
-			"name": "statement_description",
-			"show": false,
-			"required": false,
-			"annotate": false
-		},
-		{
-			"name": "fact_check_ground_truth_value",
-			"show": false,
-			"required": false,
-			"annotate": false
-		},
-		{
-			"name": "fact_check_ground_truth_label",
-			"show": false,
-			"required": false,
-			"annotate": false
-		},
-		{
-			"name": "fact_check_source",
-			"show": false,
-			"required": false,
-			"annotate": false
 		}
 	],
 	"annotator": false,
@@ -125,7 +71,5 @@
 		}
 	},
 	"server_endpoint": "",
-	"messages": [
-		"A network error may have been happened; try again to access the task after a few minutes. Otherwise, try to access the task from a different access point."
-	]
+	"messages": []
 }

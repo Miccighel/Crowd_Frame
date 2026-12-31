@@ -1,7 +1,7 @@
 {
 	"modality": "pointwise",
 	"allowed_tries": 10,
-    "time_assessment": 2,
+	"time_assessment": 2,
 	"time_check_amount": 3,
 	"attributes": [
 		{
@@ -13,22 +13,15 @@
 		},
 		{
 			"name": "text",
-			"name_pretty": "Tweet",
+			"name_pretty": "Report",
 			"show": true,
 			"annotate": true,
 			"required": true
-		},
-		{
-			"name": "url",
-			"name_pretty": "URL",
-			"show": true,
-			"annotate": false,
-			"required": false
 		}
 	],
 	"element_labels": {
-		"main": "Tweet",
-		"main_short": "T"
+		"main": "Report",
+		"main_short": "R"
 	},
 	"annotator": {
 		"type": "options",
@@ -41,7 +34,7 @@
 	},
 	"countdown_time": false,
 	"countdown_behavior": false,
-    "additional_times": false,
+	"additional_times": false,
 	"countdown_modality": false,
 	"countdown_attribute": false,
 	"countdown_attribute_values": [],
@@ -92,7 +85,5 @@
 		}
 	},
 	"server_endpoint": "",
-    "messages": [
-		"A network error may have been happened; try again to access the task after a few minutes. Otherwise, try to access the task from a different access point."
-	]
+	"messages": []
 }

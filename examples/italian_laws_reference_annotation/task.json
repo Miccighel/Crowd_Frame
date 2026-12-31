@@ -5,13 +5,6 @@
 	"time_check_amount": 2,
 	"attributes": [
 		{
-			"name": "filename",
-			"name_pretty": "Filename",
-			"show": [],
-			"required": false,
-			"annotate": false
-		},
-		{
 			"name": "title",
 			"name_pretty": "Titolo",
 			"show": [],
@@ -249,7 +242,5 @@
 		}
 	},
 	"server_endpoint": "",
-	"messages": [
-		"You have already started this task without finishing it"
-	]
+	"messages": []
 }

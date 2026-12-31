@@ -3,23 +3,23 @@
 		"name": "truthfulness",
 		"name_pretty": false,
 		"description": false,
-		"gold": true,
+		"gold": false,
 		"justification": {
-			"text": "Your justification here (You can use your own words or, even better, copy/paste from the selected URL; you cannot use the selected search engine url as part of the justification).",
-			"min_words": 15
+			"text": "Explain your rating in at least five words. Leave out the URL.",
+			"min_words": 5
 		},
 		"url": {
 			"enable": true,
 			"instructions": {
 				"label": "B",
-				"caption": "Use the search engine on the right to search for evidence for the statement. Then, select the most relevant result.",
+				"caption": "Run a search and select a sample result.",
 				"text": false
 			}
 		},
 		"scale": {
 			"instructions": {
 				"label": "C",
-				"caption": "Evaluate the overall truthfulness of the statement considering the evidence found.",
+				"caption": "How truthful is the statement?",
 				"text": false
 			},
 			"type": "categorical",
@@ -27,32 +27,32 @@
 			"mapping": [
 				{
 					"label": "Lie",
-					"description": "The statement is not accurate and makes a ridicolous claim",
+					"description": "The claim is clearly implausible.",
 					"value": "1"
 				},
 				{
 					"label": "False",
-					"description": "The statement is not accurate",
+					"description": "The claim is inaccurate.",
 					"value": "2"
 				},
 				{
 					"label": "Mostly False",
-					"description": "The statement contains an element of truth but ignores critical facts that would give a different impression",
+					"description": "Only a small part is accurate.",
 					"value": "3"
 				},
 				{
 					"label": "Half True",
-					"description": "The statement is accurate but needs clarification or additional information",
+					"description": "The claim mixes accurate and inaccurate information.",
 					"value": "4"
 				},
 				{
 					"label": "Mostly True",
-					"description": "The statement contains an element of truth but ignores critical facts that would give a different impression",
+					"description": "The claim is accurate apart from minor details.",
 					"value": "5"
 				},
 				{
 					"label": "True",
-					"description": "The statement is accurate and there is nothing significant missing",
+					"description": "The claim is accurate.",
 					"value": "6"
 				}
 			]

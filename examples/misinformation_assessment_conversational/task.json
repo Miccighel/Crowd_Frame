@@ -114,8 +114,6 @@
 			"resize": false
 		}
 	},
-	"server_endpoint": "https://611lvinny2.execute-api.us-east-2.amazonaws.com/log",
-	"messages": [
-		"A network error may have been happened; try again to access the task after a few minutes. Otherwise, try to access the task from a different access point."
-	]
+	"server_endpoint": "",
+	"messages": []
 }

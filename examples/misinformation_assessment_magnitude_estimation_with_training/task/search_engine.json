@@ -1,6 +1,4 @@
 {
-    "source": "FakerWebSearch",
-    "domains_filter": [
-        "politifact.com"
-    ]
+	"source": "FakerWebSearch",
+	"domains_filter": []
 }

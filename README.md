@@ -45,7 +45,7 @@ See the [changelog](CHANGELOG.md) for release notes and changes to existing work
     <li><a href="#quickstart">Quickstart</a></li>
     <li><a href="#aws-profile">AWS Profile</a></li>
     <li><a href="#environment-variables">Environment Variables</a></li>
-    <li><a href="#task-configuration">Task Configuration</a></li>
+    <li><a href="#task-configuration">Task Configuration</a> · <a href="#examples">Examples</a></li>
     <li><a href="#hits-allocation">HITs Allocation</a></li>
     <li><a href="#quality-checks">Quality Checks</a></li>
     <li><a href="#worker-recruitment">Worker Recruitment</a></li>
@@ -106,18 +106,22 @@ See the [changelog](CHANGELOG.md) for release notes and changes to existing work
    ```
 
 5. Set up the AWS profile for the account where you want to deploy the batch. [AWS Profile](#aws-profile)
-6. Create `data/.env` using the [example configuration](#example-configuration) and set `profile_name` to the AWS profile you just configured. To start with your own task files, place them in `data/build/task/`. [Manual Configuration](#manual-configuration)
+6. Create `data/.env` using the [example configuration](#example-configuration) and set `profile_name` to the AWS profile you just configured.
+
+7. Choose what to deploy. To try the optional [pointwise example](examples/misinformation_assessment_pointwise/), choose a test batch name, set `platform=none` and copy the eight JSON files into an empty `data/build/task/` folder. Move any existing configuration and custom `data/build/skeleton/goldChecker.ts` aside first. [All examples](#examples)
+
+   To deploy your own task files, follow [Manual Configuration](#manual-configuration).
 
    If you plan to use MTurk or Prolific, set `platform` before running `init.py`. [Worker Recruitment](#worker-recruitment)
 
-   Run `init.py` from the `data` folder.
+8. Run `init.py` from the `data` folder.
 
    ```bash
    cd data
    python init.py
    ```
 
-7. `init.py` sets up the AWS resources, synchronizes the task files and creates examples for missing files. After deployment, open the HTTPS task URL shown under **Deploy Bucket Endpoint**.
+9. `init.py` sets up the AWS resources, synchronizes the task files and creates examples for missing files. After deployment, open the HTTPS task URL shown under **Deploy Bucket Endpoint**.
 
    ```text
    https://<deploy_bucket>.s3.<region>.amazonaws.com/<task_name>/<batch_name>/index.html
@@ -129,6 +133,8 @@ See the [changelog](CHANGELOG.md) for release notes and changes to existing work
    https://<cloudfront_domain>/<task_name>/<batch_name>/
    https://<cloudfront_domain>/<task_name>/<batch_name>/admin
    ```
+
+   If you chose the pointwise example, answer the question about reading habits. For each statement, enter a search term, select a simulated result, choose a rating and write at least five words. Select **Finish** after the second statement. The test saves your answers in AWS. [Task Results](#task-results)
 
 ## AWS Profile
 
@@ -275,7 +281,7 @@ You can configure a task by editing its JSON files or by using the Generator. Bo
 
 ### Manual Configuration
 
-1. Copy the JSON files from an example directly into `data/build/task/`. Create the folder if needed. [Examples](examples/)
+1. Copy the JSON files from an example directly into `data/build/task/`. Create the folder if needed. [Examples](#examples)
 2. Edit the files for your task. Set `task_name` and `batch_name` in `data/.env` for this deployment.
 3. Run `python init.py` from the `data` folder. The script uploads the configuration to the private S3 bucket and creates samples for any files missing both locally and in S3. [Quickstart](#quickstart)
 
@@ -322,6 +328,26 @@ For an existing batch, use its exact name and start from its current S3 files. B
 To require workers to finish a video before moving on in a pointwise task, turn on **Require full video playback** in **Task Settings**. This option is off by default. In `task.json`, set `"require_video_completion": true` and mark each video attribute with `"is_video": true`.
 
 The browser checks which sections workers have played and lets them continue after they finish each visible video file. It saves playback completion for the current attempt so workers can resume from their personal link. The requirement applies to native video files in pointwise tasks. YouTube embeds, annotator mode and timed steps that hide the content at expiry fall outside its scope.
+
+### Examples
+
+Each folder in [examples/](examples/) contains a small task. A worker receives one HIT. The table shows how many assignments are available and what to try in each one. The pointwise and conversational examples use JSONPlaceholder for simulated results and require internet access.
+
+| Example | HITs | What to Try |
+|:--------|-----:|:------------|
+| [Pointwise assessment](examples/misinformation_assessment_pointwise/) | 2 | Answer one question, then rate two statements. Select a simulated search result and explain each rating in at least five words. |
+| [Pairwise assessment](examples/misinformation_assessment_pairwise/) | 2 | Choose A or B in each of two pairs. Rate both statements for truthfulness and agreement. |
+| [Conversational assessment](examples/misinformation_assessment_conversational/) | 2 | Follow the chat prompts to select a simulated source and assess two statements. |
+| [Saved search results](examples/misinformation_assessment_preretrieved_results/) | 1 | Select a source for each of three statements. Compare the results with the entries under each document ID in `search_engine.json`. |
+| [Magnitude estimation with training](examples/misinformation_assessment_magnitude_estimation_with_training/) | 1 | Estimate three bar lengths, then rate two statements. Follow the instructions in the example folder. |
+| [Explanation comparison](examples/misinformation_assessment_explanations_comparison/) | 2 | Judge two climate claims, rank three explanations for each and explain your choices. |
+| [Model comparison](examples/misinformation_explanation_comparison/) | 2 | Rank three model outputs for each of two claims. Compare the model fields in `hits.json` with the labels in `task.json`. |
+| [Review quality](examples/reviews_quality_analysis_multidimensional/) | 2 | Rate two product reviews on several scales and explain each assessment in at least ten words. |
+| [Adverse drug events](examples/adverse_drug_events_annotation/) | 2 | Highlight a symptom in each of two fictional reports and select **Effect**. Delete an annotation and select the text again. |
+| [Italian laws](examples/italian_laws_reference_annotation/) | 1 | Highlight the reference to decree 495 of 1992. Select **Riferimento**, enter the number and year, and save the annotation. |
+| [Longitudinal studies](examples/longitudinal_studies_survey/) | 2 | Complete three questionnaires without documents. Enter two previous studies to see the questions repeat. Use fictional answers. |
+
+Use the [Quickstart](#quickstart) for your first test. To switch examples, choose a different batch name and replace all eight JSON files. Move any custom checker out of `data/build/skeleton/` before trying another example. The example tokens are public. Generate fresh input and output tokens for every HIT before recruiting workers. [HITs Allocation](#hits-allocation)
 
 ### Configuration Files
 
@@ -538,7 +564,7 @@ A task passes its final quality checks when the forms are valid, the time requir
 1. In `hits.json`, mark the documents you want to check. The app detects the uppercase text `GOLD` anywhere in a document ID. Use a prefix such as `GOLD-D2` and reserve it for documents you want to check. [HITs File](#hits-file)
 2. In **Dimensions**, turn on **Gold Dimension** for each dimension you want to check. If you edit `dimensions.json` directly, set `"gold": true` on those dimensions.
 3. Edit `data/build/skeleton/goldChecker.ts`. If the file is missing, `init.py` generates it. `init.py` keeps an existing checker when you run it again.
-4. In `performGoldCheck`, write your rule between the two `CONTROL IMPLEMENTATION` comments. Set `goldCheck` to `false` when the current gold document fails. The method returns one boolean per gold document and returns `[true]` when there are none.
+4. In `performGoldCheck`, write your rule between the two `CONTROL IMPLEMENTATION` comments. Set `goldCheck` to `false` when the current gold document fails. The generated checker returns one boolean per gold document and returns `[true]` when there are none. For an example that compares answers across documents, see [Magnitude Estimation With Training](examples/misinformation_assessment_magnitude_estimation_with_training/).
 5. Test the task with a passing and a failing answer before publishing the checker with `init.py`. [Local Development](#local-development)
 
 This HIT contains one regular document and one gold document.
@@ -619,7 +645,7 @@ Open the `admin` page in the batch folder. If your task URL ends in `index.html`
 - **Private bucket** lists the S3 objects for the task and batch. Use the filter to narrow the list by object key.
 - **ACL and HIT token check** compares assignments for your current public IP with `hits.json`. Use **Scan now** to find missing HITs or token mismatches.
 
-With shared administrator access, ACL, Data, Private bucket and Health are read-only views. For batches with shared worker access, **Pause enrollment** stops new assignments and **Resume enrollment** reopens them. Workers with an existing assignment can continue or reopen it through their personal link. Manage recruitment separately on your crowdsourcing platform.
+With shared administrator access, ACL, Data, Private bucket and Health are read-only views. The dashboard hides the delete actions in these views. To remove an ACL record for a test worker, use DynamoDB with an authorized researcher account. Review any associated Data records separately. For batches with shared worker access, **Pause enrollment** stops new assignments and **Resume enrollment** reopens them. Workers with an existing assignment can continue or reopen it through their personal link. Manage recruitment separately on your crowdsourcing platform.
 
 ## Task Results
 

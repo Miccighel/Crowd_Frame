@@ -4,6 +4,7 @@
 
 ## 3.1.0 (Unreleased)
 
+- Try the optional pointwise task in the [Quickstart](README.md#quickstart). Each of the [11 examples](README.md#examples) now contains one or two HITs. The magnitude estimation example includes a practice round and a custom gold check.
 - **Before upgrading.** For an existing AWS installation, update the WorkerResume Lambda and its execution policy before running `init.py` with 3.1.0 for a batch that uses personal links. The new execution policy allows the worker API to check whether the batch accepts new assignments.
 - Previously deployed batches retain their Cognito pools and IAM roles. With the dedicated administrator setup, the dashboard also supports deleting ACL or Data records, scanning the whole Data table, deleting private files and applying HIT token fixes. The existing `?admin=true` entry remains available for deployments that have not been republished.
 - `init.py` keeps existing AWS Budget actions. For dedicated worker roles, it can create an action that applies `AWSDenyAll` to that role, `config-user` and `mturk-user` when actual costs reach 95% of the budget. It creates no IAM budget action for a shared worker role.

@@ -32,12 +32,6 @@
 			"annotate": false
 		},
 		{
-			"name": "originated_from",
-			"show": false,
-			"required": false,
-			"annotate": false
-		},
-		{
 			"name": "speaker_party",
 			"show": false,
 			"required": false,
@@ -74,7 +68,7 @@
 	},
 	"annotator": false,
 	"countdown_time": false,
-    "countdown_behavior": false,
+	"countdown_behavior": false,
 	"additional_times": false,
 	"countdown_modality": false,
 	"countdown_attribute": false,
@@ -126,7 +120,5 @@
 		}
 	},
 	"server_endpoint": "",
-	"messages": [
-		"A network error may have been happened; try again to access the task after a few minutes. Otherwise, try to access the task from a different access point."
-	]
+	"messages": []
 }
