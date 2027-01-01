@@ -45,7 +45,8 @@ See the [changelog](CHANGELOG.md) for release notes and changes to existing work
     <li><a href="#quickstart">Quickstart</a></li>
     <li><a href="#aws-profile">AWS Profile</a></li>
     <li><a href="#environment-variables">Environment Variables</a></li>
-    <li><a href="#task-configuration">Task Configuration</a> · <a href="#examples">Examples</a></li>
+    <li><a href="#task-configuration">Task Configuration</a>
+    <li><a href="#examples">Examples</a></li>
     <li><a href="#hits-allocation">HITs Allocation</a></li>
     <li><a href="#quality-checks">Quality Checks</a></li>
     <li><a href="#worker-recruitment">Worker Recruitment</a></li>
