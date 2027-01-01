@@ -2,11 +2,11 @@
 
 <a name="release-3-1-0"></a>
 
-## 3.1.0 (Unreleased)
+## 3.1.0 (2027-01-01)
 
 - Show the Prolific link, copy buttons for submission tokens or the next attempt above any task messages. Keep the optional comment open and the completion instructions visible if the comment fails to save.
 - When reopening a completed assignment without a personal link, require a matching participant ID to show the tokens or accept a comment. Protect existing responses from being overwritten by a comment.
-- Use `worker_document_fields` in `task.json` or select document fields in the Generator to limit what the worker API returns. The document CSV keeps all fields from `hits.json`. Batches without a field list keep their current behavior.
+- Use `worker_document_fields` in `task.json` or select document fields in the Generator to limit what the worker API returns. The document CSV keeps all fields from `hits.json`. Batches without a field list keep their current behavior. Review the fields used by your [gold checks](README.md#gold-checks) before enabling this option.
 - Preserve list values in saved documents even when the first document has an empty list.
 - Include access records without a HIT in `workers_acl.csv`. These rows have an empty `unit_id` and do not count as assignments. The export includes the ACL table name and parsed dates even when the worker has no saved snapshot.
 - Export each document position in each HIT from `hits.json`. In `workers_documents.csv`, use `task_name`, `batch_name`, `unit_id` and `document_index` to match answers. The `unit_ids` and `worker_ids` lists have been removed.

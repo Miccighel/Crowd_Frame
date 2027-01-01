@@ -243,7 +243,7 @@ The downloader sends `ipapi_api_key` and `user_stack_token` over HTTP when it us
 
 ### Search Provider API Keys
 
-To enable search in the task, choose a provider in Step 5 of the Generator. Set the values for your provider in `data/.env` before building the app. The build includes these values in the JavaScript sent to the browser.
+To enable search in the task, choose a provider in Step 5 of the Generator. Check the provider instructions below before adding a key to `data/.env`. The build includes all configured search keys in the JavaScript sent to the browser, even for providers you do not select.
 
 | Variable | Description | Required When | Values and Defaults |
 |:---------|:------------|:--------------|:--------------------|
@@ -262,12 +262,7 @@ Brave requires keeping the API key private. `init.py` includes any `brave_api_ke
 
 #### Google Custom Search (`google_api_key`, `google_cx`)
 
-Google has closed this API to new customers and plans to end it on January 1, 2027. These steps apply to existing customers. [Google Custom Search JSON API](https://developers.google.com/custom-search/v1/overview)
-
-1. Open a Google Cloud project that already has access to the **Custom Search API**.
-2. Find the API key under **APIs & Services → Credentials** and set it as `google_api_key`.
-3. Open your **Programmable Search Engine** and copy its `cx` identifier.
-4. Set this identifier as `google_cx` in `data/.env`.
+Google closed the [Custom Search JSON API](https://developers.google.com/custom-search/v1/overview) to new customers and set January 1, 2027 as the migration deadline for existing customers. Choose another provider for a new task. In existing configurations, `google_api_key` is the API key and `google_cx` is the Programmable Search Engine ID.
 
 #### PubMed eUtils (`pubmed_api_key`)
 
@@ -281,7 +276,7 @@ You can configure a task by editing its JSON files or by using the Generator. Bo
 
 ### Manual Configuration
 
-1. Copy the JSON files from an example directly into `data/build/task/`. Create the folder if needed. [Examples](#examples)
+1. Copy the eight JSON files from one of the [examples](#examples) into `data/build/task/`. Create the folder if needed. For [Magnitude Estimation With Training](examples/misinformation_assessment_magnitude_estimation_with_training/), use the files in its `task/` folder and copy its `goldChecker.ts` into `data/build/skeleton/`.
 2. Edit the files for your task. Set `task_name` and `batch_name` in `data/.env` for this deployment.
 3. Run `python init.py` from the `data` folder. The script uploads the configuration to the private S3 bucket and creates samples for any files missing both locally and in S3. [Quickstart](#quickstart)
 
@@ -293,11 +288,11 @@ prefer_local_config=all python data/init.py
 prefer_local_config=hits.json,task.json python data/init.py
 ```
 
-All selected files must exist locally and contain valid JSON. The remaining files are selected by modification time using the same batch.
+You can also set `prefer_local_config` in `data/.env`. Remove it after the deployment to return to the default behavior. All selected files must exist locally and contain valid JSON. The remaining files are selected by modification time using the same batch.
 
 To create `hits.json` with the solver, follow the [terminal instructions](#solver-from-the-terminal).
 
-When you switch batches, check the files in `data/build/task/`. `init.py` can reuse files left there by a previous run. Move them out of the folder or replace them if they belong to another batch.
+When you switch batches, check the files in `data/build/task/`. `init.py` can reuse files left there by a previous run. Move them out of the folder or replace them if they belong to another batch. Check `data/build/skeleton/goldChecker.ts` as well. A custom [gold check](#gold-checks) stays in place when you change the task or batch name.
 
 For an existing batch, use its exact name and start from its current S3 files. Before publishing, `init.py` downloads a file from S3 if the remote copy is newer or the local copy is missing. If there is no exact batch match, the script can use a single partial match. It stops if the name matches several batches and none matches exactly.
 
@@ -331,7 +326,7 @@ For stepper batches with personal links, turn on **Limit document fields sent to
 
 For example, add `"worker_document_fields": ["id", "video_url", "video_duration"]` to `task.json` to show a video and set the timestamp range while keeping the reference answer private.
 
-Include `id` and any fields used for display, timing or [quality checks](#quality-checks). Selecting an object or list shares all its contents. Keep private values in separate fields in `hits.json`. The worker API filters both the assigned HIT and saved documents on reload. The export reads the full documents from `hits.json` for `workers_documents.csv`.
+Include `id` and any fields used for display, timing or [gold checks](#gold-checks). Selecting an object or list shares all its contents. Keep private values in separate fields in `hits.json`. The worker API filters both the assigned HIT and saved documents on reload. The export reads the full documents from `hits.json` for `workers_documents.csv`.
 
 Run `init.py` after changing the fields to rebuild the document model. Test with the deployed worker page. Local development with the full JSON files gives the browser access to those files.
 
@@ -435,7 +430,7 @@ To deploy a prepared file, put it in `data/build/task/` before running `init.py`
 
 This method uses one attribute to define classes and gives every document the same exact number of appearances. Use the solver for several attributes or a minimum number of appearances. [Automatic Allocation](#automatic-allocation)
 
-1. Group the documents by the value of the chosen attribute. Each domi scument belongs to one class and has a unique ID in the source list.
+1. Group the documents by the value of the chosen attribute. Each document belongs to one class and has a unique ID in the source list.
 2. Choose the number of documents per HIT, the quota for each class and the exact number of appearances per document. Use positive whole numbers. The class quotas must add up to the HIT size.
 3. Calculate the total number of HITs. With $n$ documents, $k$ documents per HIT and $p$ appearances per document, the total is $m = \frac{n \cdot p}{k}$. Check that $m$ is a whole number. For each class, its quota times $m$ must equal its number of documents times $p$. The quota must be at most the number of distinct documents in that class.
 4. Fill the HITs one class at a time.
@@ -573,40 +568,38 @@ Use Docker with Compose, `curl` and Python 3. Compose uses the solver image spec
 
 ## Quality Checks
 
-A task passes its final quality checks when the forms are valid, the time requirement is met and every gold check passes. A gold check compares a worker's answers or notes with an expected result you define. Mark the documents with `GOLD` and turn on **Gold Dimension** to pass the selected answers to the checker. The generated checker passes every gold document until you add your own rule. The browser evaluates these rules. For Prolific batches with personal links, WorkerResume checks the saved completion records and the reported quality results before returning the completion code.
+An attempt passes when the forms are valid, the time requirement is met and every gold check passes. The browser runs the gold checks. For Prolific batches with personal links, WorkerResume checks the saved completion records and the results reported by the browser before returning the completion code. It does not run your TypeScript rules again.
 
-1. In `hits.json`, mark the documents you want to check. The app detects the uppercase text `GOLD` anywhere in a document ID. Use a prefix such as `GOLD-D2` and reserve it for documents you want to check. [HITs File](#hits-file)
-2. In **Dimensions**, turn on **Gold Dimension** for each dimension you want to check. If you edit `dimensions.json` directly, set `"gold": true` on those dimensions.
-3. Edit `data/build/skeleton/goldChecker.ts`. If the file is missing, `init.py` generates it. `init.py` keeps an existing checker when you run it again.
-4. In `performGoldCheck`, write your rule between the two `CONTROL IMPLEMENTATION` comments. Set `goldCheck` to `false` when the current gold document fails. The generated checker returns one boolean per gold document and returns `[true]` when there are none. For an example that compares answers across documents, see [Magnitude Estimation With Training](examples/misinformation_assessment_magnitude_estimation_with_training/).
-5. Test the task with a passing and a failing answer before publishing the checker with `init.py`. [Local Development](#local-development)
+### Gold Checks
 
-If you [limit document fields](#document-fields), check which ones `goldChecker.ts` reads. For example, a rule that compares `answers.truthfulness_value` across two document IDs only needs `id` from each document. A rule that reads `document.adr_spans` also needs that field in the browser. Keep confidential reference answers out of browser checks and document IDs.
+A gold check compares a worker's answers or notes with an expected result you define. **Marking a document and a dimension only selects the inputs.** The generated checker accepts every answer until you write a rule. It also returns `[true]` when there are no gold documents to check.
 
-This HIT contains one regular document and one gold document.
+1. In [`hits.json`](#hits-file), include the uppercase text `GOLD` anywhere in the document ID. For example, use `GOLD-D2`. Keep the same ID wherever that document appears. A field such as `video_type` does not mark a document as gold.
+2. In **Dimensions**, turn on **Gold Dimension** for each answer you need, or set `"gold": true` on the dimension in `dimensions.json`.
+3. Edit `data/build/skeleton/goldChecker.ts`. If the file is missing, run `init.py` for a test batch to generate it. Inside `performGoldCheck`, write your rule between the two `CONTROL IMPLEMENTATION` comments. Set `goldCheck` to `false` when the current document fails.
+4. Run `init.py` again to build and publish the checker for the test batch. Uploading JSON files through the Generator leaves the compiled rule unchanged. Test a passing and a failing answer before recruiting workers.
 
-```json
-[
-    {
-        "unit_id": "unit_0",
-        "token_input": "ABCDEFGHILM",
-        "token_output": "MNOPQRSTUVZ",
-        "documents_number": 2,
-        "documents": [
-            {"id": "D1", "text": "Regular document"},
-            {"id": "GOLD-D2", "text": "Gold document"}
-        ]
-    }
-]
-```
+Each entry in `goldConfiguration` contains the `document`, the selected `answers` and any available `notes`. In the stepper, use the form field name, such as `answers["truthfulness_value"]` for the rating or `answers["truthfulness_justification"]` for its explanation. In the chat, `answers["truthfulness"]` holds an array of answers across documents.
 
-Each entry in `goldConfiguration` gives the checker the `document`, the worker's `answers` for the gold dimensions and any available `notes`. For example, in a document assessment with a gold dimension named `relevance` and an answer value of `relevant`, you can add this rule in the generated checker.
+#### Which Fields Can a Gold Check Read?
 
-```typescript
-goldCheck = answers["relevance_value"] === "relevant";
-```
+A checker can only read document fields that reach the browser. For stepper batches with personal links, include `id` and every field your rule reads if you set [`worker_document_fields`](#document-fields). For example, a rule that uses `document.adr_spans` needs `adr_spans` in the list. An omitted field stays unavailable after a reload. If a missing value should fail the check, handle that case explicitly in your rule. **Show to participants** only controls what appears on screen.
 
-Use the values defined in the dimension configuration. In conversational tasks, answers are grouped under the dimension name, so read `answers["relevance"]` for that dimension.
+Workers can inspect the rule and any values it uses. If `video_type` and `fake_segments` must stay private, leave them out of the list and compare them with the answers after collection. [Join the document and answer CSV files](#analysis-csv-files) to do this. That comparison does not change the outcome of an attempt.
+
+#### Test a Gold Check
+
+1. In a copy of the [pointwise example](examples/misinformation_assessment_pointwise/), keep only the first HIT in `hits.json`. Set its first document ID to `GOLD-one` and enable `gold` for `truthfulness` in `dimensions.json`.
+2. Add the following rule to the checker. For this test, the expected rating is **Mostly False**. Its `value` in `dimensions.json` is `"3"`.
+
+   ```typescript
+   goldCheck = document.id === "GOLD-one" && String(answers["truthfulness_value"]) === "3";
+   ```
+
+3. Deploy the test batch. Complete all required fields and meet the time requirement on both attempts. Choose **False** (`"2"`) for the first document and finish the attempt. Retry with **Mostly False** (`"3"`).
+4. Run [`download.py`](#task-results). In `workers_answers.csv`, check the rows for each attempt. Both `gold_checks` and `global_outcome` should change from `False` to `True`, while `time_spent_check` stays `True`.
+
+For a rule that compares several documents and checks a practice round, see the [training example checker](examples/misinformation_assessment_magnitude_estimation_with_training/goldChecker.ts).
 
 ## Worker Recruitment
 
@@ -615,7 +608,7 @@ Choose how to recruit workers before you run `init.py`. Set `platform` in `data/
 ### Manual Recruitment
 
 1. Set `platform=none` in `data/.env` and run `python init.py` from the `data` folder.
-2. Open the HTTPS link printed under **Deploy Bucket Endpoint** and check the worker page. Share that link with your participants.
+2. Share the HTTPS link printed under **Deploy Bucket Endpoint** with your participants. Use a separate batch to test the worker page, since starting the task can reserve a HIT.
 3. If you want to assign IDs yourself, give each worker a distinct link with their ID in `workerId`. Crowd_Frame generates an ID for a new worker who opens the task without one.
 
    ```text
