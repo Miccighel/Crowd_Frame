@@ -394,7 +394,7 @@ Use a JSON array with one object per HIT.
 | `documents_number` | Number of elements in `documents`. |
 | `documents` | Array of elements assigned to the worker. Give each element a string `id`. Add attributes such as `text` as needed. |
 
-Use the same `id` when the same element appears in multiple HITs. If a document needs its own settings, add a `documents_params` object to the HIT and use the document ID as the key. For a survey with only questionnaires, use an empty `documents` array and set `documents_number` to `0`.
+Give each distinct document its own `id` and reuse it across HITs. For example, use the UUID of a video as its `id`. Its position in a HIT can change. If a document needs its own settings, add a `documents_params` object to the HIT and use the document ID as the key. For a survey with only questionnaires, use an empty `documents` array and set `documents_number` to `0`.
 
 This example contains one HIT with one document.
 
@@ -718,7 +718,7 @@ Start with `workers_acl.csv` for worker access and assignments and `workers_answ
 |:-----|:---------|
 | `workers_acl.csv` | Worker access, assignment and attempt details. |
 | `workers_answers.csv` | Saved document answers, with columns for the evaluation dimensions. |
-| `workers_documents.csv` | One row per document ID and batch, with the HITs and workers for that batch. |
+| `workers_documents.csv` | One row per document position in each HIT, including unassigned HITs. Attributes come from `hits.json`. |
 | `workers_questionnaire.csv` | Questionnaire answers. |
 | `workers_dimensions_selection.csv` | Dimension selections and their timestamps. |
 | `workers_notes.csv` | Worker annotations. |
@@ -733,6 +733,8 @@ Start with `workers_acl.csv` for worker access and assignments and `workers_answ
 | `workers_prolific_demographic_data.csv` | Prolific participant demographics by submission. |
 
 When logger events are available, `Logs-Partial.zip` also contains the separate CSVs by worker.
+
+Match `workers_documents.csv` to `workers_answers.csv` using `task_name`, `batch_name`, `unit_id` and `document_index`. Positions start at zero. Use `document_id` to group the same content across HITs. If the download warns that an ID refers to different documents or that saved documents differ from `hits.json`, check the worker snapshots before grouping results.
 
 #### Attempts and Outcomes
 

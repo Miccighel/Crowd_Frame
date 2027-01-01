@@ -2552,114 +2552,91 @@ if not df_acl.empty:
 console.rule(f"{step_index} - Building [cyan on white]workers_documents[/cyan on white] dataframe")
 step_index = step_index + 1
 
-df_docs = pd.DataFrame(columns=['batch_name'])
+# A document can appear in several HITs and at different positions.
+def build_documents_dataframe():
+    rows = []
+    documents_by_unit = {}
+    for batch_name, hits in hits_by_batch.items():
+        documents_by_id = {}
+        conflicting_ids = set()
+        for hit in hits:
+            unit_id = hit['unit_id']
+            documents = hit['documents']
+            parameters = hit.get('documents_params') or {}
+            key = (batch_name, unit_id)
+            if key in documents_by_unit:
+                if documents_by_unit[key] != (documents, parameters):
+                    raise ValueError(f"Batch {batch_name}: HIT {unit_id} has conflicting definitions in hits.json.")
+                continue
+            documents_by_unit[key] = (documents, parameters)
 
+            for index, document in enumerate(documents):
+                document_id = document['id']
+                attributes = {name: value for name, value in document.items() if name not in ('id', 'index', 'params')}
+                if documents_by_id.setdefault(document_id, attributes.copy()) != attributes:
+                    conflicting_ids.add(document_id)
 
-def load_elem_col_names(documents):
-    columns = []
-
-    for document in documents:
-        current_attributes = document.keys()
-        for current_attribute in current_attributes:
-            if f"{current_attribute}" not in columns and current_attribute != "id" and current_attribute != "index" and current_attribute != "params":
-                columns.append(current_attribute)
-            if current_attribute == "id":
-                columns.append(f"document_{current_attribute}")
-        for current_attribute in current_attributes:
-            if current_attribute == "params":
-                for current_parameter, current_parameter_value in document[current_attribute].items():
-                    if (current_parameter == "check_gold"):
-                        for check_gold_parameter in current_parameter_value.keys():
-                            if f"{current_parameter}_{check_gold_parameter}" not in columns:
-                                columns.append(f"{current_parameter}_{check_gold_parameter}")
+                row = {
+                    'task_name': task_name, 'batch_name': batch_name, 'unit_id': unit_id,
+                    'document_index': index, 'document_id': document_id
+                }
+                params = {**(document.get('params') or {}), **(parameters.get(document_id) or {})}
+                params.setdefault('task_type', 'Main')
+                for name, value in params.items():
+                    if name == 'check_gold' and isinstance(value, dict):
+                        attributes.update({f"check_gold_{field}": setting for field, setting in value.items()})
                     else:
-                        if f"{current_parameter}" not in columns:
-                            columns.append(f"{current_parameter}")
+                        attributes[name] = value
+                for name, value in attributes.items():
+                    row[f"document_{name}" if name in row else name] = value
+                rows.append(row)
 
-    columns.append("unit_ids")
-    columns.append("worker_ids")
+        if conflicting_ids:
+            console.print(
+                f"Batch {batch_name}: different documents share the following IDs: "
+                f"{', '.join(sorted(map(str, conflicting_ids)))}. Match answers by HIT and document index.",
+                style="yellow", markup=False,
+            )
 
-    return columns
+    # Check saved documents without replacing the attributes from hits.json.
+    differences = {}
+    for _, acl_record in tqdm(df_acl.iterrows(), total=df_acl.shape[0]):
+        snapshot = find_snapshot_for_record(acl_record, include_empty=True)
+        if not snapshot or not snapshot.get('documents'):
+            continue
+        key = (acl_record['batch_name'], acl_record['unit_id'])
+        documents, _ = documents_by_unit.get(key, ([], {}))
+        saved = snapshot['documents']
+        fields = set()
+        if len(saved) != len(documents):
+            fields.add('documents_number')
+        for index, (document, snapshot_document) in enumerate(zip(documents, saved)):
+            if snapshot_document.get('index', index) != index:
+                fields.add('index')
+            for name, value in document.items():
+                if name not in ('index', 'params') and snapshot_document.get(name) != value:
+                    fields.add(name)
+        if fields:
+            differences.setdefault(key[0], {}).setdefault(key[1], set()).update(fields)
+
+    for batch_name, units in differences.items():
+        fields = sorted(set().union(*units.values()))
+        console.print(
+            f"Batch {batch_name}: saved documents differ from hits.json for {len(units)} HIT(s) "
+            f"in the following fields: {', '.join(fields)}. The document CSV uses hits.json.",
+            style="yellow", markup=False,
+        )
+
+    return pd.DataFrame(rows)
 
 
-if not df_acl.empty:
-
-    for index, acl_record in tqdm(df_acl.iterrows(), total=df_acl.shape[0]):
-
-        worker_id = acl_record['worker_id']
-        worker_snapshot = find_snapshot_for_record(acl_record, include_empty=True)
-
-        if worker_snapshot is not None:
-
-            batch_name = worker_snapshot['task']['batch_name']
-            documents = worker_snapshot['documents']
-
-            column_names = load_elem_col_names(documents)
-
-            for column in column_names:
-                if column not in df_docs:
-                    df_docs[column] = pd.Series(index=df_docs.index, dtype=object)
-
-            if len(documents) > 0:
-
-                for document in documents:
-
-                    row = df_docs.loc[
-                        (df_docs['batch_name'] == batch_name) & (df_docs['document_id'] == document['id'])
-                    ]
-                    unit_ids = [
-                        hit['unit_id'] for hit in hits_by_batch.get(batch_name, [])
-                        if any(element['id'] == document['id'] for element in hit['documents'])
-                    ]
-                    worker_ids = [worker_id] if acl_record['unit_id'] in unit_ids else []
-
-                    if row.shape[0] <= 0:
-
-                        row = {
-                            'document_id': document['id']
-                        }
-
-                        for element_attribute, element_value in document.items():
-
-                            if element_attribute == 'index':
-                                pass
-                            elif element_attribute == 'id':
-                                row[f"document_{element_attribute}"] = element_value
-                            elif element_attribute == 'params':
-                                for parameter_name, parameter_value in element_value.items():
-                                    if (parameter_name == "check_gold"):
-                                        for check_gold_name, check_gold_value in parameter_value.items():
-                                            row[f"{parameter_name}_{check_gold_name}"] = check_gold_value
-                                    else:
-                                        row[f"{parameter_name}"] = parameter_value
-                            else:
-                                row[element_attribute] = element_value
-
-                        row['batch_name'] = batch_name
-                        row['unit_ids'] = ':::'.join(unit_ids)
-                        row['worker_ids'] = ':::'.join(worker_ids)
-
-                        document_row = pd.DataFrame([row], columns=df_docs.columns, dtype=object)
-                        df_docs = pd.concat([df_docs, document_row], ignore_index=True)
-
-                    else:
-
-                        saved_unit_ids = row['unit_ids'].iloc[0]
-                        saved_worker_ids = row['worker_ids'].iloc[0]
-                        all_unit_ids = (saved_unit_ids.split(":::") if saved_unit_ids else []) + unit_ids
-                        all_worker_ids = (saved_worker_ids.split(":::") if saved_worker_ids else []) + worker_ids
-                        df_docs.loc[row.index, 'unit_ids'] = ':::'.join(dict.fromkeys(all_unit_ids))
-                        df_docs.loc[row.index, 'worker_ids'] = ':::'.join(all_worker_ids)
-
-    if df_docs.shape[0] > 0:
-        empty_cols = [col for col in df_docs.columns if df_docs[col].isnull().all()]
-        df_docs = df_docs.drop(empty_cols, axis=1)
-        write_result_csv(df_docs, df_docs_path)
-        console.print(f"Dataframe shape: {df_docs.shape}")
-        console.print(f"Documents dataframe serialized at path: [cyan on white]{models_dir / Path(df_docs_path).name}")
-    else:
-        console.print(f"Dataframe shape: {df_docs.shape}")
-        console.print(f"Documents dataframe [yellow]empty[/yellow], dataframe not serialized.")
+df_docs = build_documents_dataframe()
+console.print(f"Dataframe shape: {df_docs.shape}")
+if not df_docs.empty:
+    write_result_csv(df_docs, df_docs_path)
+    console.print(f"Documents dataframe serialized at path: [cyan on white]{models_dir / Path(df_docs_path).name}")
+else:
+    console.print(f"Documents dataframe [yellow]empty[/yellow], dataframe not serialized.")
 
 
 console.rule(f"{step_index} - Building [cyan on white]workers_answers[/cyan on white] dataframe")
