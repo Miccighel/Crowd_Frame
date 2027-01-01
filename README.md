@@ -374,6 +374,8 @@ Workers open the task URL as Cognito guests. Stepper batches support personal li
 
 Workers can select **Copy personal link** and open the link in another browser or on another device. Their assignment, attempt number, answers, recorded times and original deadline carry over. Keep the link private. Opening it in another tab transfers saving to that tab.
 
+If the server accepts a successful **Finish** before the deadline, the same tab can retrieve the completion code for up to one minute after the deadline. Keep the tab open until the code or completion link appears. The deadline still applies to saving answers, retrying and reopening the task.
+
 Use HTTPS for the deployed worker app. To test on localhost, use the AWS environment generated for your test batch. Use a separate batch for tests that need to start from scratch and allow enough time with `time_assessment`. Deleting an ACL record revokes its personal link and removes that access entry. [Local Development](#local-development)
 
 Conversational tasks use a separate worker flow. Set `modality` to `conversational` in `task.json` before deployment. Clearing the ACL for a conversational task resets access. Downloads across batches use the researcher profiles. [Task Results](#task-results)

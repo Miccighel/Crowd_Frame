@@ -18,6 +18,7 @@ from botocore.exceptions import ClientError
 
 ROUTE = 'POST /worker/{batch}'
 SHARED_ROUTE = 'POST /worker-shared/{batch}'
+COMPLETION_GRACE_SECONDS = 60
 TOKEN = re.compile(r'[a-f0-9]{64}')
 MUTABLE_ACL = ('paid', 'in_progress', 'try_current', 'try_left', 'position_current', 'status_code')
 serialize = TypeSerializer().serialize
@@ -261,19 +262,24 @@ class Participation:
             raise WorkerError(409, 'retry_request')
         return self.view(session, acl)
 
-    def load(self, key):
+    def load(self, key, *, completion=False):
         session = self.get(self.table, {'key': key})
         if not session:
             return None, None
         if session['batch_key'] != self.batch['key']:
             raise WorkerError(404, 'invalid_link')
-        if self.now >= session['deadline']:
+        grace = COMPLETION_GRACE_SECONDS if completion else 0
+        if self.now >= session['deadline'] + grace:
             raise WorkerError(410, 'expired')
         acl = self.get(self.acl, acl_key(session))
         if not acl or acl.get('unit_id') != session['unit_id'] or acl.get('time_arrival') != session['arrived']:
             raise WorkerError(404, 'invalid_link')
-        if self.now >= timestamp(acl['time_expiration']):
-            raise WorkerError(410, 'expired')
+        deadline = min(session['deadline'], timestamp(acl['time_expiration']))
+        if self.now >= deadline:
+            # Finish and the request for the completion code can straddle the deadline.
+            if (self.now >= deadline + grace or acl['paid'] != 'true' or acl['in_progress'] != 'false'
+                    or not timestamp(session['arrived']) <= timestamp(acl.get('time_completion')) < deadline):
+                raise WorkerError(410, 'expired')
         return session, acl
 
     def view(self, session, acl):
@@ -509,8 +515,8 @@ def handler(event, _context):
         key = f"LINK#{digest(request['code'])}"
         client = request['client']
         participation = Participation(db, aws_client('s3'), table, os.environ['TASK_BUCKET'], batch)
-        session, acl = participation.load(key)
         operation = request.get('operation')
+        session, acl = participation.load(key, completion=operation == 'completion_token')
         if session is None:
             if operation != 'start':
                 raise WorkerError(404, 'invalid_link')
