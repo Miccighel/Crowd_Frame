@@ -3936,9 +3936,26 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
     console.print(f"Path: [italic]{hits_file}[/italic]")
     hits = read_json(hits_file)
 
-    # This class provides a representation of a single document stored in single hit stored in the Amazon S3 bucket.
-    # The attribute <document_index> is additional and should not be touched and passed in the constructor.
-    # Each field of such Document must be mapped to an attribute of this class and set up in the constructor as it is shown.
+    # Collect the attributes across all HITs. The first document can have an empty list.
+    document_attributes = {}
+    for unit in hits:
+        for index, document in enumerate(unit['documents']):
+            if 'id' not in document:
+                raise Exception(f"In your {filename_hits_config} file, the document number {index + 1} in HIT {unit['unit_id']} does not contain the required attribute \"id\"!")
+            for attribute, value in document.items():
+                document_attributes.setdefault(attribute, []).append(value)
+
+    def document_attribute_type(values):
+        values = [value for value in values if value is not None]
+        if not values:
+            return 'unknown'
+        types = {str: 'string', int: 'number', float: 'number', bool: 'boolean', dict: 'JSON'}
+        result = {types[type(value)] for value in values if not isinstance(value, list)}
+        arrays = [value for value in values if isinstance(value, list)]
+        if arrays:
+            items = [item for array in arrays for item in array]
+            result.add(f"Array<{document_attribute_type(items)}>")
+        return ' | '.join(sorted(result))
 
     with open(document_interface, 'w') as file:
         print("export class Document {", file=file)
@@ -3946,61 +3963,15 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
         wrapper = textwrap.TextWrapper(initial_indent='\t\t', subsequent_indent='\t\t', width=500, break_long_words=False)
         print(wrapper.fill("index: number;"), file=file)
         print(wrapper.fill("params: { };"), file=file)
-        contents = []
-        for unit in hits:
-            if len(unit['documents']) > 0:
-                for idx_s_e, sample_element in enumerate(unit['documents']):
-                    if not 'id' in sample_element.keys():
-                        raise Exception(f"In your {filename_hits_config} file, the document number {idx_s_e + 1} in HIT {unit['unit_id']} does not contain the required attribute \"id\"!")
-                    for attribute, value in sample_element.items():
-                        if attribute not in contents:
-                            contents += [attribute]
-                            try:
-                                element = value if (value == 'false' or value == 'true') else json.loads(value)
-                                if isinstance(element, bool):
-                                    print(wrapper.fill(f"{attribute}: boolean;"), file=file)
-                                if isinstance(element, dict):
-                                    print(wrapper.fill(f"{attribute}: Array<JSON>;"), file=file)
-                                elif isinstance(element, int) or isinstance(element, float):
-                                    if attribute == "id":
-                                        print(wrapper.fill(f"{attribute}: string;"), file=file)
-                                    else:
-                                        print(wrapper.fill(f"{attribute}: number;"), file=file)
-                                elif isinstance(element, list):
-                                    print(wrapper.fill(f"{attribute}: Array<String>;"), file=file)
-                                else:
-                                    print(wrapper.fill(f"{attribute}: string;"), file=file)
-                                console.print(
-                                    f"Attribute with name: [cyan underline]{attribute}[/cyan underline] and type: {type(element)} found")
-                            except (TypeError, ValueError) as e:
-                                if isinstance(value, list):
-                                    if len(value) == 0:
-                                        print(wrapper.fill(f"{attribute}: Array<String>;"), file=file)
-                                    else:
-                                        first = value[0]
-                                        if isinstance(first, dict):
-                                            print(wrapper.fill(f"{attribute}: Array<JSON>;"), file=file)
-                                        elif isinstance(first, str):
-                                            print(wrapper.fill(f"{attribute}: Array<String>;"), file=file)
-                                        elif isinstance(first, (int, float)):
-                                            print(wrapper.fill(f"{attribute}: Array<Number>;"), file=file)
-                                        elif isinstance(first, list):
-                                            # Optionally, handle nested lists here if needed
-                                            print(wrapper.fill(f"{attribute}: Array<Array<String>>;"), file=file)
-                                        else:
-                                            print(wrapper.fill(f"{attribute}: Array<String>;"), file=file)
-                                elif isinstance(value, bool):
-                                    print(wrapper.fill(f"{attribute}: boolean;"), file=file)
-                                elif isinstance(value, int) or isinstance(value, float):
-                                    print(wrapper.fill(f"{attribute}: number;"), file=file)
-                                else:
-                                    print(wrapper.fill(f"{attribute}: string;"), file=file)
-                                console.print(f"Attribute with name: [cyan underline]{attribute}[/cyan underline] and type: {type(value)} found")
+        for attribute, values in document_attributes.items():
+            attribute_type = 'string' if attribute == 'id' else document_attribute_type(values)
+            print(wrapper.fill(f"{attribute}: {attribute_type};"), file=file)
+            console.print(f"Attribute with name: [cyan underline]{attribute}[/cyan underline] and type: {attribute_type} found")
         print("", file=file)
         print(wrapper.fill(f"constructor ("), file=file)
         wrapper = textwrap.TextWrapper(initial_indent='\t\t\t', subsequent_indent='\t\t\t', width=500, break_long_words=False)
         print(wrapper.fill("index: number,"), file=file)
-        if not len(unit.get('documents', [])) > 0:
+        if not document_attributes:
             print(wrapper.fill("// @ts-expect-error TS6133: 'data' is declared but its value is never read"), file=file)
         print(wrapper.fill("data: JSON,"), file=file)
         print(wrapper.fill("params: JSON"), file=file)
@@ -4014,55 +3985,12 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
         print(wrapper.fill("this.params[\"allow_back\"] = params[\"allow_back\"]"), file=file)
         print(wrapper.fill("this.params[\"check_gold\"] = params[\"check_gold\"]"), file=file)
         print(wrapper.fill("this.params[\"reset_jump\"] = params[\"reset_jump\"]"), file=file)
-        contents = []
-        for unit in hits:
-            if len(unit['documents']) > 0:
-                for idx_s_e, sample_element in enumerate(unit['documents']):
-                    if not 'id' in sample_element.keys():
-                        raise Exception(f"In your {filename_hits_config} file, the document number {idx_s_e + 1} in HIT {unit['unit_id']} does not contain the required attribute \"id\"!")
-                    for attribute, value in sample_element.items():
-                        if attribute not in contents:
-                            contents += [attribute]
-                            try:
-                                element = value if (value == 'false' or value == 'true') else json.loads(value)
-                                if isinstance(element, dict):
-                                    print(wrapper.fill(f"this.{attribute} = new Array<JSON>()"), file=file)
-                                    print(wrapper.fill(f"for (let index = 0; index < data[\"{attribute}\"].length; index++) this.{attribute}.push(data[\"{attribute}\"][index])"), file=file)
-                                elif isinstance(element, list):
-                                    print(wrapper.fill(f"this.{attribute} = new Array<String>()"), file=file)
-                                    print(wrapper.fill(f"for (let index = 0; index < data[\"{attribute}\"].length; index++) this.{attribute}.push(data[\"{attribute}\"])"), file=file)
-                                else:
-                                    wrapper = textwrap.TextWrapper(initial_indent='\t\t\t', width=500, break_long_words=False)
-                                    print(wrapper.fill(f"this.{attribute} = data[\"{attribute}\"]"), file=file)
-                            except (TypeError, ValueError) as e:
-                                if isinstance(value, list):
-                                    if len(value) == 0:
-                                        print(wrapper.fill(f"this.{attribute} = new Array<String>()"), file=file)
-                                    else:
-                                        first = value[0]
-                                        if isinstance(first, dict):
-                                            print(wrapper.fill(f"this.{attribute} = new Array<JSON>()"), file=file)
-                                            print(wrapper.fill(f"for (let index = 0; index < data[\"{attribute}\"].length; index++) this.{attribute}.push(data[\"{attribute}\"][index])"),
-                                                  file=file)
-                                        elif isinstance(first, str):
-                                            print(wrapper.fill(f"this.{attribute} = new Array<String>()"), file=file)
-                                            print(wrapper.fill(f"for (let index = 0; index < data[\"{attribute}\"].length; index++) this.{attribute}.push(data[\"{attribute}\"][index])"),
-                                                  file=file)
-                                        elif isinstance(first, (int, float)):
-                                            print(wrapper.fill(f"this.{attribute} = new Array<Number>()"), file=file)
-                                            print(wrapper.fill(f"for (let index = 0; index < data[\"{attribute}\"].length; index++) this.{attribute}.push(data[\"{attribute}\"][index])"),
-                                                  file=file)
-                                        elif isinstance(first, list):
-                                            print(wrapper.fill(f"this.{attribute} = new Array<Array<String>>()"), file=file)
-                                            print(wrapper.fill(f"for (let index = 0; index < data[\"{attribute}\"].length; index++) this.{attribute}.push(data[\"{attribute}\"][index])"),
-                                                  file=file)
-                                        else:
-                                            print(wrapper.fill(f"this.{attribute} = new Array<String>()"), file=file)
-                                            print(wrapper.fill(f"for (let index = 0; index < data[\"{attribute}\"].length; index++) this.{attribute}.push(data[\"{attribute}\"][index])"),
-                                                  file=file)
-                                else:
-                                    wrapper = textwrap.TextWrapper(initial_indent='\t\t\t', width=500, break_long_words=False)
-                                    print(wrapper.fill(f"this.{attribute} = data[\"{attribute}\"]"), file=file)
+        for attribute, values in document_attributes.items():
+            source = f'data["{attribute}"]'
+            if any(isinstance(value, list) for value in values):
+                print(wrapper.fill(f"this.{attribute} = Array.isArray({source}) ? {source}.slice() : {source}"), file=file)
+            else:
+                print(wrapper.fill(f"this.{attribute} = {source}"), file=file)
         wrapper = textwrap.TextWrapper(initial_indent='\t\t', subsequent_indent='\t\t', width=500, break_long_words=False)
         print("", file=file)
         print(wrapper.fill("}"), file=file)

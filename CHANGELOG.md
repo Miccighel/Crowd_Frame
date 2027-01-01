@@ -4,6 +4,7 @@
 
 ## 3.1.0 (Unreleased)
 
+- Preserve list values in saved documents even when the first document has an empty list.
 - Include access records without a HIT in `workers_acl.csv`. These rows have an empty `unit_id` and do not count as assignments.
 - Export each document position in each HIT from `hits.json`. In `workers_documents.csv`, use `task_name`, `batch_name`, `unit_id` and `document_index` to match answers. The `unit_ids` and `worker_ids` lists have been removed.
 - Allow shared administrators with permission for the batch to delete individual ACL assignments and Data records. Run `init.py` again for an existing shared batch to grant the permission to its administrator and publish the updated dashboard.
