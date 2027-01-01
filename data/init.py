@@ -877,6 +877,40 @@ def read_records(dynamodb, batch, request):
     return reply(200, {'Items': page['Items'], 'LastEvaluatedKey': page.get('LastEvaluatedKey')})
 
 
+def delete_record(dynamodb, batch, request):
+    is_acl = request['operation'] == 'delete_acl_record'
+    table_name = batch.get('acl_table' if is_acl else 'data_table')
+    if not table_name:
+        return reply(404, {'error': 'not_found'})
+
+    keys = ('identifier', 'ip_address') if is_acl else ('identifier', 'sequence')
+    fields = (*keys, 'unit_id', 'time_arrival') if is_acl else (*keys, 'time')
+    record = request.get('record')
+    if (not isinstance(record, dict) or set(record) != set(fields)
+            or any(not isinstance(value, str) or not 0 < len(value.encode()) <= 1024
+                   for value in record.values())):
+        return reply(400, {'error': 'invalid_record'})
+
+    options = {'Key': {field: record[field] for field in keys}}
+    if is_acl:
+        # The same ACL key can be reused by a different assignment.
+        options.update(ConditionExpression='#unit = :unit AND #arrival = :arrival',
+                       ExpressionAttributeNames={'#unit': 'unit_id', '#arrival': 'time_arrival'},
+                       ExpressionAttributeValues={':unit': record['unit_id'], ':arrival': record['time_arrival']})
+    else:
+        # A saved snapshot can be overwritten at the same sequence.
+        options.update(ConditionExpression='#time = :time',
+                       ExpressionAttributeNames={'#time': 'time'},
+                       ExpressionAttributeValues={':time': record['time']})
+    try:
+        dynamodb.Table(table_name).delete_item(**options)
+    except ClientError as error:
+        if error.response['Error']['Code'] != 'ConditionalCheckFailedException':
+            raise
+        return reply(409, {'error': 'record_changed'})
+    return reply(200, {'deleted': True})
+
+
 def read_config(s3, bucket, key):
     with s3.get_object(Bucket=bucket, Key=key)['Body'] as stream:
         raw = stream.read(MAX_BYTES + 1)
@@ -980,20 +1014,26 @@ def handler(event, _context):
             return reply(400, {'error': 'invalid'})
         admin_view = operation in ('acl_records', 'data_records', 'storage', 'health')
         manages_admissions = operation in ('admissions', 'set_admissions')
-        if not (admin_view or manages_admissions) and (operation not in ('read', 'write') or not isinstance(filename, str) or filename not in FILES):
+        deletes_record = operation in ('delete_acl_record', 'delete_data_record')
+        if not (admin_view or manages_admissions or deletes_record or operation == 'record_permissions') and (operation not in ('read', 'write') or not isinstance(filename, str) or filename not in FILES):
             return reply(400, {'error': 'invalid'})
         prefix = f'{task}/{batch}'
         grant = table.get_item(Key={'administrator': administrator, 'batch': prefix},
                                ConsistentRead=True).get('Item', {})
         if manages_admissions:
             return admissions(db, table, prefix, grant, request)
-        if admin_view:
-            if grant.get('records_read') is not True:
+        can_delete = grant.get('records_read') is True and grant.get('records_delete') is True
+        if operation == 'record_permissions':
+            return reply(200, {'delete': can_delete})
+        if admin_view or deletes_record:
+            if grant.get('records_read') is not True or (deletes_record and not can_delete):
                 return reply(403, {'error': 'forbidden'})
             registered = table.get_item(Key={'administrator': 'BATCH', 'batch': prefix},
                                         ConsistentRead=True).get('Item')
             if not registered:
                 return reply(404, {'error': 'not_found'})
+            if deletes_record:
+                return delete_record(db, registered, request)
             if operation == 'storage':
                 return list_storage(s3, bucket, prefix, request.get('cursor'))
             if operation == 'health':
@@ -1032,6 +1072,14 @@ def handler(event, _context):
         print(f'Generator storage error: {code}')
         return reply(503, {'error': 'unavailable'})
 '''
+
+# Generator packages shipped before batch record deletion.
+GENERATOR_PREVIOUS_HASHES = {
+    'TbcuMhHKtWeRda5O3IakFqsIdJNyD2Njd5BvQLSN8cU=',
+    'cVIFQiabchRPgo/048+ZbSpj0AMJNRQPKCRlDHlYb4g=',
+    'Dk3i7MYn1/WcMcEvIck+m4T5uMl2B+gnHU8q6tvpuTw=',
+    's9iIqNGVChZqm7Iy4N3JZ3JsUvM2D/KjLOpnx2pcvJM=',
+}
 
 
 def generator_path_part(value):
@@ -1138,6 +1186,8 @@ def configure_generator_role(iam, region, account, table, function, bucket, iam_
         {'Effect': 'Allow', 'Action': ['logs:CreateLogGroup', 'logs:CreateLogStream', 'logs:PutLogEvents'],
          'Resource': f'arn:aws:logs:{region}:{account}:log-group:/aws/lambda/{function}:*'}
     ]}
+    delete_permission = {'Effect': 'Allow', 'Action': 'dynamodb:DeleteItem',
+                         'Resource': [f'{table_arn}*_ACL', f'{table_arn}*_Data'], 'Condition': condition}
     try:
         role = iam.get_role(RoleName=name)['Role']
     except iam.exceptions.NoSuchEntityException:
@@ -1147,26 +1197,30 @@ def configure_generator_role(iam, region, account, table, function, bucket, iam_
         raise RuntimeError(f'{name}: unexpected role permissions.')
     if set(iam.list_role_policies(RoleName=name)['PolicyNames']) - {policy_name}:
         raise RuntimeError(f'{name}: unexpected inline policies.')
+    updated_policy = {**policy, 'Statement': [*policy['Statement'], delete_permission]}
     try:
         existing = iam.get_role_policy(RoleName=name, PolicyName=policy_name)['PolicyDocument']
-        if existing != policy:
+        if existing not in (policy, updated_policy):
             raise RuntimeError(f'{name}: permissions differ.')
     except iam.exceptions.NoSuchEntityException:
-        iam.put_role_policy(RoleName=name, PolicyName=policy_name, PolicyDocument=json.dumps(policy))
+        existing = None
+    if existing != updated_policy:
+        iam.put_role_policy(RoleName=name, PolicyName=policy_name, PolicyDocument=json.dumps(updated_policy))
     return role['Arn']
 
 
 def configure_generator_lambda(session, region, account, table, installation, bucket, route, iam_path):
     function = f'Crowd_Frame-Generator-{installation}'
     client = session.client('lambda')
-    source = GENERATOR_LAMBDA_SOURCE.encode()
+    source = GENERATOR_LAMBDA_SOURCE.encode().replace(b'\r\n', b'\n')
     code = package_lambda_code('generator.py', source)
     version = {'CodeSha256': lambda_package_hash(code), 'State': 'Active', 'LastUpdateStatus': 'Successful'}
     try:
         config = client.get_function_configuration(FunctionName=function)
     except client.exceptions.ResourceNotFoundException:
         config = None
-    if config:
+    upgrade = config is not None and config.get('CodeSha256') in GENERATOR_PREVIOUS_HASHES
+    if config and not upgrade:
         if lambda_source_matches('generator.py', source, config.get('CodeSha256')):
             version['CodeSha256'] = config['CodeSha256']
         require_settings(config, version, function)
@@ -1175,7 +1229,12 @@ def configure_generator_lambda(session, region, account, table, installation, bu
                 'Environment': {'Variables': {
                     'GENERATOR_BUCKET': bucket, 'GENERATOR_ACCESS_TABLE': table, 'GENERATOR_ROUTE': route
                 }}}
-    if config is None:
+    if upgrade:
+        require_settings(config, {**expected, 'State': 'Active', 'LastUpdateStatus': 'Successful'}, function)
+        client.update_function_code(FunctionName=function, ZipFile=code, RevisionId=config['RevisionId'])
+        client.get_waiter('function_updated_v2').wait(FunctionName=function)
+        config = client.get_function_configuration(FunctionName=function)
+    elif config is None:
         for attempt in range(15):
             try:
                 client.create_function(FunctionName=function, Code={'ZipFile': code}, **expected)
@@ -1241,19 +1300,29 @@ def configure_generator_route(session, region, account, api_id, installation, po
     return path
 
 
-def grant_generator_access(db, table, administrator, task, batch, *, write=False, records_read=False, admissions_manage=False):
+def grant_generator_access(db, table, administrator, task, batch, *, write=False, records_read=False,
+                           records_delete=False, admissions_manage=False):
     key = {'administrator': {'S': administrator}, 'batch': {'S': f'{task}/{batch}'}}
     expected = {'read': {'BOOL': True}, 'write': {'BOOL': write}}
     if records_read:
         expected['records_read'] = {'BOOL': True}
     if admissions_manage:
         expected['admissions_manage'] = {'BOOL': True}
+    item = {**key, **expected}
+    if records_delete:
+        item['records_delete'] = {'BOOL': True}
     try:
-        db.put_item(TableName=table, Item={**key, **expected},
+        db.put_item(TableName=table, Item=item,
                     ConditionExpression='attribute_not_exists(administrator)')
     except db.exceptions.ConditionalCheckFailedException:
         saved = db.get_item(TableName=table, Key=key, ConsistentRead=True).get('Item', {})
         require_settings(saved, expected, key['batch']['S'])
+        if records_delete and 'records_delete' not in saved:
+            db.update_item(TableName=table, Key=key,
+                           UpdateExpression='SET records_delete = if_not_exists(records_delete, :yes)',
+                           ConditionExpression='attribute_exists(administrator) AND #write = :yes AND records_read = :yes',
+                           ExpressionAttributeNames={'#write': 'write'},
+                           ExpressionAttributeValues={':yes': {'BOOL': True}})
 
 
 def configure_generator(session, region, account, bucket, task, batch, setup, api_id, origins,
@@ -1267,8 +1336,8 @@ def configure_generator(session, region, account, bucket, task, batch, setup, ap
     db = session.client('dynamodb')
     grant = db.get_item(TableName=table, Key={'administrator': {'S': subject}, 'batch': {'S': f'{task}/{batch}'}},
                         ConsistentRead=True).get('Item')
-    if not grant:
-        # A reused username can gain a new grant only with its current password.
+    if not grant or 'records_delete' not in grant:
+        # Verify the current password before granting access to a batch or adding deletion.
         auth = idp.initiate_auth(ClientId=app, AuthFlow='USER_PASSWORD_AUTH',
                                  AuthParameters={'USERNAME': username, 'PASSWORD': password})
         if 'AuthenticationResult' not in auth:
@@ -1289,7 +1358,7 @@ def configure_generator(session, region, account, bucket, task, batch, setup, ap
                                             '(attribute_not_exists(admission_key) OR admission_key = :admission)'),
                        ExpressionAttributeValues={':admission': {'S': f'ADMISSION#{resume.scope}'}})
     grant_generator_access(db, table, subject, task, batch, write=True, records_read=True,
-                           admissions_manage=can_manage_admissions)
+                           records_delete=True, admissions_manage=can_manage_admissions)
     return {'cognito_user_pool_id': pool, 'cognito_client_id': app, 'generator_path': path}
 
 def stop_sequence():

@@ -645,7 +645,7 @@ Open the `admin` page in the batch folder. If your task URL ends in `index.html`
 - **Private bucket** lists the S3 objects for the task and batch. Use the filter to narrow the list by object key.
 - **ACL and HIT token check** compares assignments for your current public IP with `hits.json`. Use **Scan now** to find missing HITs or token mismatches.
 
-With shared administrator access, ACL, Data, Private bucket and Health are read-only views. The dashboard hides the delete actions in these views. To remove an ACL record for a test worker, use DynamoDB with an authorized researcher account. Review any associated Data records separately. For batches with shared worker access, **Pause enrollment** stops new assignments and **Resume enrollment** reopens them. Workers with an existing assignment can continue or reopen it through their personal link. Manage recruitment separately on your crowdsourcing platform.
+With shared administrator access, **Delete record** works for ACL entries with a HIT and for Data records when your account has permission to delete records in this batch. Setup grants this permission to the batch administrator. Deleting an ACL record revokes its personal link. Delete any associated Data records separately. Private bucket and Health remain read-only. For batches with shared worker access, **Pause enrollment** stops new assignments and **Resume enrollment** reopens them. Workers with an existing assignment can continue or reopen it through their personal link. Manage recruitment separately on your crowdsourcing platform.
 
 ## Task Results
 

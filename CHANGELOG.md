@@ -4,6 +4,7 @@
 
 ## 3.1.0 (Unreleased)
 
+- Allow shared administrators with permission for the batch to delete individual ACL assignments and Data records. Run `init.py` again for an existing shared batch to grant the permission to its administrator and publish the updated dashboard.
 - Try the optional pointwise task in the [Quickstart](README.md#quickstart). Each of the [11 examples](README.md#examples) now contains one or two HITs. The magnitude estimation example includes a practice round and a custom gold check.
 - **Before upgrading.** For an existing AWS installation, update the WorkerResume Lambda and its execution policy before running `init.py` with 3.1.0 for a batch that uses personal links. The new execution policy allows the worker API to check whether the batch accepts new assignments.
 - Previously deployed batches retain their Cognito pools and IAM roles. With the dedicated administrator setup, the dashboard also supports deleting ACL or Data records, scanning the whole Data table, deleting private files and applying HIT token fixes. The existing `?admin=true` entry remains available for deployments that have not been republished.
@@ -16,7 +17,7 @@
 - For batches using the worker resume API, return only the assigned HIT and provide its output token through a separate request after successful completion. The generated worker role blocks direct access to `hits.json`, and production builds exclude the local copy of that file.
 - For Prolific batches with personal links, keep the completion code in the private batch registry and return it after checking the saved completion records and the quality results reported by the frontend. Show **Continue to Prolific** again when the worker reopens the completed attempt.
 - New batches share a Cognito user pool and Generator API. Administrators can copy configurations from batches they can read into batches they can edit. Access to worker records requires a separate permission. Existing batches retain their current admin access.
-- The shared admin dashboard shows ACL entries, worker Data records, private files and HIT token mismatches in read-only views.
+- Shared administrators can inspect private files and HIT token mismatches without changing them.
 - Administrators can pause and resume new assignments for their batch from `/admin`. Workers with an existing assignment can continue. Recruitment on the crowdsourcing platform is managed separately.
 
 <a name="release-3-0-0"></a>

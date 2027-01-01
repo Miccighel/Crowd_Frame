@@ -119,11 +119,15 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
     loginError = '';
     admissionsPaused?: boolean;
     admissionsPending = false;
+    sharedRecordsDelete = false;
 
     /* Sidebar + content */
     activePanel: Panel = 'acl';                /* default to ACL */
     get sharedAdministrator(): boolean {
         return !!this.configService.environment.generator_api_endpoint;
+    }
+    get canDeleteRecords(): boolean {
+        return !this.sharedAdministrator || this.sharedRecordsDelete;
     }
     mount = {generator: false};               /* lazy-mount generator tab */
     private readonly ADMIN_LOADER_ID = 'admin';
@@ -294,7 +298,10 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
             this.loginAttempted = true;
             this.showToast($localize`:@@adminLoginSuccess:Login successful. Welcome back, ${username}:username:.`, 5000);
             this.setActivePanel(this.sharedAdministrator ? 'generator' : 'acl');
-            if (this.sharedAdministrator) void this.updateAdmissions();
+            if (this.sharedAdministrator) {
+                void this.updateAdmissions();
+                void this.loadRecordPermissions();
+            }
         } catch (error: any) {
             this.loginAttempted = true;
             this.loginError = ['NotAuthorizedException', 'UserNotFoundException'].includes(error?.name)
@@ -342,6 +349,21 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
         }
     }
 
+    private async loadRecordPermissions(): Promise<void> {
+        const request = this.configService.environment.generator_request;
+        if (!request) return;
+        const sessionIsCurrent = this.captureSession();
+        try {
+            const permissions = await request({operation: 'record_permissions', ...this.configService.deployedBatch}) as {delete?: boolean};
+            if (sessionIsCurrent()) this.sharedRecordsDelete = permissions.delete === true;
+        } catch {
+            // Deployments with an older Generator API still provide read access.
+            if (sessionIsCurrent()) this.sharedRecordsDelete = false;
+        } finally {
+            if (sessionIsCurrent()) this.cdr.markForCheck();
+        }
+    }
+
     private captureSession(): () => boolean {
         const sessionId = this.configService.environment.aws_credentials_id;
         return () => this.loginGranted && !this.destroyed &&
@@ -352,6 +374,7 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
         this.loginGranted = false;
         this.admissionsPaused = undefined;
         this.admissionsPending = false;
+        this.sharedRecordsDelete = false;
         this.mount.generator = false;
         this.configService.resetTaskNames();
         this.aclTable.items = this.aclTable.view = [];
@@ -430,7 +453,9 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
     }
 
     private stableAclRowId(item: any, idx: number): string {
-        return readStr(item, 'unit_id') || readStr(item, 'identifier') || `acl-${idx}`;
+        const identifier = readStr(item, 'identifier');
+        const address = readStr(item, 'ip_address');
+        return identifier && address ? JSON.stringify([identifier, address]) : `acl-${idx}`;
     }
 
     onAclFilterChanged(value: string) {
@@ -451,7 +476,7 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
     }
 
     async deleteAclRow(row: SimpleRow): Promise<void> {
-        if (this.sharedAdministrator || !this.loginGranted) return;
+        if (!this.canDeleteRecords || !this.loginGranted) return;
 
         const unitId = readStr(row.raw, 'unit_id') ?? 'unknown';
         const identifier = readStr(row.raw, 'identifier') ?? 'unknown';
@@ -720,7 +745,7 @@ export class AdminComponent implements OnInit, AfterViewInit, OnDestroy {
     }
 
     async deleteDataRow(row: SimpleRow): Promise<void> {
-        if (this.sharedAdministrator || !this.loginGranted) return;
+        if (!this.canDeleteRecords || !this.loginGranted) return;
 
         const identifier = readStr(row.raw, 'identifier') ?? 'unknown';
         const sequence = readStr(row.raw, 'sequence') ?? 'unknown';

@@ -852,6 +852,15 @@ export class DynamoDBService {
         logical: 'ACL' | 'DATA',
         item: any
     ): Promise<DeleteCommandOutput> {
+        if (cfg.generator_request) {
+            const fields = logical === 'ACL' ? ['identifier', 'ip_address', 'unit_id', 'time_arrival'] : ['identifier', 'sequence', 'time'];
+            const record = Object.fromEntries(fields.map(field => [field, item[field]]));
+            await cfg.generator_request({
+                operation: logical === 'ACL' ? 'delete_acl_record' : 'delete_data_record',
+                task: cfg.taskName, batch: cfg.batchName, record
+            });
+            return {$metadata: {}};
+        }
         const ncfg = this.ensureClients(cfg);
         const TableName = logical === 'ACL' ? ncfg.table_acl_name : ncfg.table_data_name;
 

@@ -219,7 +219,7 @@
                           <button mat-icon-button matTooltip="Copy JSON" (click)="copyRowJson(row)">
                             <mat-icon>content_copy</mat-icon>
                           </button>
-                          @if (!sharedAdministrator) {
+                          @if (canDeleteRecords) {
                             <button
                               mat-icon-button
                               color="warn"
@@ -375,7 +375,7 @@
                           <button mat-icon-button matTooltip="Copy JSON" (click)="copyRowJson(row)">
                             <mat-icon>content_copy</mat-icon>
                           </button>
-                          @if (!sharedAdministrator) {
+                          @if (canDeleteRecords) {
                             <button
                               mat-icon-button
                               color="warn"

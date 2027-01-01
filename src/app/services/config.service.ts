@@ -25,6 +25,9 @@ export interface AwsAccess {
 
 export type GeneratorRequest =
   | {operation: 'list'}
+  | {operation: 'record_permissions'; task: string; batch: string}
+  | {operation: 'delete_acl_record' | 'delete_data_record'; task: string; batch: string;
+     record: Record<string, unknown>}
   | {operation: 'admissions'; task: string; batch: string}
   | {operation: 'set_admissions'; task: string; batch: string; paused: boolean}
   | {operation: 'storage' | 'health'; task: string; batch: string; cursor?: string}
