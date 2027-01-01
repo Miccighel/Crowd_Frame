@@ -982,8 +982,6 @@ with console.status(f"Workers Amount: {len(worker_identifiers)}", spinner="aesth
                     if log_data_source not in task_log_tables:
                         log_data_source = None
 
-                    task_key_found = False
-
                     data_sequences = {}
                     for element in worker_session:
                         sequence_key, current_try, sequence_number_current = element['sequence']['S'].rsplit('-', 2)
@@ -991,6 +989,7 @@ with console.status(f"Workers Amount: {len(worker_identifiers)}", spinner="aesth
 
                     for data_sequence_key, worker_session_across_tries in data_sequences.items():
 
+                        task_key_found = False
                         worker_ip, unit_id = data_sequence_scope(data_sequence_key, worker_id)
                         snapshot = {
                             "sequence_key": data_sequence_key,
@@ -1083,26 +1082,27 @@ with console.status(f"Workers Amount: {len(worker_identifiers)}", spinner="aesth
                                 snapshot['task']['unit_id'] = unit_id
                                 sequence_number = sequence_number_current
 
-                        if not task_key_found:
+                        if not task_key_found and acl_data_source:
 
-                            paginator = dynamo_db.get_paginator('query')
-                            for page in paginator.paginate(
-                                TableName=acl_data_source,
+                            for page in dynamo_pages(
+                                'query', acl_data_source,
                                 KeyConditionExpression="identifier = :identifier",
                                 ExpressionAttributeValues={
                                     ":identifier": {'S': worker_id}
                                 }, Select='ALL_ATTRIBUTES'
                             ):
 
-                                if len(page['Items']) > 0:
-                                    task_key_found = True
-
                                 for item in page['Items']:
+                                    unit_id_acl = item.get('unit_id', {}).get('S')
+                                    if not unit_id_acl or unit_id_acl != unit_id:
+                                        continue
+                                    ip_address = item['ip_address']['S']
+                                    if worker_ip is not None and ip_address != worker_ip:
+                                        continue
 
+                                    task_key_found = True
                                     task_name_acl = item['task_name']['S'] if 'task_name' in item else item['task_id']['S']
                                     batch_name = item['batch_name']['S']
-                                    unit_id = item['unit_id']['S']
-                                    ip_address = item['ip_address']['S']
                                     user_agent = item['user_agent']['S']
                                     time_arrival = item['time_arrival']['S']
                                     time_arrival_parsed = find_date_string(time_arrival)
@@ -1367,6 +1367,7 @@ if worker_identifiers:
         'source_log'
     ])
 
+    acl_rows_without_assignment = []
     for worker_id in tqdm(worker_identifiers):
 
         worker_snapshots = read_staged_worker_snapshot(worker_id)
@@ -1374,9 +1375,8 @@ if worker_identifiers:
 
         for table_acl in worker_acl_tables:
 
-            paginator = dynamo_db.get_paginator('query')
-            for page in paginator.paginate(
-                TableName=table_acl,
+            for page in dynamo_pages(
+                'query', table_acl,
                 KeyConditionExpression="identifier = :worker",
                 ExpressionAttributeValues={
                     ":worker": {'S': worker_id},
@@ -1385,35 +1385,42 @@ if worker_identifiers:
                 if len(page['Items']) > 0:
                     for item in page['Items']:
 
+                        # Workers can have ACL entries without ever receiving a HIT.
+                        unit_id_acl = item.get('unit_id', {}).get('S')
                         row = {'worker_id': worker_id, 'paid': None}
                         task_name_acl = item['task_name']['S'] if 'task_name' in item else item['task_id']['S']
                         batch_name_acl = item['batch_name']['S']
-                        unit_id_acl = item['unit_id']['S']
 
                         for attribute, value in item.items():
                             if attribute == 'paid':
                                 paid = str(value.get('S', value.get('BOOL', ''))).strip()
                                 if paid:
                                     row['paid'] = bool(strtobool(paid))
-                            elif attribute != 'identifier':
+                            elif attribute != 'identifier' and (attribute != 'unit_id' or unit_id_acl):
                                 value = value['S']
-                                if 'false' in value or 'true' in value:
+                                if value in ('false', 'true'):
                                     value = bool(strtobool(value))
                                 if attribute == 'task_id':
                                     row['task_name'] = value
                                 else:
-                                    if attribute not in df_acl.columns:
+                                    if unit_id_acl and attribute not in df_acl.columns:
                                         df_acl[attribute] = np.nan
                                     row[attribute] = value
                         if 'identifiers_provided' not in row.keys():
                             row['identifiers_provided'] = np.nan
+
+                        row['time_arrival_parsed'] = find_date_string(row['time_arrival'])
+                        if not unit_id_acl:
+                            row['unit_id'] = None
+                            row['source_acl'] = table_acl
+                            acl_rows_without_assignment.append(row)
+                            continue
 
                         sequence_keys = [
                             f"{row['worker_id']}-{row['ip_address']}-{row['unit_id']}",
                             f"{row['worker_id']}-{row['unit_id']}"
                         ]
 
-                        row['time_arrival_parsed'] = find_date_string(row['time_arrival'])
                         snapshot_found = False
                         for worker_snapshot in worker_snapshots:
                             if worker_snapshot['sequence_key'] in sequence_keys:
@@ -1452,9 +1459,15 @@ if worker_identifiers:
         df_acl = df_acl.drop(empty_cols, axis=1)
         if 'time_arrival_parsed' in df_acl:
             df_acl = df_acl.sort_values(by='time_arrival_parsed')
-        write_result_csv(df_acl, df_acl_path)
-        console.print(f"Dataframe shape: {df_acl.shape}")
-        console.print(f"Workers info dataframe serialized at path: [cyan on white]{models_dir / Path(df_acl_path).name}")
+    acl_export = df_acl
+    if acl_rows_without_assignment:
+        # Keep access records in the CSV and use only assignments for the analysis below.
+        unassigned = pd.DataFrame(acl_rows_without_assignment)
+        acl_export = pd.concat([df_acl, unassigned], ignore_index=True).sort_values(by='time_arrival_parsed')
+        console.print(f"Workers ACL includes {len(unassigned)} access record(s) without a HIT assignment.")
+    write_result_csv(acl_export, df_acl_path)
+    console.print(f"Dataframe shape: {acl_export.shape}")
+    console.print(f"Workers info dataframe serialized at path: [cyan on white]{models_dir / Path(df_acl_path).name}")
 
 else:
     df_acl = pd.DataFrame(columns=['platform'])

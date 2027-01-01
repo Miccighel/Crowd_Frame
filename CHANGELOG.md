@@ -4,6 +4,7 @@
 
 ## 3.1.0 (Unreleased)
 
+- Include access records without a HIT in `workers_acl.csv`. These rows have an empty `unit_id` and do not count as assignments.
 - Allow shared administrators with permission for the batch to delete individual ACL assignments and Data records. Run `init.py` again for an existing shared batch to grant the permission to its administrator and publish the updated dashboard.
 - Try the optional pointwise task in the [Quickstart](README.md#quickstart). Each of the [11 examples](README.md#examples) now contains one or two HITs. The magnitude estimation example includes a practice round and a custom gold check.
 - **Before upgrading.** For an existing AWS installation, update the WorkerResume Lambda and its execution policy before running `init.py` with 3.1.0 for a batch that uses personal links. The new execution policy allows the worker API to check whether the batch accepts new assignments.

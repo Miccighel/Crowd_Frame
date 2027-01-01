@@ -712,7 +712,7 @@ Set `enable_crawling=true` to fetch the URLs saved in `workers_urls.csv`. The do
 
 ### Analysis CSV Files
 
-Start with `workers_acl.csv` for the assignments and `workers_answers.csv` or `workers_questionnaire.csv` for the responses. Files and columns depend on what the task recorded.
+Start with `workers_acl.csv` for worker access and assignments and `workers_answers.csv` or `workers_questionnaire.csv` for the responses. Files and columns depend on what the task recorded.
 
 | File | Contents |
 |:-----|:---------|
@@ -735,6 +735,10 @@ Start with `workers_acl.csv` for the assignments and `workers_answers.csv` or `w
 When logger events are available, `Logs-Partial.zip` also contains the separate CSVs by worker.
 
 #### Attempts and Outcomes
+
+In `workers_acl.csv`, an empty `unit_id` means the worker had an access record without a HIT. Filter for a nonempty `unit_id` when counting assignments. Count distinct `worker_id` values within each task and batch if you want the number of people. In the shared worker flow, status `401` means all remaining HITs were occupied and `402` means all HITs had already been completed.
+
+To estimate abandonment, start with assigned rows where `paid` is false. Check `time_expiration_parsed` or `time_expired` to separate expired assignments from work still in progress. Use the saved `global_outcome` to identify attempts that failed the quality checks. An expired assignment with no recorded completion or quality check outcome is a candidate for abandonment. The export only includes access records saved by the app.
 
 1. Use `worker_id`, `task_name`, `batch_name` and `unit_id` to match assignments to answers and search results.
 2. Use `try_current` to group saved answers by attempt. Where present, `try_last` gives the latest attempt recorded in the snapshot.
