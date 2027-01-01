@@ -322,13 +322,15 @@ For tasks that use the stepper, select **Add Message** in **Task Settings** to a
 
 #### Document Fields
 
-For stepper batches with personal links, turn on **Limit document fields sent to participants** in **Task Settings**. Select the fields the browser needs. **Show to participants** only controls what appears on screen. Without a field list, the browser receives all document fields.
+By default, the browser receives all document fields. **Show to participants** controls which fields appear on screen. Workers can still inspect the other fields the browser receives.
 
-For example, add `"worker_document_fields": ["id", "video_url", "video_duration"]` to `task.json` to show a video and set the timestamp range while keeping the reference answer private.
+For stepper batches with personal links, you can limit the fields the browser receives.
 
-Include `id` and any fields used for display, timing or [gold checks](#gold-checks). Selecting an object or list shares all its contents. Keep private values in separate fields in `hits.json`. The worker API filters both the assigned HIT and saved documents on reload. The export reads the full documents from `hits.json` for `workers_documents.csv`.
+1. In **Task Settings**, turn on **Limit document fields sent to participants**, or set `worker_document_fields` in `task.json`.
+2. Include `id` and every field needed for display, timing or [gold checks](#which-fields-can-a-gold-check-read). Use the field names from your [HITs file](#hits-file). For example, `"worker_document_fields": ["id", "text"]` sends only the ID and text of each document.
+3. Run `init.py` to rebuild the document model. Test the deployed worker page with a test batch. When you load the full JSON files locally, the browser can read all their fields.
 
-Run `init.py` after changing the fields to rebuild the document model. Test with the deployed worker page. Local development with the full JSON files gives the browser access to those files.
+Selecting an object or list shares all its contents. Keep private values in separate fields in `hits.json` and leave them out of `worker_document_fields`. The worker API applies the same filter when assigning a HIT and when restoring saved documents. The export keeps the complete documents in `workers_documents.csv`.
 
 #### Video Playback
 
@@ -403,7 +405,7 @@ Use a JSON array with one object per HIT.
 | `documents_number` | Number of elements in `documents`. |
 | `documents` | Array of elements assigned to the worker. Give each element a string `id`. Add attributes such as `text` as needed. |
 
-Give each distinct document its own `id` and reuse it across HITs. For example, use the UUID of a video as its `id`. Its position in a HIT can change. If a document needs its own settings, add a `documents_params` object to the HIT and use the document ID as the key. For a survey with only questionnaires, use an empty `documents` array and set `documents_number` to `0`.
+Give each distinct document a unique `id`. Reuse that ID across HITs even when the document appears in a different position. If a document needs its own settings, add a `documents_params` object to the HIT and use the document ID as the key. For a survey with only questionnaires, use an empty `documents` array and set `documents_number` to `0`.
 
 This example contains one HIT with one document.
 
@@ -574,18 +576,23 @@ An attempt passes when the forms are valid, the time requirement is met and ever
 
 A gold check compares a worker's answers or notes with an expected result you define. **Marking a document and a dimension only selects the inputs.** The generated checker accepts every answer until you write a rule. It also returns `[true]` when there are no gold documents to check.
 
-1. In [`hits.json`](#hits-file), include the uppercase text `GOLD` anywhere in the document ID. For example, use `GOLD-D2`. Keep the same ID wherever that document appears. A field such as `video_type` does not mark a document as gold.
+1. In [`hits.json`](#hits-file), include the uppercase text `GOLD` anywhere in the document ID. For example, use `GOLD-D2`. Keep the same ID wherever that document appears.
 2. In **Dimensions**, turn on **Gold Dimension** for each answer you need, or set `"gold": true` on the dimension in `dimensions.json`.
 3. Edit `data/build/skeleton/goldChecker.ts`. If the file is missing, run `init.py` for a test batch to generate it. Inside `performGoldCheck`, write your rule between the two `CONTROL IMPLEMENTATION` comments. Set `goldCheck` to `false` when the current document fails.
 4. Run `init.py` again to build and publish the checker for the test batch. Uploading JSON files through the Generator leaves the compiled rule unchanged. Test a passing and a failing answer before recruiting workers.
 
-Each entry in `goldConfiguration` contains the `document`, the selected `answers` and any available `notes`. In the stepper, use the form field name, such as `answers["truthfulness_value"]` for the rating or `answers["truthfulness_justification"]` for its explanation. In the chat, `answers["truthfulness"]` holds an array of answers across documents.
+Each entry in `goldConfiguration` contains the `document`, the selected `answers` and any available `notes`. Replace `<name>` with the dimension name from `dimensions.json`.
+
+- For a pointwise rating in the stepper, read `answers["<name>_value"]` and, if requested, `answers["<name>_justification"]`. For ratings of two elements in a pair, the keys end in `_value_element_0` and `_value_element_1`.
+- In the chat, `answers["<name>"]` holds an array of answers across documents.
 
 #### Which Fields Can a Gold Check Read?
 
-A checker can only read document fields that reach the browser. For stepper batches with personal links, include `id` and every field your rule reads if you set [`worker_document_fields`](#document-fields). For example, a rule that uses `document.adr_spans` needs `adr_spans` in the list. An omitted field stays unavailable after a reload. If a missing value should fail the check, handle that case explicitly in your rule. **Show to participants** only controls what appears on screen.
+The checker runs in the browser. If you set [`worker_document_fields`](#document-fields), include every document field your rule reads. For example, a rule that uses `document.text` needs `text` in the list. If the rule uses only `document.id` and the worker's rating, include `id`. The rating comes from the form, so you can leave it out of the list.
 
-Workers can inspect the rule and any values it uses. If `video_type` and `fake_segments` must stay private, leave them out of the list and compare them with the answers after collection. [Join the document and answer CSV files](#analysis-csv-files) to do this. That comparison does not change the outcome of an attempt.
+Omitted document fields stay unavailable after a reload. If a missing field should fail the check, handle that case explicitly in your rule.
+
+Workers can inspect the rule and any values it uses. For stepper batches with personal links, you can keep a reference answer private by storing it in `hits.json` and excluding it from `worker_document_fields`. Compare it with the responses after collection. [Join the document and answer CSV files](#analysis-csv-files) for this comparison. It does not change the outcome of an attempt.
 
 #### Test a Gold Check
 
@@ -759,10 +766,10 @@ To estimate abandonment, start with assigned rows where `paid` is false. Check `
 
 `paid` is the assignment flag from the ACL. Crowd_Frame sets it when the worker finishes the assignment successfully. All exported rows for the assignment share that flag. In `workers_answers.csv`, `global_outcome` gives the saved outcome of the specific attempt. A missing flag or outcome is exported as an empty cell. Use the platform reports to check submission approval.
 
-This excerpt shows two saves for the same document in one attempt.
+This example shows two saves for the same document in one pointwise attempt. The rating column is `score_value` because the dimension is named `score`.
 
 ```csv
-worker_id,task_name,batch_name,unit_id,try_current,action,document_id,truthfulness_value,time_submit_parsed
+worker_id,task_name,batch_name,unit_id,try_current,action,document_id,score_value,time_submit_parsed
 worker01,Science-Demo,Pilot-1,unit_0,1,Back,D2,2,2026-03-19 10:00:00
 worker01,Science-Demo,Pilot-1,unit_0,1,Finish,D2,6,2026-03-19 10:03:00
 ```
