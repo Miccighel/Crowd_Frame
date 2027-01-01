@@ -1,6 +1,6 @@
 # Crowd_Frame
 
-A software system that lets you design and deploy diverse types of crowdsourcing tasks.
+A software system that allows you to easily design and deploy diverse types of crowdsourcing tasks.
 
 See the [changelog](CHANGELOG.md) for release notes and changes to existing workflows.
 
