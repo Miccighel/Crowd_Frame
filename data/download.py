@@ -1409,10 +1409,14 @@ if worker_identifiers:
                         if 'identifiers_provided' not in row.keys():
                             row['identifiers_provided'] = np.nan
 
-                        row['time_arrival_parsed'] = find_date_string(row['time_arrival'])
+                        # ACL dates and provenance are available even without a Data snapshot.
+                        row['source_acl'] = table_acl
+                        for field in ('time_arrival', 'time_completion', 'time_removal', 'time_expiration', 'time_expiration_nearest'):
+                            if field in row:
+                                row[f"{field}_parsed"] = find_date_string(row[field])
+
                         if not unit_id_acl:
                             row['unit_id'] = None
-                            row['source_acl'] = table_acl
                             acl_rows_without_assignment.append(row)
                             continue
 
@@ -1429,7 +1433,6 @@ if worker_identifiers:
                                 batch_name_snapshot = task['batch_name']
                                 unit_id_snapshot = task['unit_id']
                                 if task_name_acl == task_name_snapshot and batch_name_acl == batch_name_snapshot and unit_id_acl == unit_id_snapshot:
-                                    row['source_acl'] = worker_snapshot['source_acl']
                                     row['source_data'] = worker_snapshot['source_data']
                                     row['source_log'] = worker_snapshot.get('source_log') or np.nan
                                     row['source_path'] = worker_snapshot['source_path']
@@ -1437,16 +1440,6 @@ if worker_identifiers:
                                         if attribute not in ('paid', 'settings', 'info', 'task_id', 'search_engine_settings',
                                                              'search_engine_results_retrieved', 'search_engine_results_retrieved_settings'):
                                             row[attribute] = value
-                                    if 'time_arrival' in row:
-                                        row['time_arrival_parsed'] = find_date_string(row['time_arrival'])
-                                    if 'time_completion' in row:
-                                        row['time_completion_parsed'] = find_date_string(row['time_completion'])
-                                    if 'time_removal' in row:
-                                        row['time_removal_parsed'] = find_date_string(row['time_removal'])
-                                    if 'time_expiration' in row:
-                                        row['time_expiration_parsed'] = find_date_string(row['time_expiration'])
-                                    if 'time_expiration_nearest' in row:
-                                        row['time_expiration_nearest_parsed'] = find_date_string(row['time_expiration_nearest'])
                                     df_acl = pd.concat([df_acl, pd.DataFrame([row])], ignore_index=True)
                                     snapshot_found = True
                         if not snapshot_found:
