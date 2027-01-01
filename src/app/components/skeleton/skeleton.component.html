@@ -11,7 +11,7 @@
     </div>
 </ng-template>
 
-@if (participation.available && !showInstructions) {
+@if (participation.available && !showInstructions && sectionService.taskAllowed && !sectionService.taskSuccessful) {
     <div class="instructions-section">
         <ng-container [ngTemplateOutlet]="personalLink"></ng-container>
     </div>
@@ -38,9 +38,11 @@
         [tryCurrent]="this.task.tryCurrent"
         [retryPending]="navigationPending"
         [messages]="this.task.settings.messages"
+        [unitId]="this.task.unitId"
         [tokenInput]="this.task.tokenInput"
         [tokenOutput]="this.task.tokenOutput"
         [prolificCompletionCode]="prolificCompletionCode"
+        [commentState]="commentState"
         (commentEmitter)="storeComment($event)"
         (performReset)="this.performReset()">
     </app-outcome-section>

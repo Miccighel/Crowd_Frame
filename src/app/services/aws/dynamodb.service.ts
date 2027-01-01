@@ -660,7 +660,10 @@ export class DynamoDBService {
             new PutCommand({
                 TableName: ncfg.table_data_name,
                 Item: item,
-                ...(sameSeq ? {
+                ...(data['info']?.element === 'comment' ? {
+                    ConditionExpression: 'attribute_not_exists(#identifier)',
+                    ExpressionAttributeNames: {'#identifier': 'identifier'}
+                } : sameSeq ? {
                     ConditionExpression: 'attribute_not_exists(#identifier) OR #action = :update',
                     ExpressionAttributeNames: {'#identifier': 'identifier', '#action': 'action'},
                     ExpressionAttributeValues: {':update': 'Update'}

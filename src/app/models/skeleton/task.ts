@@ -1602,7 +1602,6 @@ export class Task {
             element: "comment",
         };
         data["comment"] = comment;
-        this.sequenceNumber = this.sequenceNumber + 1;
         return data;
     }
 

@@ -323,6 +323,8 @@ For an existing batch, use its exact name and start from its current S3 files. B
 7. Set access rules in **Worker Checks**. You can allow or block worker IDs and use participation in previous batches in those checks.
 8. Review the configuration in **Summary** and select **Upload configuration**. Check **Upload Result**, then open the worker page to verify the updated configuration.
 
+For tasks that use the stepper, select **Add Message** in **Task Settings** to add a note to the outcome screen. You can also set `messages` in `task.json` to an array of strings. The notes appear in order under **Additional messages**, before the optional comment. Use wording that also makes sense if the participant has to try again.
+
 #### Document Fields
 
 For stepper batches with personal links, turn on **Limit document fields sent to participants** in **Task Settings**. Select the fields the browser needs. **Show to participants** only controls what appears on screen. Without a field list, the browser receives all document fields.

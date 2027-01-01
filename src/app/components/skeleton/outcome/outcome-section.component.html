@@ -1,282 +1,184 @@
+@let status = statusKey;
+@let completed = status === 'TASK_SUCCESSFUL' || status === 'TASK_ALREADY_COMPLETED';
+@let notice = status === 'TASK_OVERBOOKING' || status === 'TASK_COMPLETED_BY_OTHERS'
+    || status === 'TASK_ENROLLMENT_PAUSED' || status === 'WORKER_WHITELIST_PREVIOUS'
+    || status === 'WORKER_WHITELIST_CURRENT';
+
 <div class="outcome-section">
-
-    <!-- TITLE -->
-    <mat-card appearance="outlined">
-        @switch (statusKey) {
-            @case ('IP_INFORMATION_MISSING') {
-                <mat-card-title class="red-title main-title"><span i18n>Connection Issue</span></mat-card-title>
-            }
-            @case ('TASK_SUCCESSFUL') {
-                <mat-card-title class="green-title main-title"><span i18n>Responses received</span></mat-card-title>
-            }
-            @case ('TASK_ALREADY_COMPLETED') {
-                <mat-card-title class="green-title main-title"><span i18n>You already completed this task</span></mat-card-title>
-            }
-            @case ('TASK_FAILED_WITH_TRIES') {
-                <mat-card-title class="red-title main-title"><span i18n>Quality checks not passed</span></mat-card-title>
-            }
-            @case ('TASK_FAILED_NO_TRIES') {
-                <mat-card-title class="red-title main-title"><span i18n>No attempts left</span></mat-card-title>
-            }
-            @case ('TASK_OVERBOOKING') {
-                <mat-card-title class="yellow-title main-title"><span i18n>All slots are currently assigned</span></mat-card-title>
-            }
-            @case ('TASK_TIME_EXPIRED') {
-                <mat-card-title class="red-title main-title"><span i18n>Time Expired</span></mat-card-title>
-            }
-            @case ('TASK_COMPLETED_BY_OTHERS') {
-                <mat-card-title class="yellow-title main-title"><span i18n>All assignments are complete</span></mat-card-title>
-            }
-            @case ('TASK_ENROLLMENT_PAUSED') {
-                <mat-card-title class="yellow-title main-title"><span i18n="@@workerEnrollmentPaused">Enrollment paused</span></mat-card-title>
-            }
-            @case ('WORKER_RETURNING_BLOCK') {
-                <mat-card-title class="red-title main-title"><span i18n>Blocked</span></mat-card-title>
-            }
-            @case ('WORKER_BLACKLIST_CURRENT') {
-                <mat-card-title class="red-title main-title"><span i18n>Blocked</span></mat-card-title>
-            }
-            @case ('WORKER_BLACKLIST_PREVIOUS') {
-                <mat-card-title class="red-title main-title"><span i18n>Blocked</span></mat-card-title>
-            }
-            @case ('WORKER_WHITELIST_PREVIOUS') {
-                <mat-card-title class="yellow-title main-title"><span i18n>Not Eligible</span></mat-card-title>
-            }
-            @case ('WORKER_WHITELIST_CURRENT') {
-                <mat-card-title class="yellow-title main-title"><span i18n>Not Eligible</span></mat-card-title>
-            }
-            @default {
-                <mat-card-title class="red-title main-title"><span i18n>Unknown Issue</span></mat-card-title>
-            }
-        }
-    </mat-card>
-
-    <!-- DESCRIPTION -->
-    <mat-card appearance="outlined">
-        <mat-card-title class="sub-title"><span i18n>Description</span></mat-card-title>
-        <mat-divider [inset]="true"></mat-divider>
-        <mat-card-content class="description">
-            @switch (statusKey) {
-
-                @case ('IP_INFORMATION_MISSING') {
-                    <p>
-                        <span i18n>There appears to be a connectivity error between your device and our server. Please report the issue including the status code below and wait for further instructions.</span>
-                    </p>
+    <mat-card appearance="outlined" [class.success]="completed" [class.notice]="notice">
+        <!-- Outcome and next step -->
+        <div class="summary">
+            <svg class="status-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                @if (completed && unitId) {
+                    <path d="M5 12l5 5L19 7"/>
+                } @else if (notice) {
+                    <path d="M12 6v.2M12 11v7"/>
+                } @else {
+                    <path d="M12 6v7M12 18v.2"/>
                 }
+            </svg>
+
+            <h1 #heading tabindex="-1">
+                @switch (status) {
+                    @case ('TASK_SUCCESSFUL') { <span i18n>Task completed successfully</span> }
+                    @case ('TASK_ALREADY_COMPLETED') { <span i18n>You already completed this task</span> }
+                    @case ('TASK_FAILED_WITH_TRIES') { <span i18n>Quality checks not passed</span> }
+                    @case ('TASK_FAILED_NO_TRIES') { <span i18n>No attempts left</span> }
+                    @case ('TASK_TIME_EXPIRED') { <span i18n>Time expired</span> }
+                    @case ('TASK_OVERBOOKING') { <span i18n>All slots are currently assigned</span> }
+                    @case ('TASK_COMPLETED_BY_OTHERS') { <span i18n>All assignments are complete</span> }
+                    @case ('TASK_ENROLLMENT_PAUSED') { <span i18n="@@workerEnrollmentPaused">Enrollment paused</span> }
+                    @case ('IP_INFORMATION_MISSING') { <span i18n>Connection issue</span> }
+                    @case ('WORKER_RETURNING_BLOCK')
+                    @case ('WORKER_BLACKLIST_CURRENT')
+                    @case ('WORKER_BLACKLIST_PREVIOUS') { <span i18n>Participation blocked</span> }
+                    @case ('WORKER_WHITELIST_PREVIOUS')
+                    @case ('WORKER_WHITELIST_CURRENT') { <span i18n>Not eligible</span> }
+                    @default { <span i18n>Unexpected error</span> }
+                }
+            </h1>
+
+            @switch (status) {
                 @case ('TASK_SUCCESSFUL') {
-                    <p>
-                        <span i18n>Your submission was received successfully.</span>
-                    </p>
+                    <p i18n>Thank you for participating. Your responses have been saved.</p>
                 }
                 @case ('TASK_ALREADY_COMPLETED') {
-                    <p>
-                        <span i18n>The task started on </span>
-                        <strong>{{ worker.prettyTimeArrival() }}</strong>
-                        <span i18n> and was completed on </span>
-                        <strong>{{ worker.prettyTimeCompletion() }}</strong>.
-                        <span i18n>Only one submission per worker is allowed. Payment will be processed shortly. If not already, you can still finalize your submission on the platform.</span>
-                    </p>
+                    <p i18n>You started this task on <strong>{{ worker.prettyTimeArrival() }}</strong> and completed it on <strong>{{ worker.prettyTimeCompletion() }}</strong>. Only one submission per participant is allowed.</p>
                 }
                 @case ('TASK_FAILED_WITH_TRIES') {
-                    <p>
-                        <span i18n="@@workerRetryAvailable">Your responses did not pass one or more quality checks. Attempts remaining: <strong>{{ triesLeft }}</strong>.</span>
-                    </p>
+                    <p i18n="@@workerRetryAvailable">Your responses did not pass one or more quality checks. Attempts remaining: <strong>{{ triesLeft }}</strong>.</p>
+                    <p i18n>Your previous answers will be saved.</p>
+                    <button mat-flat-button color="primary" type="button" class="primary-action"
+                            [disabled]="retryPending" (click)="performReset.emit(true)">
+                        <span i18n>Start a new attempt</span>
+                    </button>
                 }
                 @case ('TASK_FAILED_NO_TRIES') {
-                    <p>
-                        <span i18n>Your responses did not meet the required quality. Please return this assignment. Thank you for your time, and feel free to join future tasks.</span>
-                    </p>
-                }
-                @case ('TASK_OVERBOOKING') {
-                    <p>
-                        <span i18n>All tasks are currently assigned. A worker still has time to finish. Please check back after the nearest expiry:</span>
-                        {{ worker.getParameter('time_expiration_nearest') }}.
-                    </p>
+                    <p i18n>Your responses did not meet the required quality. Please return this assignment. Thank you for your time, and feel free to join future tasks.</p>
                 }
                 @case ('TASK_TIME_EXPIRED') {
-                    <p>
-                        <span i18n>The allotted time expired on </span>
-                        <strong>{{ worker.prettyTimeExpiration() }}</strong>.
-                        <span i18n>The assignment has been reassigned. Please return the assignment on the original platform.</span>
-                    </p>
+                    @if (worker.getParameter('time_expiration')) {
+                        <p i18n>Your time expired on <strong>{{ worker.prettyTimeExpiration() }}</strong>. Please return the assignment on the original platform.</p>
+                    } @else {
+                        <p i18n>Please return the assignment on the original platform.</p>
+                    }
+                }
+                @case ('TASK_OVERBOOKING') {
+                    <p i18n>Please check again after the next assignment expires at {{ worker.getParameter('time_expiration_nearest') }}.</p>
                 }
                 @case ('TASK_COMPLETED_BY_OTHERS') {
-                    <p>
-                        <span
-                            i18n>All tasks were completed by other workers and the platform over-recruited. Please return the task to the original platform. We apologize for the inconvenience.</span>
-                    </p>
+                    <p i18n>All tasks were completed by other workers and the platform over-recruited. Please return the task to the original platform. We apologize for the inconvenience.</p>
                 }
                 @case ('TASK_ENROLLMENT_PAUSED') {
                     <p i18n="@@workerEnrollmentPausedDescription">This task is temporarily closed to new participants. If you have already started, use your personal link to continue.</p>
                 }
-                @case ('WORKER_RETURNING_BLOCK') {
-                    <p>
-                        <span i18n>This task can be completed only once and cannot be reopened if the browser tab is closed. Please return the assignment on the original platform.</span>
-                    </p>
+                @case ('IP_INFORMATION_MISSING') {
+                    <p i18n>We could not connect to the server. Please contact support and wait for further instructions.</p>
                 }
-                @case ('WORKER_BLACKLIST_CURRENT') {
-                    <p>
-                        <span i18n>You cannot participate again in this task. Please return the assignment on the original platform.</span>
-                    </p>
+                @case ('WORKER_RETURNING_BLOCK')
+                @case ('WORKER_BLACKLIST_CURRENT')
+                @case ('WORKER_BLACKLIST_PREVIOUS') {
+                    <p i18n>You cannot participate again in this task. Please return the assignment on the original platform.</p>
                 }
-
-                <!-- Kept from original: prior participation prevents current enrollment -->
-                @case ('WORKER_WHITELIST_PREVIOUS') {
-                    <p>
-                        <span i18n>You have participated previously and we are recruiting only new workers. Please return the assignment on the original platform.</span>
-                    </p>
-                }
-
-                <!-- Mirror message for manual whitelist-on-current-batch -->
+                @case ('WORKER_WHITELIST_PREVIOUS')
                 @case ('WORKER_WHITELIST_CURRENT') {
-                    <p>
-                        <span i18n>You have participated previously and we are recruiting only new workers. Please return the assignment on the original platform.</span>
-                    </p>
+                    <p i18n>You have participated previously and we are recruiting only new workers. Please return the assignment on the original platform.</p>
                 }
                 @default {
-                    <p>
-                        <span i18n>An unexpected issue occurred. Please report it and include the status code below.</span>
-                    </p>
+                    <p i18n>We could not determine the outcome of your task. Please contact support.</p>
                 }
             }
-        </mat-card-content>
-    </mat-card>
 
-    <!-- COMMENT (shown on success or already completed) -->
-    @if (statusKey == 'TASK_SUCCESSFUL' || statusKey == 'TASK_ALREADY_COMPLETED') {
-        <mat-card appearance="outlined">
-            <mat-card-title class="sub-title"><span i18n>Comment</span></mat-card-title>
-            <mat-divider [inset]="true"></mat-divider>
-            <mat-card-content class="description">
-                <p><span i18n>You may leave a single comment to help us improve the task.</span></p>
-            </mat-card-content>
-
-            <div class="comment-box">
-                <form [formGroup]="commentForm" class="comment-form">
-                    <mat-form-field appearance="fill">
-            <textarea
-                matInput
-                [attr.disabled]="commentSent"
-                placeholder="Your comment here" i18n-placeholder="@@workerCommentPlaceholder"
-                formControlName="comment"
-                rows="5"
-            ></textarea>
-
-                        @if (utilsService.hasError(commentForm, 'comment', 'required')) {
-                            <mat-error>
-                                <span i18n>Please write at least {{ wordsRequired }} words.</span>
-                            </mat-error>
-                        }
-                    </mat-form-field>
-                </form>
-
-                @if (commentForm.get('comment')) {
-                    <button
-                        class="comment-button"
-                        mat-flat-button
-                        color="primary"
-                        [attr.disabled]="commentSent"
-                        (click)="performCommentSaving()"
-                    >
-                        <span i18n>Send</span>
-                    </button>
-
-                    @if (commentSent) {
-                        <span class="comment-sent-label"><span i18n>Thank you.</span></span>
-                    }
-                }
-            </div>
-        </mat-card>
-    }
-
-    <!-- SUBMISSION INSTRUCTIONS (platform = environment) -->
-    @if ((statusKey == 'TASK_SUCCESSFUL' || statusKey == 'TASK_ALREADY_COMPLETED')
-        && (platform === 'prolific' ? prolificCode : tokenOutput)) {
-        <mat-card appearance="outlined">
-            <mat-card-title class="sub-title"><span i18n>Submission Instructions</span></mat-card-title>
-            <mat-divider [inset]="true"></mat-divider>
-
-            @switch (platform) {
-
-                @case ('mturk') {
-                    <mat-card-content class="description">
-                        <p><span i18n>Copy the output token below and paste it on the platform to complete your work.</span></p>
-                        <h1>{{ tokenOutput }}</h1>
-                    </mat-card-content>
-                }
-                @case ('toloka') {
-                    <mat-card-content class="description">
-                        <p><span i18n>Copy the tokens below and paste them on the platform to complete your work.</span></p>
-                        <h1><span i18n>Input token:</span> {{ tokenInput }}</h1>
-                        <h1><span i18n>Output token:</span> {{ tokenOutput }}</h1>
-                    </mat-card-content>
-                }
-                @case ('prolific') {
-                    <mat-card-content class="description">
-                        <p><span i18n>Continue to Prolific to complete your submission.</span></p>
-                    </mat-card-content>
-                    <div class="completion-div">
-                        <button mat-flat-button color="primary" class="button-completion" (click)="completeTask()">
+            @if (completed && unitId) {
+                @if (platform === 'prolific') {
+                    @if (prolificUrl) {
+                        <p i18n>Return to Prolific to complete your submission.</p>
+                        <a mat-flat-button color="primary" class="primary-action" [href]="prolificUrl"
+                           target="_blank" rel="noopener noreferrer">
                             <span i18n>Continue to Prolific</span>
-                        </button>
+                            <span aria-hidden="true"> ↗</span>
+                        </a>
+                    } @else {
+                        <p i18n>The Prolific completion link is unavailable. Please contact support.</p>
+                    }
+                } @else if (tokenOutput) {
+                    @switch (platform) {
+                        @case ('mturk') {
+                            <p i18n>Copy the output token below and paste it on the platform to complete your work.</p>
+                        }
+                        @case ('toloka') {
+                            <p i18n>Copy the tokens below and paste them on the platform to complete your work.</p>
+                        }
+                        @default {
+                            <p i18n>Copy and keep your tokens.</p>
+                        }
+                    }
+                    <div class="tokens">
+                        @if (platform !== 'mturk' && tokenInput) {
+                            <div class="token">
+                                <span i18n>Input token</span>
+                                <code>{{ tokenInput }}</code>
+                                <button mat-stroked-button type="button" (click)="copyToken('input')" i18n>Copy input token</button>
+                            </div>
+                        }
+                        <div class="token">
+                            <span i18n>Output token</span>
+                            <code>{{ tokenOutput }}</code>
+                            <button mat-stroked-button type="button" (click)="copyToken('output')" i18n>Copy output token</button>
+                        </div>
+                    </div>
+                    <div role="status">
+                        @switch (copyStatus()) {
+                            @case ('input') { <p i18n>Input token copied.</p> }
+                            @case ('output') { <p i18n>Output token copied.</p> }
+                            @case ('error') { <p i18n>Select the token and copy it manually.</p> }
+                        }
                     </div>
                 }
-                @default {
-                    <mat-card-content class="description">
-                        <p><span i18n>This task was not published on a platform. Please copy and keep your tokens.</span></p>
-                        <h1><span i18n>Input token:</span> {{ tokenInput }}</h1>
-                        <h1><span i18n>Output token:</span> {{ tokenOutput }}</h1>
-                    </mat-card-content>
-                }
             }
-        </mat-card>
-    }
+        </div>
 
-    <!-- TASK RESET -->
-    @if (statusKey == 'TASK_FAILED_WITH_TRIES') {
-        <mat-card appearance="outlined">
-            <mat-card-title class="sub-title"><span i18n>New attempt</span></mat-card-title>
-            <mat-divider [inset]="true"></mat-divider>
-            <mat-card-content class="description">
-                <p><span i18n>Select Start a new attempt to try again. Your previous answers will still be saved.</span></p>
-            </mat-card-content>
-
-            <!-- Centered action row -->
-            <mat-card-actions class="reset-actions">
-                <button
-                    mat-flat-button
-                    color="primary"
-                    [disabled]="retryPending"
-                    (click)="performReset.emit(true)">
-                    <span i18n>Start a new attempt</span>
-                </button>
-            </mat-card-actions>
-        </mat-card>
-    }
-
-    <!-- ADDITIONAL MESSAGES -->
-    @if (messages.length > 0) {
-        <mat-card appearance="outlined">
-            <mat-card-title class="sub-title"><span i18n>Additional Messages</span></mat-card-title>
-            <mat-divider [inset]="true"></mat-divider>
-            <mat-card-content class="description">
-                @for (message of messages; track message) {
+        <!-- Messages from the task configuration -->
+        @if (messages.length) {
+            <section class="messages">
+                <h2 i18n>Additional messages</h2>
+                @for (message of messages; track $index) {
                     <p>{{ message }}</p>
                 }
-            </mat-card-content>
-        </mat-card>
-    }
+            </section>
+        }
 
-    <!-- STATUS CODE -->
-    <mat-card appearance="outlined">
-        <mat-card-title class="sub-title"><span i18n>Status Code</span></mat-card-title>
-        <mat-divider [inset]="true"></mat-divider>
-        <mat-card-content class="description">
-            <p>
-                <span i18n>If you contact support, include this status code:</span>
-                <strong> {{ statusCodeDisplay }} </strong>
-            </p>
-        </mat-card-content>
+        @if (completed && unitId) {
+            <section class="comment">
+                <h2 i18n>Leave a comment (optional)</h2>
+                @if (commentState === 'sent') {
+                    <p role="status" i18n>Thank you. Your comment has been saved.</p>
+                } @else {
+                    <form [formGroup]="commentForm" (ngSubmit)="performCommentSaving()">
+                        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                            <mat-label i18n>Your comment</mat-label>
+                            <textarea matInput formControlName="comment" rows="3" [readOnly]="commentState === 'saving' || commentState === 'loading'"></textarea>
+                            <mat-hint i18n>Write at least {{ wordsRequired }} words if you leave a comment.</mat-hint>
+                            <mat-error i18n>Please write at least {{ wordsRequired }} words.</mat-error>
+                        </mat-form-field>
+                        @if (commentState === 'loading') {
+                            <p role="status" i18n>Checking for a saved comment…</p>
+                        } @else if (commentState === 'error') {
+                            <p role="alert" i18n>We could not confirm that your comment was saved. You can try again. Your task is complete.</p>
+                        }
+                        <button mat-stroked-button type="submit" [disabled]="commentState === 'saving' || commentState === 'loading'">
+                            @if (commentState === 'saving') {
+                                <span i18n>Sending…</span>
+                            } @else {
+                                <span i18n>Send comment</span>
+                            }
+                        </button>
+                    </form>
+                }
+            </section>
+        }
     </mat-card>
 
+    <p class="support" i18n>If you contact support, include this status code: <strong>{{ statusCodeDisplay }}</strong></p>
 </div>

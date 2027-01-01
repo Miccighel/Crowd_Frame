@@ -57,6 +57,7 @@ export interface SavedDimensionSelection {
 }
 
 interface DataRecordPayload {
+    task?: {settings?: {messages?: string[]}};
     info?: {position?: number};
     queries?: SavedSeries<SavedSearchQuery>;
     responses_retrieved?: SavedSeries<SavedRetrievedResponses>;

@@ -1,7 +1,7 @@
 /* ------------------------------------------------------
    Core Angular
    ------------------------------------------------------ */
-import {Component, EventEmitter, Input, OnInit, Output, ChangeDetectionStrategy} from '@angular/core';
+import {AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, EventEmitter, Input, OnInit, Output, signal, ViewChild} from '@angular/core';
 import {AbstractControl, UntypedFormBuilder, UntypedFormControl, UntypedFormGroup} from '@angular/forms';
 
 /* ------------------------------------------------------
@@ -9,12 +9,13 @@ import {AbstractControl, UntypedFormBuilder, UntypedFormControl, UntypedFormGrou
    ------------------------------------------------------ */
 import {SectionService, StatusCodes} from '../../../services/section.service';
 import {ConfigService} from '../../../services/config.service';
-import {UtilsService} from '../../../services/utils.service';
 import {Worker} from '../../../models/worker/worker';
 
 /* ------------------------------------------------------
    Local types
    ------------------------------------------------------ */
+export type CommentState = 'loading' | 'unverified' | 'idle' | 'saving' | 'sent' | 'error';
+
 /** String discriminator used in the template. */
 type StatusKey =
     | 'IP_INFORMATION_MISSING'
@@ -50,7 +51,7 @@ type StatusKey =
     changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false,
 })
-export class OutcomeSectionComponent implements OnInit {
+export class OutcomeSectionComponent implements OnInit, AfterViewInit {
 
     /* ------------------------------------------------------
        Form & UI state
@@ -58,8 +59,8 @@ export class OutcomeSectionComponent implements OnInit {
     /** Final comment form reference. */
     public commentForm: UntypedFormGroup;
 
-    /** Flag to disable the comment UI after a successful send. */
-    public commentSent = false;
+    @ViewChild('heading') heading: ElementRef<HTMLElement>;
+    public readonly copyStatus = signal<'input' | 'output' | 'error' | undefined>(undefined);
 
     /** Minimum number of words required in the comment text. */
     public readonly wordsRequired = 5;
@@ -77,11 +78,13 @@ export class OutcomeSectionComponent implements OnInit {
     @Input() tryCurrent = 0;
 
     @Input() retryPending = false;
+    @Input() commentState: CommentState = 'idle';
 
     /** Optional extra messages to show. */
     @Input() messages: string[] = [];
 
     /** Submission tokens (source of truth lives in parent). */
+    @Input() unitId?: string;
     @Input() tokenInput = '';
     @Input() tokenOutput = '';
     @Input() prolificCompletionCode?: string;
@@ -101,7 +104,6 @@ export class OutcomeSectionComponent implements OnInit {
     constructor(
         private readonly formBuilder: UntypedFormBuilder,
         private readonly sectionService: SectionService,
-        public readonly utilsService: UtilsService,
         private readonly configService: ConfigService
     ) {
         /* Build the comment form with custom validator */
@@ -113,6 +115,11 @@ export class OutcomeSectionComponent implements OnInit {
     ngOnInit(): void {
         /* Keep existing behavior: mark current section */
         this.sectionService.updateSection();
+    }
+
+    ngAfterViewInit(): void {
+        this.heading.nativeElement.focus({preventScroll: true});
+        window.scrollTo({top: 0, behavior: 'instant'});
     }
 
     /* ------------------------------------------------------
@@ -179,31 +186,27 @@ export class OutcomeSectionComponent implements OnInit {
        Actions
        ------------------------------------------------------ */
 
-    /**
-     * Prolific completion: open the completion URL with the configured code.
-     */
-    get prolificCode(): string | false {
+    get prolificUrl(): string | null {
         const env = this.configService.environment;
         const code = env.worker_resume_endpoint ? this.prolificCompletionCode : env.prolific_completion_code;
-        return typeof code === 'string' && code ? code : false;
+        return typeof code === 'string' && code
+            ? `https://app.prolific.com/submissions/complete?cc=${encodeURIComponent(code)}`
+            : null;
     }
 
-    public completeTask(): void {
-        const code = this.prolificCode;
-        if (!code) return;
-        window.open(`https://app.prolific.com/submissions/complete?cc=${encodeURIComponent(code)}`, '_blank', 'noopener');
-    }
-
-    /**
-     * Validate and emit the user comment; disable input after send.
-     */
-    public performCommentSaving(): void {
-        const ctrl = this.commentForm.get('comment');
-        if (ctrl?.valid) {
-            this.commentEmitter.emit(ctrl.value);
-            this.commentSent = true;
+    public async copyToken(token: 'input' | 'output'): Promise<void> {
+        try {
+            await navigator.clipboard.writeText(token === 'input' ? this.tokenInput : this.tokenOutput);
+            this.copyStatus.set(token);
+        } catch {
+            this.copyStatus.set('error');
         }
-        ctrl?.markAsTouched();
+    }
+
+    public performCommentSaving(): void {
+        if (this.commentState === 'sent' || this.commentState === 'saving' || this.commentState === 'loading') return;
+        this.commentForm.markAllAsTouched();
+        if (this.commentForm.valid) this.commentEmitter.emit(this.commentForm.get('comment').value);
     }
 
     /* ------------------------------------------------------

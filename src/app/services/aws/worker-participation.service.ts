@@ -141,7 +141,8 @@ export class WorkerParticipationService {
             return this.send<WorkerParticipation>(payload);
         });
         this.pending = result.then(() => undefined, error => {
-            if (operation !== 'snapshot') this.writeError = error;
+            /* A failed optional comment can be retried without reopening the task. */
+            if (operation === 'save' || operation === 'retry') this.writeError = error;
         });
         return result;
     }

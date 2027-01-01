@@ -1,121 +1,160 @@
-/* |--- OUTCOME SECTION STYLES ---| */
-
-/* |--- General ---| */
+/* |--- Outcome and next step ---| */
 .outcome-section {
-    margin: 1%;
-}
+    max-width: 42rem;
+    margin: clamp(1rem, 5vh, 3.5rem) auto;
+    padding: 0 1rem;
+    color: #242936;
+    overflow-wrap: anywhere;
 
-.outcome-section mat-card {
-    margin: 1% auto;
-    padding: 16px;
-}
+    mat-card {
+        border-radius: 1rem;
+        border-color: #dce0e7;
+        background: white;
+        box-shadow: 0 6px 24px rgba(30, 42, 64, 0.06);
+    }
 
-.outcome-section mat-card-title {
-    margin: 0 !important;
-}
+    h1, h2, p {
+        margin: 0;
+        letter-spacing: normal;
+    }
 
-.outcome-section .main-title {
-    text-align: center;
-    text-transform: uppercase;
-    margin: 0 auto 0;
-    letter-spacing: 0.04em;
-    padding-block: 6px;
-    border-radius: 6px;
-}
-
-.outcome-section .sub-title {
-    padding-top: 0 !important;
-    text-transform: uppercase;
-    font-size: 1.1em;
-    letter-spacing: 0.03em;
-}
-
-.outcome-section .description {
-    margin-top: 10px !important;
-    margin-bottom: 10px !important;
-    font-size: 1.1em;
-
-    /* |--- Token display (avoid overflow, easy copy) ---| */
     h1 {
-        text-align: center;
-        display: inline-block;
-        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+        font-size: clamp(1.375rem, 4vw, 1.75rem);
+        line-height: 1.25;
         font-weight: 600;
-        font-size: clamp(1rem, 3vw, 1.75rem);
-        letter-spacing: 0.02em;
-        word-break: break-all;
-        overflow-wrap: anywhere;
-        user-select: all;
-        background: rgba(0, 0, 0, 0.04);
-        border-radius: 8px;
-        padding: 8px 12px;
-        margin: 6px 0;
+
+        /* The heading receives focus when the outcome opens. */
+        &:focus {
+            outline: none;
+        }
+    }
+
+    h2 {
+        font-size: 1.125rem;
+        line-height: 1.4;
+        font-weight: 500;
+    }
+
+    p {
+        margin-top: 0.625rem;
+        font-size: 1rem;
+        line-height: 1.5;
+        color: #414958;
+    }
+
+    button, a {
+        min-height: 44px;
+        height: auto;
+        padding: 0.65rem 1rem;
+        letter-spacing: normal;
+        white-space: normal;
     }
 }
 
-/* |--- Targeted alignment ---| */
-.outcome-section .completion-div,
-.outcome-section .comment-box {
+.summary {
     text-align: center;
-}
+    padding: 2rem clamp(1rem, 5vw, 2rem);
 
-.outcome-section .completion-div .button-completion,
-.outcome-section .comment-box .comment-button {
-    font-size: 1.1em;
-    padding: 10px 30px;
-}
-
-/* |--- Comment area ---| */
-.outcome-section .comment-form {
-    margin-top: 16px;
-
-    mat-form-field {
-        width: 100%;
+    .primary-action {
+        margin-top: 1.25rem;
+        padding-inline: 1.5rem;
+        font-size: 1rem;
     }
 }
 
-.outcome-section .comment-button {
-    text-align: center;
+.status-icon {
+    width: 2rem;
+    height: 2rem;
+    padding: 0.75rem;
+    margin-bottom: 0.75rem;
+    border-radius: 50%;
+    color: #b3261e;
+    background: #fcebea;
 }
 
-.outcome-section .comment-sent-label {
-    text-transform: uppercase;
-    padding: 0.5%;
-    margin-left: 8px;
-    font-weight: bold;
-    color: #66bb6a;
-    vertical-align: middle;
+.success .status-icon {
+    color: #17653d;
+    background: #e2f5e9;
 }
 
-.outcome-section mat-error {
-    display: block;
-    text-align: left;
+.notice .status-icon {
+    color: #885000;
+    background: #fff1d6;
 }
 
-/* |--- Reset action row (mat-card-actions) ---| */
-.outcome-section .reset-actions {
+/* |--- Submission tokens ---| */
+.tokens {
     display: flex;
-    justify-content: center; /* centers the button in the action row */
-    padding-top: 4px; /* consistent spacing from content */
+    flex-wrap: wrap;
+    gap: 1rem;
+    margin-top: 1rem;
 }
 
-.outcome-section .reset-actions button {
-    font-size: 1.1em;
-    padding: 10px 30px;
+.token {
+    flex: 1 1 14rem;
+    min-width: 0;
+    padding: 1rem;
+    border-radius: 0.75rem;
+    background: #f5f6fa;
+
+    code {
+        display: block;
+        margin: 0.75rem 0;
+        font-size: 1.125rem;
+        font-weight: 600;
+        user-select: all;
+    }
 }
 
-/* |--- Title color pills ---| */
-.yellow-title {
-    background-color: #ff8c00;
-    color: white;
+/* |--- Additional messages and optional comment ---| */
+.messages, .comment {
+    border-top: 1px solid #e3e6ec;
+    padding: 1.25rem clamp(1rem, 5vw, 2rem);
 }
 
-.green-title {
-    background-color: #66bb6a;
-    color: white;
+.messages {
+    background: #f5f7ff;
+    border-radius: 0 0 1rem 1rem;
+
+    p {
+        white-space: pre-line;
+    }
 }
 
-.red-title {
-    background-color: #ef5350;
-    color: white;
+.success .messages {
+    border-radius: 0;
+}
+
+.comment {
+    mat-form-field {
+        display: block;
+        margin: 1rem 0;
+    }
+
+    textarea {
+        resize: vertical;
+    }
+
+    p[role="alert"] {
+        margin-bottom: 1rem;
+        color: #b3261e;
+    }
+}
+
+.outcome-section .support {
+    margin-top: 1rem;
+    text-align: center;
+    color: #596173;
+    font-size: 0.875rem;
+}
+
+@media (max-width: 480px) {
+    .outcome-section {
+        padding: 0 0.75rem;
+    }
+
+    .summary .primary-action {
+        width: 100%;
+        padding-inline: 0.5rem;
+    }
 }

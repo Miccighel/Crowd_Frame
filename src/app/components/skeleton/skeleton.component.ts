@@ -43,13 +43,13 @@ import {NgxUiLoaderService} from "ngx-ui-loader";
 import {Task} from "../../models/skeleton/task";
 import {TaskSettings} from "../../models/skeleton/task-settings";
 import {SearchEngineSettings} from "../../models/search-engine/search-engine-settings";
-import type {DataRecord, SavedDataRecord} from "../../models/skeleton/data-record";
+import {DataRecord, type SavedDataRecord} from "../../models/skeleton/data-record";
 import {Worker, type WorkerUrlParameters} from "../../models/worker/worker";
 import {WorkerSettings, type WorkerSettingsConfig} from "../../models/worker/worker-settings";
 import {GoldChecker} from "../../../../data/build/skeleton/goldChecker";
 
 /* Custom Components */
-import {OutcomeSectionComponent} from "./outcome/outcome-section.component";
+import {type CommentState, OutcomeSectionComponent} from "./outcome/outcome-section.component";
 import {DocumentComponent} from "./document/document.component";
 import {QuestionnaireComponent} from "./questionnaire/questionnaire.component";
 
@@ -124,6 +124,7 @@ export class SkeletonComponent implements OnInit, OnDestroy {
 
     navigationPending = false;
     prolificCompletionCode?: string;
+    commentState: CommentState = 'idle';
     private readonly reachedSteps = new Set<number>();
     private stepperEvents?: AbortController;
     private stepperHost?: HTMLElement;
@@ -192,20 +193,9 @@ export class SkeletonComponent implements OnInit, OnDestroy {
     resultsRetrievedForms: Array<Array<Object>>;
     @ViewChild("urlField") urlField: MatFormField;
 
-    /* Reference to the outcome section component (setter used as a sentinel to stop overlay if we land here directly) */
-    private _outcomeSection?: OutcomeSectionComponent;
-
     @ViewChild(OutcomeSectionComponent)
     set outcomeSectionSetter(cmp: OutcomeSectionComponent | undefined) {
-        if (!cmp) return;
-        this._outcomeSection = cmp;
-
-        /* If we show Outcome directly (task completed/already done), ensure overlay is stopped */
-        this.stopGlobalOnNextPaint();
-    }
-
-    get outcomeSection(): OutcomeSectionComponent | undefined {
-        return this._outcomeSection;
+        if (cmp) this.stopGlobalOnNextPaint();
     }
 
     constructor(
@@ -453,6 +443,12 @@ export class SkeletonComponent implements OnInit, OnDestroy {
             if (/true/i.test(aclEntry["paid"]) == true) {
                 /* Already paid worker → mark as completed and write status. */
                 this.sectionService.taskAlreadyCompleted = true;
+                /* An IP match alone does not identify the participant who completed this HIT. */
+                if (workerIdentifierProvided && workerIdentifierProvided === aclEntry['identifier'] && aclEntry['unit_id']) {
+                    this.task.unitId = aclEntry['unit_id'];
+                    this.task.tokenInput = aclEntry['token_input'];
+                    this.task.tokenOutput = aclEntry['token_output'];
+                }
                 Object.entries(aclEntry).forEach(([k, v]) => this.worker.setParameter(k, v));
                 this.worker.setParameter('identifiers_provided', this.worker.storeIdentifiersProvided(workerIdentifierProvided, aclEntry['identifiers_provided']));
                 await this.dynamoDBService.updateWorkerAcl(env, this.worker, StatusCodes.TASK_ALREADY_COMPLETED);
@@ -764,8 +760,11 @@ export class SkeletonComponent implements OnInit, OnDestroy {
             });
 
         } else {
-            /* Task already completed/failed earlier → just unlock to show outcome. */
-            this.unlockTask(false);
+            if (this.sectionService.taskAlreadyCompleted && this.task.unitId) {
+                await this.restoreOutcome();
+            } else {
+                this.unlockTask(false);
+            }
         }
 
         /* Ensure change detection picks up the new branch. */
@@ -803,6 +802,7 @@ export class SkeletonComponent implements OnInit, OnDestroy {
 
             this.applyParticipation(view);
             if (view.state === 'paid' || view.state === 'failed') {
+                this.task.unitId = view.acl['unit_id'];
                 this.task.tokenInput = view.acl['token_input'];
                 if (view.state === 'paid') {
                     await this.loadCompletionToken();
@@ -811,7 +811,7 @@ export class SkeletonComponent implements OnInit, OnDestroy {
                 } else {
                     this.sectionService.taskFailed = true;
                 }
-                this.unlockTask(false);
+                await this.restoreOutcome();
                 return;
             }
 
@@ -866,7 +866,9 @@ export class SkeletonComponent implements OnInit, OnDestroy {
         } else if (code === 'secure_connection') {
             message = $localize`:@@workerSecureConnection:Open this task over HTTPS to use your personal link.`;
         } else if (code === 'expired') {
-            message = $localize`:@@workerPersonalLinkExpired:The time allotted to this task has expired.`;
+            this.worker.setParameter('status_code', StatusCodes.TASK_TIME_EXPIRED);
+            this.unlockTask(false);
+            return;
         } else {
             message = $localize`:@@workerSaveError:The task could not load or save your progress. Reload to continue from the last saved step.`;
             reload = true;
@@ -1592,38 +1594,70 @@ export class SkeletonComponent implements OnInit, OnDestroy {
         }
     }
 
-    /* ------------------------------------------------------
-     * Outcome comment handler
-     * - Marks the UI as sent so the component can disable the input
-     * - Persists the comment as a data record (if worker has an id)
-     * ------------------------------------------------------ */
-    public async storeComment(data: any): Promise<void> {
-        /* Update child UI immediately */
-        if (this.outcomeSection) {
-            this.outcomeSection.commentSent = true;
+    /* Reopening a completed assignment skips setup. Show the outcome before reading feedback. */
+    private async restoreOutcome(): Promise<void> {
+        this.commentState = 'loading';
+        this.unlockTask(false);
+        try {
+            this.commentState = await this.hasSavedComment() ? 'sent' : 'idle';
+        } catch {
+            this.commentState = 'unverified';
+        }
+        this.changeDetector.markForCheck();
+    }
+
+    private async hasSavedComment(): Promise<boolean> {
+        if (this.participation.enabled) {
+            const records = await this.participation.records(this.task.unitId);
+            const messages = records.find(record => record.element === 'data')?.data.task?.settings?.messages;
+            if (this.configService.usesWorkerSetup && Array.isArray(messages)) {
+                this.task.settings.messages = messages;
+            }
+            return records.some(record => record.element === 'comment');
         }
 
-        /* Best-effort persistence */
-        try {
-            if (this.worker?.identifier != null) {
-                const commentPayload = this.task.buildCommentPayload(data);
-                if (this.participation.enabled) {
-                    this.applyParticipation(await this.participation.write('comment', {
-                        records: [commentPayload], attempt: this.task.tryCurrent
-                    }));
-                } else {
-                    await this.dynamoDBService.insertDataRecord(
-                        this.configService.environment,
-                        this.worker,
-                        this.task,
-                        commentPayload
-                    );
-                }
+        /* Direct DynamoDB writes use the sequence suffix as part of the key. */
+        const records = await this.retrieveDataRecords();
+        for (const raw of records) {
+            const record = new DataRecord(raw);
+            if (record.unitId !== this.task.unitId || record.tryCurrent !== this.task.tryCurrent) continue;
+            if (record.element === 'comment') return true;
+            const sequence = Number(record.sequence.split('-').pop());
+            if (Number.isSafeInteger(sequence)) {
+                this.task.sequenceNumber = Math.max(this.task.sequenceNumber, sequence + 1);
             }
-        } catch (err) {
-            /* Non-fatal: keep UI responsive even if logging fails */
-            if (this.participation.enabled) this.showParticipationError(err);
-            else console.error('[Skeleton] Failed to store comment:', err);
+        }
+        return false;
+    }
+
+    /* Keep optional feedback separate from the task outcome. */
+    public async storeComment(comment: string): Promise<void> {
+        if (this.commentState === 'sent' || this.commentState === 'saving' ||
+            this.commentState === 'loading' || !this.task.unitId) return;
+        const checkSavedComment = this.commentState !== 'idle';
+        this.commentState = 'saving';
+        try {
+            if (this.worker.identifier == null) throw new Error('Missing worker identifier.');
+            /* The server may have saved the comment before the connection failed. */
+            if (checkSavedComment && await this.hasSavedComment()) {
+                this.commentState = 'sent';
+                return;
+            }
+            const payload = this.task.buildCommentPayload(comment);
+            if (this.participation.enabled) {
+                const view = await this.participation.write('comment', {
+                    records: [payload], attempt: this.task.tryCurrent
+                });
+                if (view.state === 'blocked') throw new Error('Comment not saved.');
+                this.task.sequenceNumber = view.sequence;
+            } else {
+                await this.dynamoDBService.insertDataRecord(this.configService.environment, this.worker, this.task, payload);
+            }
+            this.commentState = 'sent';
+        } catch {
+            this.commentState = 'error';
+        } finally {
+            this.changeDetector.markForCheck();
         }
     }
 
