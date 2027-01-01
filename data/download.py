@@ -2294,7 +2294,7 @@ def load_quest_col_names(questionnaires):
     return columns
 
 
-def read_questionnaire_export_config(batch_name, filename):
+def read_batch_export_config(batch_name, filename):
     path = task_config_dir / batch_name / filename
     try:
         return read_json(path)
@@ -2304,7 +2304,7 @@ def read_questionnaire_export_config(batch_name, filename):
 
 
 def load_batch_questionnaires(batch_name):
-    questionnaires = read_questionnaire_export_config(batch_name, filename_questionnaires_config)
+    questionnaires = read_batch_export_config(batch_name, filename_questionnaires_config)
     if not isinstance(questionnaires, list):
         return {}
 
@@ -2491,7 +2491,7 @@ if not df_acl.empty:
                         add_questionnaire_columns(df_quest, [questionnaire])
                         if modality is None:
                             if batch_name not in batch_modalities:
-                                settings = read_questionnaire_export_config(batch_name, filename_task_settings_config)
+                                settings = read_batch_export_config(batch_name, filename_task_settings_config)
                                 batch_modalities[batch_name] = settings.get('modality') if isinstance(settings, dict) else None
                             conversational = batch_modalities[batch_name] == 'conversational'
 
@@ -2549,7 +2549,12 @@ step_index = step_index + 1
 def build_documents_dataframe():
     rows = []
     documents_by_unit = {}
+    worker_fields = {}
     for batch_name, hits in hits_by_batch.items():
+        if (task_config_dir / batch_name / filename_task_settings_config).is_file():
+            settings = read_batch_export_config(batch_name, filename_task_settings_config)
+            if isinstance(settings, dict) and isinstance(settings.get('worker_document_fields'), list):
+                worker_fields[batch_name] = settings['worker_document_fields']
         documents_by_id = {}
         conflicting_ids = set()
         for hit in hits:
@@ -2600,6 +2605,7 @@ def build_documents_dataframe():
         key = (acl_record['batch_name'], acl_record['unit_id'])
         documents, _ = documents_by_unit.get(key, ([], {}))
         saved = snapshot['documents']
+        allowed = worker_fields.get(key[0])
         fields = set()
         if len(saved) != len(documents):
             fields.add('documents_number')
@@ -2607,6 +2613,8 @@ def build_documents_dataframe():
             if snapshot_document.get('index', index) != index:
                 fields.add('index')
             for name, value in document.items():
+                if allowed is not None and name not in allowed and name not in snapshot_document:
+                    continue
                 if name not in ('index', 'params') and snapshot_document.get(name) != value:
                     fields.add(name)
         if fields:

@@ -86,6 +86,7 @@ export class TaskSettingsStepComponent implements OnInit {
 
     /* SAFER typings (fixed) */
     hitsAttributes: string[] = [];
+    documentFields: string[] = [];
     hitsAttributesValues: Record<string, any[]> = {};
     hitsPositions: number;
     hitsSize: number;
@@ -184,6 +185,8 @@ export class TaskSettingsStepComponent implements OnInit {
         this.formStep = this._formBuilder.group({
             modality: "",
             require_video_completion: false,
+            restrictWorkerFields: false,
+            worker_document_fields: [[]],
             allowed_tries: "",
             time_check_amount: "",
             time_assessment: "",
@@ -321,6 +324,8 @@ export class TaskSettingsStepComponent implements OnInit {
         this.formStep = this._formBuilder.group({
             modality: [this.dataStored ? (this.dataStored.modality ? this.dataStored.modality : "") : "", [Validators.required]],
             require_video_completion: this.dataStored.require_video_completion,
+            restrictWorkerFields: "worker_document_fields" in rawTaskSettings,
+            worker_document_fields: [rawTaskSettings.worker_document_fields?.filter(name => name !== "id") ?? []],
             allowed_tries: [
                 this.dataStored ? (this.dataStored.allowed_tries ? this.dataStored.allowed_tries : "") : "",
                 [Validators.required]
@@ -395,6 +400,9 @@ export class TaskSettingsStepComponent implements OnInit {
 
         /* Load hits (populates attributes form array safely) */
         await this.loadHits();
+
+        this.formStep.setValidators(() => this.missingWorkerFields.length ? {workerFields: true} : null);
+        this.formStep.updateValueAndValidity();
 
         /* Persist every change */
         this.formStep.valueChanges.subscribe((_form) => {
@@ -496,6 +504,7 @@ export class TaskSettingsStepComponent implements OnInit {
 
         /* Reset attributes model */
         this.hitsAttributes = [];
+        this.documentFields = [];
         this.hitsAttributesValues = {};
         this.hitsPositions = 0;
 
@@ -509,6 +518,9 @@ export class TaskSettingsStepComponent implements OnInit {
             for (const hit of copy) {
                 const docs: HitDocument[] = Array.isArray(hit?.documents) ? hit.documents : [];
                 for (const doc of docs) {
+                    for (const name of Object.keys(doc ?? {})) {
+                        if (name !== "id") this.pushUnique(this.documentFields, name);
+                    }
                     const statements = doc?.['statements'];
                     if (Array.isArray(statements) && statements[0] && typeof statements[0] === "object") {
                         for (const [attr, val] of Object.entries(statements[0])) {
@@ -642,12 +654,41 @@ export class TaskSettingsStepComponent implements OnInit {
         this.solutionStatus = "";
     }
 
+    get missingWorkerFields(): string[] {
+        if (!this.formStep.get("restrictWorkerFields")?.value) return [];
+        const selected = this.formStep.get("worker_document_fields").value as string[];
+        const required = new Set<string>();
+        for (const attribute of this.attributesFA.controls) {
+            const {name, show} = attribute.value;
+            if (show !== false && (!Array.isArray(show) || show.length) && this.documentFields.includes(name)) {
+                required.add(name);
+            }
+        }
+        if (this.formStep.get("modality").value === "pairwise" && this.documentFields.includes("subdocuments")) {
+            required.add("subdocuments");
+        }
+        const post = this.settingsSource.post_assessment;
+        if (post && typeof post === "object") {
+            for (const attribute of post.attributes ?? []) {
+                if (this.documentFields.includes(attribute.name)) required.add(attribute.name);
+            }
+        }
+        const form = this.formStep.value;
+        if (form.setCountdownTime && form.setAdditionalTimes && form.countdown_modality === "attribute") {
+            required.add(form.countdown_attribute);
+        }
+        if (this.documentFields.includes("video_duration") && this.dataStored.attributesMain.some(attr => attr.is_video)) {
+            required.add("video_duration");
+        }
+        return [...required].filter(name => name && name !== "id" && !selected.includes(name));
+    }
+
     addHitAttribute(name: string, attribute: AttributeMain = null) {
         this.attributesFA?.push(
             this._formBuilder?.group({
                 name: attribute ? attribute.name : name,
                 name_pretty: attribute ? (attribute.name_pretty ? attribute.name_pretty : "") : "",
-                show: attribute ? attribute.show : true,
+                show: [attribute ? attribute.show : !this.formStep.get("restrictWorkerFields").value],
                 annotate: attribute ? (this.formStep?.get("setAnnotator").value ? attribute.annotate : false) : false,
                 required: attribute ? (this.formStep?.get("setAnnotator").value ? attribute.required : false) : false
             })
@@ -1028,6 +1069,12 @@ export class TaskSettingsStepComponent implements OnInit {
     serializeConfiguration() {
         /* Keep settings that have no generator control. */
         let taskSettingsJSON = {...this.settingsSource, ...JSON.parse(JSON.stringify(this.formStep.value))};
+        if (taskSettingsJSON.restrictWorkerFields) {
+            taskSettingsJSON.worker_document_fields = ["id", ...taskSettingsJSON.worker_document_fields];
+        } else {
+            delete taskSettingsJSON.worker_document_fields;
+        }
+        delete taskSettingsJSON.restrictWorkerFields;
         if (!this.docsDetected) {
             if ("documents" in this.settingsSource) taskSettingsJSON.documents = this.settingsSource["documents"];
             else delete taskSettingsJSON.documents;

@@ -4,6 +4,7 @@
 
 ## 3.1.0 (Unreleased)
 
+- Use `worker_document_fields` in `task.json` or select document fields in the Generator to limit what the worker API returns. The document CSV keeps all fields from `hits.json`. Batches without a field list keep their current behavior.
 - Preserve list values in saved documents even when the first document has an empty list.
 - Include access records without a HIT in `workers_acl.csv`. These rows have an empty `unit_id` and do not count as assignments. The export includes the ACL table name and parsed dates even when the worker has no saved snapshot.
 - Export each document position in each HIT from `hits.json`. In `workers_documents.csv`, use `task_name`, `batch_name`, `unit_id` and `document_index` to match answers. The `unit_ids` and `worker_ids` lists have been removed.

@@ -72,6 +72,7 @@ export interface TaskSettingsConfig {
     time_assessment?: NumericSetting;
     time_check_amount: number | TimeCheckByElement;
     require_video_completion?: boolean;
+    worker_document_fields?: string[];
     attributes?: AttributeMainConfig[];
     statements?: AttributeMainConfig[][];
     element_labels?: Record<string, string> | null;

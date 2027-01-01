@@ -2074,6 +2074,34 @@
           <context context-type="linenumber">333,335</context>
         </context-group>
       </trans-unit>
+      <trans-unit id="generatorRestrictWorkerFields" datatype="html">
+        <source>Limit document fields sent to participants</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">352,354</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="generatorWorkerFields" datatype="html">
+        <source>Fields sent to the browser</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">356,357</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="generatorWorkerFieldsHint" datatype="html">
+        <source>The document ID is always sent. Include any fields used by your gold checks. Selected objects and lists are sent in full.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">363,365</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="generatorMissingWorkerFields" datatype="html">
+        <source>Include the fields required by this task: <x id="INTERPOLATION" equiv-text="{{ missingWorkerFields.join(&apos;, &apos;) }}"/></source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/generator/generator-steps/task-settings-step/task-settings-step.component.html</context>
+          <context context-type="linenumber">365,366</context>
+        </context-group>
+      </trans-unit>
       <trans-unit id="6754220945391385821" datatype="html">
         <source>Show to participants</source>
         <context-group purpose="location">

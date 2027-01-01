@@ -48,6 +48,32 @@ def read_item(item):
     return {name: deserialize(value) for name, value in item.items()}
 
 
+def filter_documents(payload, settings, saved=False):
+    if 'worker_document_fields' not in settings:
+        return
+    fields = settings['worker_document_fields']
+    if (not isinstance(fields, list) or 'id' not in fields
+            or not all(isinstance(name, str) and name for name in fields)):
+        raise WorkerError(400, 'invalid_configuration')
+
+    def selected(document):
+        return {name: value for name, value in document.items() if name in fields}
+
+    if 'documents' in payload:
+        payload['documents'] = [selected(document) for document in payload['documents']]
+    for gold in (payload.get('checks') or {}).get('goldConfiguration') or []:
+        if isinstance(gold, dict) and isinstance(gold.get('document'), dict):
+            gold['document'] = selected(gold['document'])
+
+    # The initial snapshot stores the Angular task settings.
+    if saved:
+        settings = (payload.get('task') or {}).get('settings') or {}
+    if 'subdocuments' not in fields and 'statements' not in fields:
+        for key in ('attributes', 'attributesMain'):
+            if isinstance(settings.get(key), list):
+                settings[key] = [attribute for attribute in settings[key] if attribute.get('name') in fields]
+
+
 def acl_key(acl):
     return {name: acl[name] for name in ('identifier', 'ip_address')}
 
@@ -311,7 +337,7 @@ class Participation:
         passed_checks = set()
         after = None
         while True:
-            page = self.records(session, after)
+            page = self.records(session, after, for_worker=False)
             for record in page['records']:
                 element = record.get('element')
                 action = record.get('action')
@@ -352,7 +378,9 @@ class Participation:
         with ThreadPoolExecutor(max_workers=7) as executor:
             hit = executor.submit(self.assigned_hit, session)
             settings, general, search, questionnaires, evaluation, dimensions = executor.map(self.config, filenames)
-            return {'hit': hit.result(), 'task_settings': settings, 'general_instructions': general,
+            assigned = hit.result()
+            filter_documents(assigned, settings)
+            return {'hit': assigned, 'task_settings': settings, 'general_instructions': general,
                     'search_engine_settings': search, 'questionnaires': questionnaires,
                     'evaluation_instructions': evaluation, 'dimensions': dimensions}
 
@@ -386,7 +414,7 @@ class Participation:
     def prefix(self, session):
         return f"{session['identifier']}-{session['ip_address']}-{session['unit_id']}-"
 
-    def records(self, session, after):
+    def records(self, session, after, *, for_worker=True):
         prefix = self.prefix(session)
         arguments = {}
         if after is not None:
@@ -401,9 +429,14 @@ class Participation:
             **arguments
         )
         records = [read_item(item) for item in page['Items']]
+        settings = None
         for record in records:
-            if record.get('element') == 'data':
+            if for_worker and record.get('element') in ('data', 'checks'):
+                # Apply the current policy even to snapshots saved before the restriction.
+                if settings is None:
+                    settings = self.config('task.json')
                 data = json.loads(record['data'])
+                filter_documents(data, settings, saved=True)
                 for fields in (data.get('task'), (data.get('worker') or {}).get('paramsFetched')):
                     if isinstance(fields, dict):
                         fields.pop('token_output', None)
@@ -533,6 +566,7 @@ def handler(event, _context):
             result = participation.setup(session, acl)
         elif operation == 'hit':
             result = participation.assigned_hit(session)
+            filter_documents(result, participation.config('task.json'))
         elif operation == 'records':
             result = participation.records(session, request.get('after'))
         elif operation in ('save', 'snapshot', 'comment', 'retry'):

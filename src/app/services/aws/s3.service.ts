@@ -250,7 +250,7 @@ export class S3Service {
 
     downloadTaskSettings(cfg: S3Config): TaskSettingsConfig | Promise<TaskSettingsConfig> {
         const file = `${this.getFolder(cfg)}Task/task.json`;
-        return cfg.configuration_local ? localRawTaskSettings : this.download<TaskSettingsConfig>(cfg, file);
+        return CROWD_FRAME_INCLUDE_LOCAL_HITS && cfg.configuration_local ? localRawTaskSettings : this.download<TaskSettingsConfig>(cfg, file);
     }
 
     downloadSearchEngineSettings(cfg: S3Config): SearchEngineConfig | null | Promise<SearchEngineConfig | null> {

@@ -2422,8 +2422,13 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
     # Enable worker resume only for new batches with a stepper.
     setup_session = boto3.Session(profile_name=profile_name, region_name=aws_region)
     task_settings_file = Path(folder_build_task_path) / filename_task_settings_config
-    supports_resume = (not task_settings_file.exists()
-                       or read_json(task_settings_file).get('modality') != 'conversational')
+    task_settings = read_json(task_settings_file) if task_settings_file.exists() else {}
+    supports_resume = task_settings.get('modality') != 'conversational'
+    worker_fields = task_settings.get('worker_document_fields')
+    if 'worker_document_fields' in task_settings:
+        if (not isinstance(worker_fields, list) or 'id' not in worker_fields
+                or not all(isinstance(name, str) and name for name in worker_fields)):
+            raise ValueError('worker_document_fields must be a list of document fields including id.')
     setup_dynamodb = setup_session.client('dynamodb')
     generator_setup = register_generator_batch(
         setup_session, aws_region, aws_private_bucket, aws_deploy_bucket, task_name, batch_name,
@@ -2433,6 +2438,8 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
         setup_dynamodb, iam_client, aws_region, aws_account_id, aws_private_bucket, task_name, batch_name,
         table_acl_name, table_data_name, supports_resume
     )
+    if worker_fields is not None and not resume:
+        raise ValueError('worker_document_fields requires a stepper batch with personal links.')
     batch_dynamodb = setup_dynamodb if resume or generator_setup else dynamodb_client
     generator_tags = generator_record_tags(generator_setup[1], task_name, batch_name) if generator_setup else []
 
@@ -3943,7 +3950,8 @@ with console.status("Generating configuration policy", spinner="aesthetic") as s
             if 'id' not in document:
                 raise Exception(f"In your {filename_hits_config} file, the document number {index + 1} in HIT {unit['unit_id']} does not contain the required attribute \"id\"!")
             for attribute, value in document.items():
-                document_attributes.setdefault(attribute, []).append(value)
+                if worker_fields is None or attribute in worker_fields:
+                    document_attributes.setdefault(attribute, []).append(value)
 
     def document_attribute_type(values):
         values = [value for value in values if value is not None]

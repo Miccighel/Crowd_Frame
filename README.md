@@ -323,6 +323,16 @@ For an existing batch, use its exact name and start from its current S3 files. B
 7. Set access rules in **Worker Checks**. You can allow or block worker IDs and use participation in previous batches in those checks.
 8. Review the configuration in **Summary** and select **Upload configuration**. Check **Upload Result**, then open the worker page to verify the updated configuration.
 
+#### Document Fields
+
+For stepper batches with personal links, turn on **Limit document fields sent to participants** in **Task Settings**. Select the fields the browser needs. **Show to participants** only controls what appears on screen. Without a field list, the browser receives all document fields.
+
+For example, add `"worker_document_fields": ["id", "video_url", "video_duration"]` to `task.json` to show a video and set the timestamp range while keeping the reference answer private.
+
+Include `id` and any fields used for display, timing or [quality checks](#quality-checks). Selecting an object or list shares all its contents. Keep private values in separate fields in `hits.json`. The worker API filters both the assigned HIT and saved documents on reload. The export reads the full documents from `hits.json` for `workers_documents.csv`.
+
+Run `init.py` after changing the fields to rebuild the document model. Test with the deployed worker page. Local development with the full JSON files gives the browser access to those files.
+
 #### Video Playback
 
 To require workers to finish a video before moving on in a pointwise task, turn on **Require full video playback** in **Task Settings**. This option is off by default. In `task.json`, set `"require_video_completion": true` and mark each video attribute with `"is_video": true`.
@@ -568,6 +578,8 @@ A task passes its final quality checks when the forms are valid, the time requir
 3. Edit `data/build/skeleton/goldChecker.ts`. If the file is missing, `init.py` generates it. `init.py` keeps an existing checker when you run it again.
 4. In `performGoldCheck`, write your rule between the two `CONTROL IMPLEMENTATION` comments. Set `goldCheck` to `false` when the current gold document fails. The generated checker returns one boolean per gold document and returns `[true]` when there are none. For an example that compares answers across documents, see [Magnitude Estimation With Training](examples/misinformation_assessment_magnitude_estimation_with_training/).
 5. Test the task with a passing and a failing answer before publishing the checker with `init.py`. [Local Development](#local-development)
+
+If you [limit document fields](#document-fields), check which ones `goldChecker.ts` reads. For example, a rule that compares `answers.truthfulness_value` across two document IDs only needs `id` from each document. A rule that reads `document.adr_spans` also needs that field in the browser. Keep confidential reference answers out of browser checks and document IDs.
 
 This HIT contains one regular document and one gold document.
 

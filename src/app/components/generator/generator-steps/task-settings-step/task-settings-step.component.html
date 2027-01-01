@@ -347,6 +347,26 @@
                 }
             </table>
 
+            @if (configService.environment.worker_resume_endpoint && documentFields.length) {
+                <mat-slide-toggle class="mt-16px mb-16px indent" formControlName="restrictWorkerFields" color="primary">
+                    <span i18n="@@generatorRestrictWorkerFields">Limit document fields sent to participants</span>
+                </mat-slide-toggle>
+                @if (formStep.get('restrictWorkerFields').value) {
+                    <mat-form-field class="width-100" appearance="fill">
+                        <mat-label i18n="@@generatorWorkerFields">Fields sent to the browser</mat-label>
+                        <mat-select multiple formControlName="worker_document_fields">
+                            @for (name of documentFields; track name) {
+                                <mat-option [value]="name">{{ name }}</mat-option>
+                            }
+                        </mat-select>
+                    </mat-form-field>
+                    <p class="indent" i18n="@@generatorWorkerFieldsHint">The document ID is always sent. Include any fields used by your gold checks. Selected objects and lists are sent in full.</p>
+                    @if (missingWorkerFields.length) {
+                        <mat-error class="indent" i18n="@@generatorMissingWorkerFields">Include the fields required by this task: {{ missingWorkerFields.join(', ') }}</mat-error>
+                    }
+                }
+            }
+
             <!-- Hit attributes (FormArray) -->
             <div class="hit-attributes mt-8px mb-16px indent" formArrayName="attributes">
                 <!-- track by control instance (stable) -->
